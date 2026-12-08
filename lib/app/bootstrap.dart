@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,15 @@ import '../features/trackers/tracker_repository.dart';
 import 'obsidian.dart';
 import 'layout.dart';
 import 'shell.dart';
+
+Future<void> launchOdin(Environment environment) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) {
+    await const MethodChannel('odin/window')
+        .invokeMethod<void>('configurePlacement', environment.name);
+  }
+  runApp(Bootstrap(environment));
+}
 
 class Bootstrap extends StatefulWidget {
   const Bootstrap(this.environment, {super.key});

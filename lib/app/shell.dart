@@ -7,18 +7,14 @@ import '../core/day.dart';
 import '../core/persistence/database.dart';
 import '../features/calendar/calendar.dart';
 import '../features/settings/appearance.dart';
-import '../features/reviews/daily_review.dart';
 import '../features/reviews/review_facts.dart';
 import '../features/reviews/review_repository.dart';
 import '../features/reviews/review_schedule.dart';
 import '../features/reviews/review_workspace.dart';
-import '../features/reviews/weekly_review.dart';
-import '../features/reviews/welcome.dart';
 
 import '../features/tasks/task_panel.dart';
 import '../features/tasks/task_repository.dart';
-import '../features/today/dashboard.dart';
-import '../features/trackers/day_menu.dart';
+import '../features/today/today_page.dart';
 
 import '../features/trackers/tracker_repository.dart';
 import '../features/trackers/trackers.dart';
@@ -134,8 +130,6 @@ class _OdinAppState extends State<OdinApp> {
       stream: reviewData,
       builder: (context, snapshot) {
         final facts = snapshot.data;
-        final today = localDay(widget.today);
-        final rest = facts?.trackers.conditions(today).rest;
         final activePage = snapshot.hasError
             ? Panel(
                 'Local storage',
@@ -166,6 +160,7 @@ class _OdinAppState extends State<OdinApp> {
                   ),
             body: SafeArea(
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (desktop)
                     Container(
@@ -217,109 +212,58 @@ class _OdinAppState extends State<OdinApp> {
                             ? OdinLayout.desktopInset
                             : OdinLayout.compactInset,
                       ),
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: [0, 1, 3].contains(page)
-                                ? OdinLayout.dashboardWidth
-                                : OdinLayout.readingWidth,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (!desktop)
-                                Row(
-                                  children: [
-                                    OrbitLogo(Color(accent), size: 30),
-                                    const SizedBox(width: 8),
-                                    const Text(
-                                      'ODIN',
-                                      style: TextStyle(
-                                        letterSpacing: 2,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    IconButton(
-                                      tooltip: page == 5
-                                          ? 'Back to Today'
-                                          : 'Settings',
-                                      icon: Icon(
-                                        page == 5 ? Icons.close : icons[5],
-                                      ),
-                                      onPressed: () => setState(
-                                        () => page = page == 5 ? 0 : 5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      destinations[page],
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 30,
-                                      ),
-                                    ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!desktop)
+                            Row(
+                              children: [
+                                OrbitLogo(Color(accent), size: 30),
+                                const SizedBox(width: 8),
+                                const Text(
+                                  'ODIN',
+                                  style: TextStyle(
+                                    letterSpacing: 2,
+                                    fontWeight: FontWeight.bold,
                                   ),
-                                  if (demo)
-                                    const Text(
-                                      'Development workspace',
-                                      style: TextStyle(
-                                        color: secondary,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                ],
+                                ),
+                                const Spacer(),
+                                IconButton(
+                                  tooltip: page == 5
+                                      ? 'Back to Today'
+                                      : 'Settings',
+                                  icon: Icon(
+                                    page == 5 ? Icons.close : icons[5],
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => page = page == 5 ? 0 : 5),
+                                ),
+                              ],
+                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  destinations[page],
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 30,
+                                  ),
+                                ),
                               ),
-                              if (page == 0)
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        MaterialLocalizations.of(context)
-                                            .formatFullDate(today),
-                                        style: const TextStyle(
-                                          color: secondary,
-                                        ),
-                                      ),
-                                    ),
-                                    if (facts != null && !snapshot.hasError)
-                                      DayMenu(
-                                        day: today,
-                                        today: today,
-                                        rest: rest,
-                                        repository: widget.trackers,
-                                      ),
-                                    if (facts != null && !snapshot.hasError)
-                                      IconButton(
-                                        tooltip: 'Open daily review',
-                                        icon: const Icon(
-                                          Icons.article_outlined,
-                                        ),
-                                        onPressed: () => openDailyReview(
-                                          context,
-                                          workspace,
-                                          today,
-                                          widget.today,
-                                        ),
-                                      ),
-                                  ],
+                              if (demo)
+                                const Text(
+                                  'Development workspace',
+                                  style: TextStyle(
+                                    color: secondary,
+                                    fontSize: 12,
+                                  ),
                                 ),
-                              if (page == 0 && rest != null)
-                                Text(
-                                  rest.label,
-                                  style: const TextStyle(color: secondary),
-                                ),
-                              const SizedBox(height: 20),
-                              activePage,
                             ],
                           ),
-                        ),
+                          SizedBox(height: page == 0 ? 6 : 20),
+                          activePage,
+                        ],
                       ),
                     ),
                   ),
@@ -353,69 +297,10 @@ class _OdinAppState extends State<OdinApp> {
   Widget content(BuildContext context, ReviewFacts facts) {
     final plan = facts.tasks;
     final trackerData = facts.trackers;
-    final summary = Summary(plan, widget.today);
-    final board = ActivityBoard(plan, widget.today, openDay);
     final today = localDay(widget.today);
     switch (page) {
       case 0:
-        final day = localDay(widget.today);
-        final streak = facts.consistency(today);
-        final offer = ReviewSchedule(facts.history.preferences)
-            .previousDraft(widget.today, facts);
-        final tasks = TaskPanel(
-          day,
-          plan.on(day),
-          actions,
-          key: ValueKey('today-$day'),
-        );
-        return Column(
-          children: [
-            WelcomeAnchor(
-              widget.today,
-              facts,
-              workspace,
-              openDay,
-              key: ValueKey('welcome-${dayKey(today)}'),
-            ),
-            summary,
-            const SizedBox(height: OdinLayout.gap),
-            if (offer != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FilledButton.tonal(
-                  onPressed: () =>
-                      openDailyReview(context, workspace, offer, widget.today),
-                  child: const Text('Review yesterday'),
-                ),
-              ),
-            PanelPair(
-              tasks,
-              TrackerPanel(
-                day: today,
-                today: today,
-                data: trackerData,
-                repository: widget.trackers,
-                onToday: true,
-              ),
-            ),
-            const SizedBox(height: OdinLayout.gap),
-            PanelPair(
-              board,
-              DailyReviewCard(day, widget.today, facts, workspace),
-            ),
-            const SizedBox(height: OdinLayout.gap),
-            Panel(
-              'Weekly planning & review',
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Review streak ${streak.current} · Best ${streak.best}'),
-                  WeeklyReviewLinks(widget.today, workspace),
-                ],
-              ),
-            ),
-          ],
-        );
+        return TodayPage(widget.today, facts, workspace, actions, openDay);
       case 1:
         return CalendarPage(
           selected,
@@ -432,24 +317,29 @@ class _OdinAppState extends State<OdinApp> {
       case 4:
         return ProgressPage(demo);
       default:
-        return Column(
-          children: [
-            Appearance(accent, comfortable, change),
-            const SizedBox(height: OdinLayout.gap),
-            DateTimeSettings(date, use24Hour, change),
-            const SizedBox(height: OdinLayout.gap),
-            ReviewReminderSettings(
-              ReviewSchedule(facts.history.preferences),
-              workspace.reviews,
-            ),
-            const SizedBox(height: 14),
-            Panel(
-              'Data & application',
-              Text(
-                '${demo ? 'Development' : 'Production'} workspace · Local SQLite',
+        return PanelPair(
+          Column(
+            spacing: OdinLayout.gap,
+            children: [
+              Appearance(accent, comfortable, change),
+              DateTimeSettings(date, use24Hour, change),
+            ],
+          ),
+          Column(
+            spacing: OdinLayout.gap,
+            children: [
+              ReviewReminderSettings(
+                ReviewSchedule(facts.history.preferences),
+                workspace.reviews,
               ),
-            ),
-          ],
+              Panel(
+                'Data & application',
+                Text(
+                  '${demo ? 'Development' : 'Production'} workspace · Local SQLite',
+                ),
+              ),
+            ],
+          ),
         );
     }
   }

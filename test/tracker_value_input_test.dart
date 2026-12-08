@@ -81,6 +81,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      expect(find.byType(TrackerValueInput), findsNothing);
+      await tap(find.text('Show all trackers'));
       expect(find.byType(TrackerValueInput), findsNWidgets(10));
       for (final kind in [
         TrackerKind.boolean,

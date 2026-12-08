@@ -5,7 +5,6 @@ abstract final class OdinLayout {
   static const sidebarWidth = 184.0;
   static const compactInset = 16.0;
   static const desktopInset = 24.0;
-  static const dashboardWidth = 960.0;
   static const readingWidth = 600.0;
   static const pairBreakpoint = 680.0;
   static const summaryBreakpoint = 300.0;

@@ -144,6 +144,12 @@ class OdinDatabase extends GeneratedDatabase {
       'UPDATE tracker_entries SET deleted = 1 WHERE value_json IS NULL',
       'ALTER TABLE tracker_entries DROP COLUMN note',
     ],
+    [
+      '''CREATE TABLE dashboard_layout (
+        slot INTEGER PRIMARY KEY CHECK (slot = 1),
+        panels TEXT NOT NULL
+      )''',
+    ],
   ];
 
   @override

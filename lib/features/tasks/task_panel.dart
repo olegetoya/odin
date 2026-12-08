@@ -34,7 +34,15 @@ class TaskActions {
 }
 
 class TaskPanel extends StatefulWidget {
-  const TaskPanel(this.day, this.items, this.actions, {super.key});
+  const TaskPanel(
+    this.day,
+    this.items,
+    this.actions, {
+    this.openCalendar,
+    super.key,
+  });
+
+  final VoidCallback? openCalendar;
 
   final DateTime day;
   final List<Task> items;
@@ -45,6 +53,8 @@ class TaskPanel extends StatefulWidget {
 }
 
 class _TaskPanelState extends State<TaskPanel> {
+  bool expanded = false;
+  bool get compact => widget.openCalendar != null;
   bool selecting = false;
   final selected = <String>{};
 
@@ -102,8 +112,47 @@ class _TaskPanelState extends State<TaskPanel> {
     final active = items.where((task) => task.movedTo == null).toList();
     final pending = active.where((task) => !task.done).toList();
     final complete = active.where((task) => task.done).toList();
-    final moved = items.where((task) => task.movedTo != null);
+    final moved = items.where((task) => task.movedTo != null).toList();
     final ordered = [...pending, ...complete];
+    if (compact) {
+      final visible = [...ordered, ...moved].take(expanded ? items.length : 3);
+      return Panel(
+        'Tasks',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (items.isEmpty) const Text('No tasks planned.'),
+            for (final task in visible)
+              if (task.movedTo == null) _row(task, 0) else _moved(task),
+            if (items.length > 3)
+              TextButton(
+                onPressed: () => setState(() => expanded = !expanded),
+                child: Text(expanded ? 'Show fewer tasks' : 'Show all tasks'),
+              ),
+          ],
+        ),
+        detail: '${complete.length} / ${items.length}',
+        titleAction: PopupMenuButton<String>(
+          tooltip: 'Task actions',
+          icon: const Icon(Icons.more_horiz),
+          onSelected: (action) {
+            switch (action) {
+              case 'add':
+                saveTask();
+              case 'quick':
+                quickAdd();
+              case 'calendar':
+                widget.openCalendar!();
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'add', child: Text('Add task')),
+            PopupMenuItem(value: 'quick', child: Text('Quick add')),
+            PopupMenuItem(value: 'calendar', child: Text('Open in Calendar')),
+          ],
+        ),
+      );
+    }
     final picked = active.where((task) => selected.contains(task.id)).toList();
     final pickedIds = picked.map((task) => task.id).toSet();
     return Panel(
@@ -206,20 +255,21 @@ class _TaskPanelState extends State<TaskPanel> {
                 for (final (index, task) in ordered.indexed) _row(task, index),
               ],
             ),
-          for (final task in moved)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event_repeat),
-              title: Text(task.title),
-              subtitle: Text(
-                'Moved to ${MaterialLocalizations.of(context).formatMediumDate(task.movedTo!)}',
-              ),
-            ),
+          for (final task in moved) _moved(task),
         ],
       ),
       detail: '${complete.length} / ${items.length}',
     );
   }
+
+  Widget _moved(Task task) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: const Icon(Icons.event_repeat),
+    title: Text(task.title, maxLines: compact ? 2 : null),
+    subtitle: Text(
+      'Moved to ${MaterialLocalizations.of(context).formatMediumDate(task.movedTo!)}',
+    ),
+  );
 
   Widget _row(Task task, int index) {
     final start = task.startMinute;
@@ -250,6 +300,8 @@ class _TaskPanelState extends State<TaskPanel> {
       ),
       title: Text(
         task.title,
+        maxLines: compact ? 2 : null,
+        overflow: compact ? TextOverflow.ellipsis : null,
         style: TextStyle(
           decoration: task.done ? TextDecoration.lineThrough : null,
           color: task.done ? secondary : null,
@@ -267,8 +319,10 @@ class _TaskPanelState extends State<TaskPanel> {
           ? () => setState(() {
               if (!selected.add(task.id)) selected.remove(task.id);
             })
+          : compact
+          ? null
           : () => saveTask(task),
-      trailing: selecting
+      trailing: selecting || compact
           ? null
           : Row(
               mainAxisSize: MainAxisSize.min,

@@ -68,6 +68,8 @@ class Win32Window {
   // setup. Subclasses should return false if setup fails.
   virtual bool OnCreate();
 
+  void SetPlacementProfile(const std::wstring& profile);
+
   // Called when Destroy is called.
   virtual void OnDestroy();
 
@@ -90,6 +92,9 @@ class Win32Window {
   // Update the window frame's theme to match the system theme.
   static void UpdateTheme(HWND const window);
 
+  void SavePlacement(HWND window);
+
+  std::wstring placement_profile_;
   bool quit_on_close_ = false;
 
   // window handle for top level window.

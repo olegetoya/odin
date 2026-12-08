@@ -3,6 +3,8 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <algorithm>
+
 #include "resource.h"
 
 namespace {
@@ -15,6 +17,15 @@ namespace {
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
+
+constexpr int kMinWidth = 1000;
+constexpr int kMinHeight = 650;
+constexpr const wchar_t kPlacementKey[] = L"Software\\ODIN\\Window";
+
+struct SavedPlacement {
+  WINDOWPLACEMENT placement;
+  UINT dpi;
+};
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
@@ -150,7 +161,44 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
+  SavedPlacement saved{};
+  DWORD bytes = sizeof(saved);
+  if (!placement_profile_.empty() &&
+      RegGetValue(HKEY_CURRENT_USER, kPlacementKey, placement_profile_.c_str(),
+                  RRF_RT_REG_BINARY, nullptr, &saved, &bytes) == ERROR_SUCCESS &&
+      bytes == sizeof(saved) && saved.dpi > 0 &&
+      saved.placement.length == sizeof(WINDOWPLACEMENT)) {
+    auto& placement = saved.placement;
+    auto& rect = placement.rcNormalPosition;
+    const auto monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+    const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+    const int width = MulDiv(rect.right - rect.left, dpi, saved.dpi);
+    const int height = MulDiv(rect.bottom - rect.top, dpi, saved.dpi);
+    rect.right = rect.left + (std::max)(width, MulDiv(kMinWidth, dpi, 96));
+    rect.bottom = rect.top + (std::max)(height, MulDiv(kMinHeight, dpi, 96));
+    if (SetWindowPlacement(window_handle_, &placement)) {
+      return true;
+    }
+  }
   return ShowWindow(window_handle_, SW_SHOWNORMAL);
+}
+
+void Win32Window::SetPlacementProfile(const std::wstring& profile) {
+  placement_profile_ = profile;
+}
+
+void Win32Window::SavePlacement(HWND window) {
+  if (placement_profile_.empty()) return;
+  SavedPlacement saved{};
+  saved.placement.length = sizeof(WINDOWPLACEMENT);
+  if (!GetWindowPlacement(window, &saved.placement)) return;
+  saved.dpi = GetDpiForWindow(window);
+  const bool maximized = saved.placement.showCmd == SW_SHOWMAXIMIZED ||
+      (IsIconic(window) && (saved.placement.flags & WPF_RESTORETOMAXIMIZED));
+  saved.placement.showCmd = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+  saved.placement.flags = 0;
+  RegSetKeyValue(HKEY_CURRENT_USER, kPlacementKey, placement_profile_.c_str(),
+                 REG_BINARY, &saved, sizeof(saved));
 }
 
 // static
@@ -179,6 +227,19 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_GETMINMAXINFO: {
+      const auto dpi = GetDpiForWindow(hwnd);
+      auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+      limits->ptMinTrackSize.x = MulDiv(kMinWidth, dpi, 96);
+      limits->ptMinTrackSize.y = MulDiv(kMinHeight, dpi, 96);
+      return 0;
+    }
+
+    case WM_EXITSIZEMOVE:
+    case WM_CLOSE:
+      SavePlacement(hwnd);
+      break;
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();

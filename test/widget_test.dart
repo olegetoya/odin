@@ -85,6 +85,8 @@ void main() {
       await tester.pump();
       await tap(find.text('Add tasks'));
       expect(find.text('0 / 2'), findsOneWidget);
+      expect(find.byTooltip('Hold and drag to reorder'), findsNothing);
+      await tap(find.text('Calendar'));
       final secondHandle = find.byTooltip('Hold and drag to reorder').last;
       final start = tester.getCenter(secondHandle);
       final target = tester.getCenter(
@@ -118,7 +120,6 @@ void main() {
       await tap(find.byTooltip('Back'));
       expect(find.text('1 / 2'), findsOneWidget);
 
-      await tap(find.text('Calendar'));
       expect(find.text('50% of tasks complete'), findsOneWidget);
       await tap(find.text('Task history'));
       expect(find.textContaining('Moved to'), findsWidgets);

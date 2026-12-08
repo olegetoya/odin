@@ -2,6 +2,9 @@
 
 #include <optional>
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+
 #include "flutter/generated_plugin_registrant.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -25,6 +28,22 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  flutter::MethodChannel<flutter::EncodableValue> placement(
+      flutter_controller_->engine()->messenger(), "odin/window",
+      &flutter::StandardMethodCodec::GetInstance());
+  placement.SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() != "configurePlacement") {
+      result->NotImplemented();
+      return;
+    }
+    const auto* profile = std::get_if<std::string>(call.arguments());
+    if (profile == nullptr || (*profile != "development" && *profile != "production")) {
+      result->Error("invalid-profile");
+      return;
+    }
+    SetPlacementProfile(*profile == "development" ? L"development" : L"production");
+    result->Success();
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

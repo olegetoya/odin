@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
-import 'day_conditions.dart';
 import 'tracker.dart';
 import 'tracker_editor.dart';
 import 'tracker_repository.dart';
@@ -16,7 +15,6 @@ class TrackerPanel extends StatelessWidget {
     required this.today,
     required this.data,
     required this.repository,
-    this.onToday = false,
     super.key,
   });
 
@@ -24,30 +22,16 @@ class TrackerPanel extends StatelessWidget {
   final DateTime today;
   final TrackerSnapshot data;
   final TrackerRepository repository;
-  final bool onToday;
 
   @override
   Widget build(BuildContext context) {
-    final listed = data.trackers.where(
-      (tracker) =>
-          tracker.covers(day) && (!onToday || tracker.archived == null),
-    );
+    final listed = data.trackers.where((tracker) => tracker.covers(day));
     return Panel(
-      onToday ? 'Today’s trackers' : 'Trackers',
+      'Trackers',
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (onToday)
-            IllnessFreezeControls(
-              day: day,
-              today: today,
-              data: data,
-              repository: repository,
-            ),
-          if (listed.isEmpty)
-            Text(
-              onToday ? 'No active trackers.' : 'No trackers for this date.',
-            ),
+          if (listed.isEmpty) const Text('No trackers for this date.'),
           for (final tracker in listed)
             TrackerRow(
               key: ValueKey((tracker.id, day)),

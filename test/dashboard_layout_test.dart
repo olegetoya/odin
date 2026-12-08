@@ -1,0 +1,225 @@
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:odin/app/shell.dart';
+import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/tasks/task.dart';
+import 'package:odin/features/tasks/task_repository.dart';
+import 'package:odin/features/today/dashboard_layout.dart';
+import 'package:odin/features/trackers/tracker.dart';
+import 'package:odin/features/trackers/tracker_repository.dart';
+
+class _VersionFive extends OdinDatabase {
+  _VersionFive(super.executor);
+
+  @override
+  int get schemaVersion => 5;
+}
+
+final today = DateTime(2026, 12, 8);
+
+Future<void> openApp(WidgetTester tester, OdinDatabase db) async {
+  await tester.pumpWidget(
+    OdinApp(
+      today: today,
+      environment: Environment.production,
+      tasks: TaskRepository(db),
+      trackers: TrackerRepository(db, clock: () => today),
+      preferences: await db.preferences(),
+      save: db.save,
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Finder tile(DashboardPanel panel) => find.byKey(ValueKey(panel));
+
+void main() {
+  testWidgets(
+    'Today limits tasks and trackers and sends task management to Calendar',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 650));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final tasks = TaskRepository(db);
+      final trackers = TrackerRepository(db);
+      await tasks.add(today, [
+        const TaskDraft('Finished earlier'),
+        for (var i = 1; i <= 5; i++) TaskDraft('Open item $i'),
+      ]);
+      await tasks.complete((await tasks.read()).on(today).first, true);
+      for (var i = 1; i <= 5; i++) {
+        await trackers.create(
+          TrackerDraft(
+            title: 'Habit $i',
+            kind: TrackerKind.daily,
+            icon: TrackerIcon.check,
+            unit: TrackerUnit.unitless,
+            start: today,
+          ),
+        );
+      }
+      await openApp(tester, db);
+      expect(find.text('Add task'), findsNothing);
+      expect(find.text('Finished earlier'), findsNothing);
+      expect(find.text('Open item 3'), findsOneWidget);
+      expect(find.text('Open item 4'), findsNothing);
+      expect(find.text('Habit 2'), findsOneWidget);
+      expect(find.text('Habit 3'), findsNothing);
+      final compactHeight = tester
+          .getSize(tile(DashboardPanel.trackers))
+          .height;
+      expect(compactHeight, lessThan(260));
+      await tap(tester, find.text('Show all tasks'));
+      expect(find.text('Finished earlier'), findsOneWidget);
+      expect(find.text('Open item 5'), findsOneWidget);
+      await tap(tester, find.text('Show fewer tasks'));
+      expect(find.text('Open item 5'), findsNothing);
+      await tap(tester, find.text('Show all trackers'));
+      expect(find.text('Habit 5'), findsOneWidget);
+      expect(
+        tester.getSize(tile(DashboardPanel.trackers)).height,
+        greaterThan(compactHeight),
+      );
+      await tap(tester, find.text('Show fewer trackers'));
+      expect(find.text('Habit 5'), findsNothing);
+
+      await tap(tester, find.byTooltip('Task actions'));
+      expect(find.text('Select tasks'), findsNothing);
+      expect(find.text('Copy plan'), findsNothing);
+      expect(find.text('Quick add'), findsOneWidget);
+      await tap(tester, find.text('Add task'));
+      expect(find.byType(TextFormField), findsOneWidget);
+      await tap(tester, find.text('Cancel'));
+      await tap(tester, find.byTooltip('Task actions'));
+      await tap(tester, find.text('Open in Calendar'));
+      expect(find.text('Open item 5'), findsOneWidget);
+      expect(find.text('Add task'), findsOneWidget);
+      await tap(tester, find.byTooltip('Task actions'));
+      expect(find.text('Copy plan'), findsOneWidget);
+      expect(find.text('Select tasks'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Customize dashboard saves order, widths and hidden panels across resize and restart',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1900, 1200);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await openApp(tester, db);
+
+      final summary = tile(DashboardPanel.summary);
+      final tasks = tile(DashboardPanel.tasks);
+      expect(tester.getRect(tasks).top, tester.getRect(summary).top);
+      final originalWidth = tester.getSize(tasks).width;
+      await tap(tester, find.byTooltip('Customize dashboard'));
+      await tap(tester, find.byTooltip('Move Today’s trackers earlier'));
+      await tap(tester, find.byTooltip('Customize Tasks'));
+      await tap(tester, find.text('Two columns'));
+      expect(tester.getSize(tasks).width, greaterThan(originalWidth * 2));
+      await tap(tester, find.byTooltip('Customize Activity board'));
+      await tap(tester, find.text('Hide panel'));
+      expect(tile(DashboardPanel.activity), findsNothing);
+      await tap(tester, find.text('Add panel'));
+      await tap(tester, find.text('Activity board').last);
+      expect(tile(DashboardPanel.activity), findsOneWidget);
+      final dragHandle = find.byTooltip('Drag Activity board to reorder');
+      await tester.ensureVisible(dragHandle);
+      await tester.pumpAndSettle();
+      final start = tester.getCenter(dragHandle);
+      final destination = tester.getCenter(tile(DashboardPanel.weeklyReview));
+      await tester.dragFrom(start, destination - start);
+      await tester.pumpAndSettle();
+      await tap(tester, find.byTooltip('Customize Daily review'));
+      await tap(tester, find.text('Hide panel'));
+      await tap(tester, find.text('Done'));
+      final order = (await DashboardLayout.load(db))
+          .map((tile) => tile.panel)
+          .toList();
+      expect(
+        order.indexOf(DashboardPanel.activity),
+        lessThan(order.indexOf(DashboardPanel.weeklyReview)),
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      await openApp(tester, db);
+      expect(tester.getSize(tasks).width, greaterThan(originalWidth * 2));
+      expect(
+        tester.getRect(tasks).left,
+        greaterThan(tester.getRect(tile(DashboardPanel.trackers)).left),
+      );
+      expect(tile(DashboardPanel.dailyReview), findsNothing);
+
+      for (final dpr in [1.25, 1.5]) {
+        tester.view.devicePixelRatio = dpr;
+        tester.view.physicalSize = const Size(984, 611) * dpr;
+        await tester.pumpAndSettle();
+        expect(tester.getSize(tasks).width, greaterThan(730));
+        expect(tester.takeException(), isNull);
+      }
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(tasks).width, tester.getSize(summary).width);
+      expect(
+        tester.getRect(tasks).top,
+        greaterThan(tester.getRect(tile(DashboardPanel.trackers)).bottom),
+      );
+      tester.view.physicalSize = const Size(1900, 1200);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(tasks).width, greaterThan(originalWidth * 2));
+
+      await tap(tester, find.byTooltip('Customize dashboard'));
+      await tap(tester, find.text('Reset to default'));
+      await tap(tester, find.text('Cancel'));
+      expect(tile(DashboardPanel.dailyReview), findsNothing);
+      await tap(tester, find.byTooltip('Customize dashboard'));
+      await tap(tester, find.text('Reset to default'));
+      await tap(tester, find.text('Done'));
+      expect(tile(DashboardPanel.dailyReview), findsOneWidget);
+      expect(await DashboardLayout.load(db), DashboardLayout.defaults());
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('v5 upgrade preserves preferences and task facts and supports an empty layout', () async {
+    final folder = await Directory.systemTemp.createTemp('odin-dashboard-');
+    addTearDown(() => folder.delete(recursive: true));
+    final file = File('${folder.path}/odin.sqlite');
+    final old = _VersionFive(NativeDatabase(file));
+    await old.save('date_format', 3);
+    await TaskRepository(old).add(today, [const TaskDraft('Existing task')]);
+    await old.close();
+
+    final db = OdinDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    expect(await DashboardLayout.load(db), DashboardLayout.defaults());
+    expect((await db.preferences())['date_format'], 3);
+    expect(
+      (await TaskRepository(db).read()).on(today).single.title,
+      'Existing task',
+    );
+    await DashboardLayout.save(db, []);
+    expect(await DashboardLayout.load(db), isEmpty);
+    expect(
+      await db.customSelect('SELECT id FROM sync_outbox').get(),
+      hasLength(1),
+    );
+  });
+}
