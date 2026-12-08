@@ -176,6 +176,12 @@ class OdinDatabase extends GeneratedDatabase {
              CASE WHEN type = 'object' THEN json_extract(value, '$.panel') END = 'weeklyReview'
          )''',
     ],
+    [
+      '''CREATE TABLE analytics_preferences (
+        name TEXT PRIMARY KEY NOT NULL,
+        value TEXT NOT NULL
+      )''',
+    ],
   ];
 
   @override

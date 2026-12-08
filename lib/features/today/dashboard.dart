@@ -39,12 +39,27 @@ class Summary extends StatelessWidget {
   }
 }
 
+typedef HeatDatum = ({String status, double? intensity, String marker});
+
 class ActivityBoard extends StatelessWidget {
-  const ActivityBoard(this.plan, this.today, this.open, {super.key});
+  const ActivityBoard(
+    this.plan,
+    this.today,
+    this.open, {
+    this.detailFor,
+    this.end,
+    this.visibleWeeks = weeks,
+    this.legend = '– No plan     · Future',
+    super.key,
+  });
   final TaskPlan plan;
   final DateTime today;
   final ValueChanged<DateTime> open;
   static const weeks = 12;
+  final HeatDatum Function(DateTime)? detailFor;
+  final DateTime? end;
+  final int visibleWeeks;
+  final String legend;
 
   @override
   Widget build(BuildContext context) {
@@ -52,27 +67,39 @@ class ActivityBoard extends StatelessWidget {
     final side = theme.visualDensity == VisualDensity.compact
         ? OdinLayout.compactCell
         : OdinLayout.comfortableCell;
-    final start = localDay(weekStart(today), -7 * (weeks - 1));
+    final start = localDay(weekStart(end ?? today), -7 * (visibleWeeks - 1));
     final lastDay = localDay(today);
     final dates = MaterialLocalizations.of(context);
 
     Widget cell(DateTime date) {
       final entries = plan.on(date);
-      final value = entries.isEmpty
+      final plain = entries.isEmpty
           ? null
           : entries.where((t) => t.done).length / entries.length;
       final future = date.isAfter(lastDay);
-      final status = future
-          ? 'Future'
-          : value == null
-          ? 'No plan'
-          : percent(value);
-      final label = '${dates.formatMediumDate(date)} · $status';
-      final color = future
-          ? background
-          : value == null
-          ? raised
-          : Color.lerp(raised, theme.colorScheme.primary, .15 + .85 * value)!;
+      final datum =
+          detailFor?.call(date) ??
+          (
+            status: future
+                ? 'Future'
+                : plain == null
+                ? 'No plan'
+                : percent(plain),
+            intensity: future ? null : plain,
+            marker: future
+                ? '·'
+                : plain == null
+                ? '–'
+                : '',
+          );
+      final label = '${dates.formatMediumDate(date)} · ${datum.status}';
+      final color = datum.intensity == null
+          ? (future ? background : raised)
+          : Color.lerp(
+              raised,
+              theme.colorScheme.primary,
+              .18 + .82 * datum.intensity!.clamp(0, 1),
+            )!;
       return Tooltip(
         message: label,
         excludeFromSemantics: true,
@@ -90,11 +117,11 @@ class ActivityBoard extends StatelessWidget {
                   border: Border.all(color: border),
                   borderRadius: BorderRadius.circular(2),
                 ),
-                child: value == null
+                child: datum.marker.isNotEmpty
                     ? Center(
                         child: ExcludeSemantics(
                           child: Text(
-                            future ? '·' : '–',
+                            datum.marker,
                             style: const TextStyle(
                               color: secondary,
                               fontSize: 10,
@@ -149,7 +176,7 @@ class ActivityBoard extends StatelessWidget {
                     child: Row(
                       spacing: OdinLayout.boardGap,
                       children: [
-                        for (var week = 0; week < weeks; week++)
+                        for (var week = 0; week < visibleWeeks; week++)
                           Column(
                             spacing: OdinLayout.boardGap,
                             children: [
@@ -165,13 +192,10 @@ class ActivityBoard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          const Text(
-            '– No plan     · Future',
-            style: TextStyle(fontSize: 11, color: secondary),
-          ),
+          Text(legend, style: const TextStyle(fontSize: 11, color: secondary)),
         ],
       ),
-      detail: '12 weeks',
+      detail: '$visibleWeeks ${visibleWeeks == 1 ? 'week' : 'weeks'}',
     );
   }
 }

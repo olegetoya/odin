@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
+import '../insights/analytics_config.dart';
+import '../insights/pin_editor.dart';
+import '../insights/statistics.dart';
 import '../reviews/daily_review.dart';
 import '../reviews/review_facts.dart';
 import '../reviews/review_repository.dart';
@@ -16,6 +19,7 @@ import '../tasks/task_panel.dart';
 import '../trackers/day_menu.dart';
 import 'dashboard.dart';
 import 'dashboard_layout.dart';
+import 'dashboard_grid.dart';
 import 'today_trackers.dart';
 
 class TodayPage extends StatefulWidget {
@@ -187,6 +191,11 @@ class _TodayPageState extends State<TodayPage> {
                 ),
               );
             },
+          ),
+          PinnedStatistics(
+            Statistics.cached(facts, now),
+            AnalyticsConfig(workspace.tasks.db),
+            editing: editing,
           ),
         ],
       );
@@ -384,31 +393,12 @@ class _DashboardGrid extends StatelessWidget {
   final Widget Function(int, DashboardTile) buildPanel;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      const gap = OdinLayout.gap;
-      final columns = box.maxWidth >= 1280
-          ? 3
-          : box.maxWidth >= 680
-          ? 2
-          : 1;
-      final unit = (box.maxWidth - (columns - 1) * gap) / columns;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        children: [
-          for (final (index, tile) in tiles.indexed)
-            SizedBox(
-              key: ValueKey(tile.panel),
-              width: switch (tile.width) {
-                PanelWidth.single => unit,
-                PanelWidth.wide when columns == 3 => 2 * unit + gap,
-                _ => box.maxWidth,
-              },
-              child: buildPanel(index, tile),
-            ),
-        ],
-      );
-    },
-  );
+  Widget build(BuildContext context) => DashboardGrid([
+    for (final (index, tile) in tiles.indexed)
+      (
+        id: ValueKey(tile.panel),
+        width: tile.width,
+        child: buildPanel(index, tile),
+      ),
+  ]);
 }

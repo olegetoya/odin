@@ -322,7 +322,6 @@ class _OdinAppState extends State<OdinApp> {
     ),
   );
   Widget content(BuildContext context, ReviewFacts facts) {
-    final plan = facts.tasks;
     final trackerData = facts.trackers;
     final today = localDay(widget.today);
     switch (page) {
@@ -340,7 +339,7 @@ class _OdinAppState extends State<OdinApp> {
       case 2:
         return TrackersPage(today, trackerData, widget.trackers, openDay);
       case 3:
-        return InsightsPage(plan, widget.today, openDay);
+        return InsightsPage(facts, widget.today, openDay, widget.tasks.db);
       case 4:
         return ProgressPage(demo);
       default:

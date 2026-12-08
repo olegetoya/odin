@@ -1,0 +1,348 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/day_picker.dart';
+import '../../app/obsidian.dart';
+import '../today/dashboard.dart';
+import '../today/dashboard_grid.dart';
+import '../today/dashboard_layout.dart';
+import '../trackers/tracker.dart';
+import 'analytics_config.dart';
+import 'analytics_panels.dart';
+import 'charts.dart';
+import 'statistics.dart';
+
+Future<void> pinChart(
+  BuildContext context,
+  AnalyticsConfig config,
+  List<Tracker> trackers,
+  Tracker? initialTracker,
+  StatsPeriod initialPeriod,
+  ChartKind initialChart,
+  DateSpan initialRange, {
+  PinMetric initialMetric = PinMetric.tasks,
+  bool metricOnly = false,
+}) async {
+  var selected = initialTracker;
+  var period = initialPeriod;
+  var chart = initialChart;
+  var asMetric = metricOnly;
+  var metric = initialMetric;
+  var range = initialRange;
+  final pin = await showDialog<ChartPin>(
+    context: context,
+    builder: (_) => StatefulBuilder(
+      builder: (context, update) {
+        final choices = selected == null
+            ? metric == PinMetric.tasks
+                  ? ChartKind.values
+                  : const <ChartKind>[]
+            : trackerCharts(selected!);
+        final effectiveChart = choices.contains(chart)
+            ? chart
+            : choices.firstOrNull;
+        final format = asMetric || effectiveChart == null
+            ? 'metric'
+            : effectiveChart.name;
+        return AlertDialog(
+          title: const Text('Pin to dashboard'),
+          scrollable: true,
+          content: SizedBox(
+            width: 350,
+            child: Column(
+              spacing: 12,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selected?.id ?? 'metric:${metric.name}',
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Data'),
+                  items: [
+                    for (final kind in PinMetric.values)
+                      if (kind != PinMetric.reports || kind == initialMetric)
+                        DropdownMenuItem(
+                          value: 'metric:${kind.name}',
+                          child: Text(kind.label),
+                        ),
+                    for (final item in trackers)
+                      DropdownMenuItem(
+                        value: item.id,
+                        child: Text(
+                          item.title,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (id) => update(() {
+                    selected = trackers.where((t) => t.id == id).firstOrNull;
+                    if (id?.startsWith('metric:') == true) {
+                      metric = PinMetric.values.byName(id!.substring(7));
+                      asMetric = metric != PinMetric.tasks;
+                    }
+                  }),
+                ),
+                DropdownButtonFormField<String>(
+                  key: ValueKey((selected?.id, format)),
+                  isExpanded: true,
+                  initialValue: format,
+                  decoration: const InputDecoration(labelText: 'Display'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: 'metric',
+                      child: Text('Metric card'),
+                    ),
+                    for (final choice in choices)
+                      DropdownMenuItem(
+                        value: choice.name,
+                        child: Text(choice.label),
+                      ),
+                  ],
+                  onChanged: (value) => update(() {
+                    asMetric = value == 'metric';
+                    if (!asMetric) chart = ChartKind.values.byName(value!);
+                  }),
+                ),
+                DropdownButtonFormField<StatsPeriod>(
+                  initialValue: period,
+                  decoration: const InputDecoration(labelText: 'Period'),
+                  items: [
+                    for (final value in StatsPeriod.values)
+                      DropdownMenuItem(value: value, child: Text(value.label)),
+                  ],
+                  onChanged: (value) => update(() => period = value!),
+                ),
+                if (period == StatsPeriod.custom)
+                  TextButton(
+                    onPressed: () async {
+                      final start = await pickDay(
+                        context,
+                        range.start,
+                        'Range start',
+                      );
+                      if (start == null || !context.mounted) return;
+                      final end = await pickDay(
+                        context,
+                        range.end,
+                        'Range end',
+                      );
+                      if (end != null && context.mounted) {
+                        update(
+                          () => range = (
+                            start: earlier(start, end),
+                            end: later(start, end),
+                          ),
+                        );
+                      }
+                    },
+                    child: Text(spanLabel(context, range)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                context,
+                ChartPin(
+                  trackerId: selected?.id,
+                  period: period,
+                  chart: effectiveChart ?? ChartKind.bar,
+                  asMetric: format == 'metric',
+                  metric: metric,
+                  range: period == StatsPeriod.custom ? range : null,
+                ),
+              ),
+              child: const Text('Pin to Today'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (pin == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await config.addPin(pin);
+    if (messenger.mounted) {
+      messenger.showSnackBar(const SnackBar(content: Text('Pinned to Today')));
+    }
+  } catch (_) {
+    if (messenger.mounted) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not pin chart.')),
+      );
+    }
+  }
+}
+
+class PinnedStatistics extends StatefulWidget {
+  const PinnedStatistics(
+    this.statistics,
+    this.config, {
+    required this.editing,
+    super.key,
+  });
+  final Statistics statistics;
+  final AnalyticsConfig config;
+  final bool editing;
+
+  @override
+  State<PinnedStatistics> createState() => _PinnedStatisticsState();
+}
+
+class _PinnedStatisticsState extends State<PinnedStatistics> {
+  late Future<List<ChartPin>> loading = widget.config.pins();
+  bool busy = false;
+
+  Future<void> _update(List<ChartPin> next) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await widget.config.savePins(next);
+      if (mounted) setState(() => loading = Future.value(next));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save pinned panels.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: loading,
+    builder: (context, snapshot) {
+      final pins = snapshot.data ?? const <ChartPin>[];
+      return DashboardGrid([
+        for (final (index, pin) in pins.indexed)
+          if (widget.editing || !pin.hidden)
+            (
+              id: ValueKey(pin.id),
+              width: pin.width,
+              child: _card(
+                context,
+                pin,
+                widget.editing ? _actions(pins, index) : null,
+              ),
+            ),
+      ]);
+    },
+  );
+
+  Widget _card(BuildContext context, ChartPin pin, Widget? actions) {
+    final stats = widget.statistics;
+    final tracker = stats.facts.trackers.trackers
+        .where((t) => t.id == pin.trackerId)
+        .firstOrNull;
+    final span = pin.period.span(
+      stats.today,
+      stats.first,
+      stats.today,
+      pin.range,
+    );
+    final title =
+        tracker?.title ??
+        (pin.trackerId == null ? pin.metric.label : 'Tracker unavailable');
+    Widget? child;
+    if (!widget.editing &&
+        pin.metric == PinMetric.reports &&
+        pin.trackerId == null) {
+      final data = stats.totals(span);
+      if (data.expectedReports == 0 && data.reports == 0) {
+        return const SizedBox.shrink();
+      }
+    }
+    if (pin.hidden) {
+      child = const Text('Hidden');
+    } else if (pin.trackerId != null && tracker == null) {
+      child = const Text('This tracker is unavailable.');
+    } else if (pin.asMetric) {
+      if (tracker == null) {
+        final data = stats.totals(span);
+        final value = switch (pin.metric) {
+          PinMetric.tasks =>
+            '${percent(data.completion)} · ${data.tasks.completed} / ${data.tasks.planned} tasks',
+          PinMetric.habits => percent(data.adherence),
+          PinMetric.perfect =>
+            '${data.perfect} / ${data.plannedDays} planned days',
+          PinMetric.reports => percent(data.reportCoverage),
+        };
+        child = Text(value, style: Theme.of(context).textTheme.titleLarge);
+      } else {
+        final data = stats.tracker(tracker, span);
+        final metric = switch (tracker.kind) {
+          TrackerKind.weekly =>
+            '${data.weeks.where((w) => w.eligible && w.count >= w.target).length} goals met',
+          TrackerKind.daily || TrackerKind.boolean => percent(
+            fraction(data.positive, data.eligible),
+          ),
+          TrackerKind.time ||
+          TrackerKind.text => '${data.entries.length} recorded values',
+          _ =>
+            data.average == null
+                ? 'N/A'
+                : '${shortNumber(data.average!)} ${tracker.unit.label}',
+        };
+        child = Text(metric, style: Theme.of(context).textTheme.titleLarge);
+      }
+    } else {
+      child = tracker == null
+          ? taskTrend(context, stats, span, pin.chart)
+          : trackerChart(context, stats, tracker, span, pin.chart);
+    }
+    return Panel(title, child, detail: pin.period.label, titleAction: actions);
+  }
+
+  Widget _actions(List<ChartPin> pins, int index) {
+    final pin = pins[index];
+    return PopupMenuButton<String>(
+      tooltip: 'Customize pinned panel',
+      enabled: !busy,
+      itemBuilder: (_) => [
+        for (final width in PanelWidth.values)
+          CheckedPopupMenuItem(
+            checked: pin.width == width,
+            value: width.name,
+            child: Text(width.label),
+          ),
+        PopupMenuItem(
+          value: 'earlier',
+          enabled: index > 0,
+          child: const Text('Move earlier'),
+        ),
+        PopupMenuItem(
+          value: 'later',
+          enabled: index + 1 < pins.length,
+          child: const Text('Move later'),
+        ),
+        PopupMenuItem(
+          value: 'visibility',
+          child: Text(pin.hidden ? 'Show panel' : 'Hide panel'),
+        ),
+        const PopupMenuItem(value: 'remove', child: Text('Unpin')),
+      ],
+      onSelected: (action) {
+        final next = [...pins];
+        switch (action) {
+          case 'earlier':
+            next.insert(index - 1, next.removeAt(index));
+          case 'later':
+            next.insert(index + 1, next.removeAt(index));
+          case 'visibility':
+            next[index] = pin.copyWith(hidden: !pin.hidden);
+          case 'remove':
+            next.removeAt(index);
+          default:
+            next[index] = pin.copyWith(width: PanelWidth.values.byName(action));
+        }
+        _update(next);
+      },
+    );
+  }
+}
