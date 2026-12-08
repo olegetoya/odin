@@ -7,7 +7,7 @@ import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/trackers/tracker.dart';
 import 'package:odin/features/trackers/tracker_card.dart';
-import 'package:odin/features/trackers/tracker_editor.dart';
+import 'package:odin/features/trackers/tracker_icon_picker.dart';
 import 'package:odin/features/trackers/habit_line.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 import 'package:odin/features/trackers/tracker_value_input.dart';
@@ -98,7 +98,9 @@ void main() {
         expect(
           find.descendant(
             of: find.byWidget(card),
-            matching: find.byIcon(trackerIcons[card.tracker.icon]!),
+            matching: find.byWidgetPredicate(
+              (w) => w is TrackerGlyph && w.icon == card.tracker.icon,
+            ),
           ),
           findsWidgets,
         );

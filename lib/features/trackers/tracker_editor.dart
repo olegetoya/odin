@@ -4,16 +4,7 @@ import '../../app/day_picker.dart';
 
 import 'tracker.dart';
 
-const trackerIcons = {
-  TrackerIcon.check: Icons.check_circle_outline,
-  TrackerIcon.fitness: Icons.fitness_center,
-  TrackerIcon.book: Icons.menu_book,
-  TrackerIcon.water: Icons.water_drop_outlined,
-  TrackerIcon.sleep: Icons.bedtime_outlined,
-  TrackerIcon.heart: Icons.favorite_border,
-  TrackerIcon.time: Icons.schedule,
-  TrackerIcon.note: Icons.notes,
-};
+import 'tracker_icon_picker.dart';
 
 Future<TrackerDraft?> editTracker(
   BuildContext context,
@@ -51,8 +42,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
         defaults['unit'] as String? ?? kind.units.first.name,
       );
   late TrackerIcon icon =
-      widget.tracker?.icon ??
-      TrackerIcon.values.byName(defaults['icon'] as String? ?? 'check');
+      widget.tracker?.icon ?? TrackerIcon.fromId(defaults['icon']);
   late DateTime start = widget.tracker?.start ?? widget.today;
   late int target = goal?.target ?? (defaults['target'] as int? ?? 1);
   late String xp = (goal?.completionXp ?? defaults['completion_xp'] ?? 10)
@@ -127,30 +117,15 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                   )
                 else
                   Text('${kind.label} · ${l.formatMediumDate(start)}'),
-                DropdownButtonFormField<TrackerIcon>(
-                  initialValue: icon,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Icon'),
-                  items: [
-                    for (final item in TrackerIcon.values)
-                      DropdownMenuItem(
-                        value: item,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(trackerIcons[item]),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                item.name,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) => icon = value!,
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final choice = await chooseTrackerIcon(context, icon);
+                    if (mounted && choice != null) {
+                      setState(() => icon = choice);
+                    }
+                  },
+                  icon: TrackerGlyph(icon),
+                  label: Text('Icon · ${icon.label}'),
                 ),
                 if (creating && kind.units.length > 1)
                   DropdownButtonFormField<TrackerUnit>(

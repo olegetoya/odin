@@ -18,6 +18,7 @@ class TrackerRow extends StatelessWidget {
     required this.data,
     required this.repository,
     this.compact = false,
+    this.showHabitStats = true,
     this.actions = const [],
     this.handle,
     super.key,
@@ -28,6 +29,7 @@ class TrackerRow extends StatelessWidget {
   final TrackerSnapshot data;
   final TrackerRepository repository;
   final bool compact;
+  final bool showHabitStats;
   final List<TrackerAction> actions;
   final Widget? handle;
 
@@ -84,7 +86,7 @@ class TrackerRow extends StatelessWidget {
         data: data,
         repository: repository,
         management: trailing,
-        compact: compact,
+        compact: compact || !showHabitStats,
       );
     }
     Widget input(TrackerSnapshot snapshot) => TrackerValueInput(

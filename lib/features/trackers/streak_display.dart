@@ -28,13 +28,11 @@ class StreakDisplay extends StatefulWidget {
   const StreakDisplay({
     required this.progress,
     required this.weekly,
-    required this.compact,
     required this.pulse,
     super.key,
   });
   final HabitProgress progress;
   final bool weekly;
-  final bool compact;
   final int pulse;
 
   @override
@@ -73,20 +71,13 @@ class _StreakDisplayState extends State<StreakDisplay>
 
   @override
   Widget build(BuildContext context) {
-    final StreakDisplay(:progress, :weekly, :compact) = widget;
+    final StreakDisplay(:progress, :weekly) = widget;
     final unit = weekly ? 'weeks' : 'days';
-    final label =
-        'Streak ${progress.current} $unit · Best ${progress.best} · Total ${progress.total}';
-    const detail = TextStyle(color: secondary, fontSize: 12);
-    if (HabitPresentation.of(context)?.classic == true) {
-      return Text(
-        compact ? 'Streak ${progress.current}' : label,
-        maxLines: compact ? 1 : null,
-        overflow: compact ? TextOverflow.ellipsis : null,
-        style: detail,
-      );
-    }
+    final label = 'Streak ${progress.current} $unit';
     final theme = Theme.of(context);
+    final classic = HabitPresentation.of(context)?.classic == true;
+    final accent = theme.colorScheme.primary;
+    final color = progress.current == 0 ? secondary : accent;
     return Tooltip(
       message: label,
       excludeFromSemantics: true,
@@ -95,35 +86,30 @@ class _StreakDisplayState extends State<StreakDisplay>
         excludeSemantics: true,
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 3,
           children: [
-            RepaintBoundary(
-              child: CustomPaint(
-                size: compact ? const Size(26, 34) : const Size(37, 45),
-                painter: StreakFlamePainter(
-                  color: theme.colorScheme.primary,
-                  streak: progress.current,
-                  weekly: weekly,
-                  motion: _motion,
+            if (classic)
+              Icon(Icons.local_fire_department_outlined, size: 19, color: color)
+            else
+              RepaintBoundary(
+                child: CustomPaint(
+                  size: const Size(25, 30),
+                  painter: StreakFlamePainter(
+                    color: accent,
+                    streak: progress.current,
+                    weekly: weekly,
+                    motion: _motion,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 3),
             Text(
               '${progress.current}',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: progress.current == 0 ? secondary : null,
-              ),
+              style:
+                  (classic
+                          ? theme.textTheme.bodyMedium
+                          : theme.textTheme.titleMedium)
+                      ?.copyWith(fontWeight: FontWeight.w700, color: color),
             ),
-            if (!compact) ...[
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  '$unit · Best ${progress.best} · Total ${progress.total}',
-                  style: detail,
-                ),
-              ),
-            ],
           ],
         ),
       ),

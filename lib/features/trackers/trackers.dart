@@ -1,10 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
 import 'tracker.dart';
+import 'tracker_card.dart';
 import 'tracker_editor.dart';
+import 'tracker_icon_picker.dart';
 import 'tracker_repository.dart';
 import 'tracker_row.dart';
 import 'tracker_value_input.dart';
@@ -86,6 +91,107 @@ class _TrackersPageState extends State<TrackersPage> {
     );
   }
 
+  void _reorder(String id, int index) => runUndoableChange(
+    context,
+    'Tracker order updated',
+    () => repository.reorder(id, index),
+    repository.undo,
+  );
+
+  Widget _row(Tracker tracker, Widget? handle) => TrackerRow(
+    key: ValueKey(tracker.id),
+    tracker: tracker,
+    day: widget.today,
+    today: widget.today,
+    data: widget.data,
+    repository: repository,
+    handle: handle,
+    actions: [
+      (label: 'Edit tracker', run: () => _edit(tracker)),
+      (label: 'History', run: () => _history(tracker)),
+      (
+        label: 'Archive tracker',
+        run: () => runUndoableChange(
+          context,
+          'Tracker archived',
+          () => repository.archive(tracker.id),
+          repository.undo,
+        ),
+      ),
+    ],
+  );
+
+  Widget _desktopGrid(List<Tracker> listed) => LayoutBuilder(
+    builder: (context, box) {
+      const gap = OdinLayout.gap;
+      final columns = box.maxWidth >= 1120
+          ? 3
+          : box.maxWidth >= 696
+          ? 2
+          : 1;
+      final width = math.min(
+        TrackerCard.maxDesktopWidth,
+        (box.maxWidth - (columns - 1) * gap) / columns,
+      );
+      return Wrap(
+        spacing: gap,
+        runSpacing: 4,
+        children: [
+          for (final (index, tracker) in listed.indexed)
+            SizedBox(
+              key: ValueKey(('tracker grid', tracker.id)),
+              width: width,
+              child: DragTarget<String>(
+                onWillAcceptWithDetails: (details) =>
+                    details.data != tracker.id &&
+                    listed.any((t) => t.id == details.data),
+                onAcceptWithDetails: (details) => _reorder(details.data, index),
+                builder: (context, candidates, _) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    color: candidates.isEmpty
+                        ? null
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  child: _row(
+                    tracker,
+                    listed.length <= 1
+                        ? null
+                        : Draggable<String>(
+                            data: tracker.id,
+                            maxSimultaneousDrags: 1,
+                            feedback: Material(
+                              color: raised,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(maxWidth: width),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(
+                                    tracker.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            child: const Tooltip(
+                              message: 'Drag to reorder',
+                              child: SizedBox(
+                                width: 28,
+                                height: 48,
+                                child: Icon(Icons.drag_handle, size: 20),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
     final listed = widget.data.trackers
@@ -104,6 +210,7 @@ class _TrackersPageState extends State<TrackersPage> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
               spacing: 8,
               children: [
                 TextButton.icon(
@@ -129,7 +236,7 @@ class _TrackersPageState extends State<TrackersPage> {
                 for (final tracker in listed)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(trackerIcons[tracker.icon]),
+                    leading: TrackerGlyph(tracker.icon),
                     title: Text(tracker.title),
                     subtitle: Text(
                       'Archived ${MaterialLocalizations.of(context).formatMediumDate(tracker.archived!)}',
@@ -146,41 +253,17 @@ class _TrackersPageState extends State<TrackersPage> {
           )
         else if (listed.isEmpty)
           const Text('No active trackers.')
+        else if (OdinLayout.windows)
+          _desktopGrid(listed)
         else
           ReorderableListView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             buildDefaultDragHandles: false,
-            onReorderItem: (from, to) => runUndoableChange(
-              context,
-              'Tracker order updated',
-              () => repository.reorder(listed[from].id, to),
-              repository.undo,
-            ),
+            onReorderItem: (from, to) => _reorder(listed[from].id, to),
             children: [
               for (final (index, tracker) in listed.indexed)
-                TrackerRow(
-                  key: ValueKey(tracker.id),
-                  tracker: tracker,
-                  day: widget.today,
-                  today: widget.today,
-                  data: widget.data,
-                  repository: repository,
-                  handle: ReorderHandle(index),
-                  actions: [
-                    (label: 'Edit tracker', run: () => _edit(tracker)),
-                    (label: 'History', run: () => _history(tracker)),
-                    (
-                      label: 'Archive tracker',
-                      run: () => runUndoableChange(
-                        context,
-                        'Tracker archived',
-                        () => repository.archive(tracker.id),
-                        repository.undo,
-                      ),
-                    ),
-                  ],
-                ),
+                _row(tracker, ReorderHandle(index)),
             ],
           ),
       ],

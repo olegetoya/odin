@@ -127,7 +127,7 @@ class TrackerRepository {
     id: row['id'] as String,
     title: row['title'] as String,
     kind: TrackerKind.values.byName(row['kind'] as String),
-    icon: TrackerIcon.values.byName(row['icon'] as String),
+    icon: TrackerIcon.fromId(row['icon']),
     unit: TrackerUnit.values.byName(row['unit'] as String),
     start: _date(row, 'start_day'),
     archived: _optionalDate(row, 'archived_day'),

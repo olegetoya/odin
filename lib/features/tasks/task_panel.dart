@@ -129,7 +129,7 @@ class _TaskPanelState extends State<TaskPanel> {
             if (items.length > limit)
               TextButton(
                 onPressed: () => setState(() => expanded = !expanded),
-                child: Text(expanded ? 'Show fewer tasks' : 'Show all tasks'),
+                child: Text(expanded ? 'Show less' : 'Show all tasks'),
               ),
           ],
         ),

@@ -20,7 +20,11 @@ Use second (Ambient geometry) splash variant **without stars**: centered orbital
 
 ## Layout
 
-Android Today stacks Task completion, Activity Board, Tasks and Trackers. Windows pairs a width-aware Activity Board with the vertical summary, then pairs Tasks with Trackers. Default preview limits are three on Android and five on Windows. The reverse-scrolling activity grid preserves square cells and the newest week at the right. Customize dashboard retains ordering, visibility, widths and pins. Tracker cards use one icon, title, bounded input and a single actions menu, with statistics below when needed. Use four-logical-pixel card corners and subtle borders. Windows keeps its native caption controls and uses the Obsidian background for the title bar. Calendar hosts full task management, and Insights uses a single Completed series on its main task timeline. Show empty, error and loading states.
+Android Today stacks a horizontal Task completion card, Activity Board, Tasks and Trackers. Windows pairs a width-aware Activity Board with a vertical summary, then pairs Tasks with Trackers at equal widths. Default preview limits are three on Android and five on Windows. The Windows board fits whole weeks with square cells and keeps the newest week at the right. Android Settings sits in the page header and Windows Settings sits at the bottom of the unbranded sidebar. Windows retains native caption controls and uses the Obsidian background for the title bar. Calendar hosts full task management, and Insights uses a single Completed series on its main task timeline.
+
+Tracker cards use a 20 px accent icon, title and type, bounded controls, one actions menu and a drag handle on Trackers. The habit checkbox and flame with its current count share the primary row. The weekly meter and optional Best and Total appear below. Use four-logical-pixel card corners and subtle borders. Windows Trackers wraps one to three columns and caps each card at 530 logical pixels. Today uses the same cards within its panel.
+
+The icon picker uses one vertical scroll area with six category headings and adaptive square cells. All 100 outlines are from [Lucide 0.577.0](https://github.com/lucide-icons/lucide/tree/0.577.0), bundled with their ISC and Feather MIT notices. Each glyph uses the current accent. A selected cell adds an accent border and a translucent accent fill. Cancel and Select icon stay below the scrolling area. Show empty, error and loading states.
 
 ## Motion and haptics
 

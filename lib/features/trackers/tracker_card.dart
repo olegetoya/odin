@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
 import 'tracker.dart';
-import 'tracker_editor.dart';
+import 'tracker_icon_picker.dart';
 
 class TrackerCard extends StatelessWidget {
   const TrackerCard({
@@ -17,6 +17,7 @@ class TrackerCard extends StatelessWidget {
   final Tracker tracker;
   final Widget? control, actions, detail;
   final bool stacked;
+  static const maxDesktopWidth = 530.0;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -36,21 +37,40 @@ class TrackerCard extends StatelessWidget {
           Row(
             spacing: 6,
             children: [
-              Icon(
-                trackerIcons[tracker.icon],
-                key: ValueKey(tracker.icon),
-                size: 19,
-                color: Theme.of(context).colorScheme.primary,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary
+                      .withValues(alpha: .10),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: TrackerGlyph(
+                    tracker.icon,
+                    key: ValueKey(tracker.icon),
+                  ),
+                ),
               ),
               Expanded(
                 child: Tooltip(
                   message: tracker.title,
                   excludeFromSemantics: true,
-                  child: Text(
-                    tracker.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tracker.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        tracker.kind.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: secondary, fontSize: 11),
+                      ),
+                    ],
                   ),
                 ),
               ),

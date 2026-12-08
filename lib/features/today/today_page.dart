@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
@@ -43,23 +42,30 @@ class TodayPage extends StatefulWidget {
 }
 
 class _TodayPageState extends State<TodayPage> {
-  late var loading = DashboardLayout.load(
+  late var loading = DashboardLayout.read(
     widget.workspace.tasks.db,
     windows: OdinLayout.windows,
   );
-  List<DashboardTile>? saved;
+  DashboardSelection? saved;
   List<DashboardTile>? draft;
+  bool draftStandard = false;
   bool saving = false;
 
-  Future<void> _save() async {
+  Future<void> _save(
+    List<DashboardTile> tiles, {
+    required bool standard,
+  }) async {
     if (saving) return;
-    final tiles = List<DashboardTile>.of(draft!);
     setState(() => saving = true);
     try {
-      await DashboardLayout.save(widget.workspace.tasks.db, tiles);
+      await DashboardLayout.save(
+        widget.workspace.tasks.db,
+        tiles,
+        standard: standard,
+      );
       if (mounted) {
         setState(() {
-          saved = tiles;
+          saved = (tiles: tiles, standard: standard, offerUpgrade: false);
           draft = null;
         });
       }
@@ -83,7 +89,7 @@ class _TodayPageState extends State<TodayPage> {
         return result.hasError
             ? TextButton(
                 onPressed: () => setState(
-                  () => loading = DashboardLayout.load(
+                  () => loading = DashboardLayout.read(
                     widget.workspace.tasks.db,
                     windows: OdinLayout.windows,
                   ),
@@ -99,7 +105,7 @@ class _TodayPageState extends State<TodayPage> {
       final offer = ReviewSchedule(facts.history.preferences)
           .previousDraft(now, facts);
       final editing = draft != null;
-      final tiles = draft ?? current;
+      final tiles = draft ?? current.tiles;
       final shown = tiles.where((tile) => _available(tile.panel)).toList();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -141,7 +147,10 @@ class _TodayPageState extends State<TodayPage> {
                 IconButton(
                   tooltip: 'Customize dashboard',
                   icon: const Icon(Icons.tune),
-                  onPressed: () => setState(() => draft = [...current]),
+                  onPressed: () => setState(() {
+                    draft = [...current.tiles];
+                    draftStandard = current.standard;
+                  }),
                 ),
               ],
             ),
@@ -171,13 +180,36 @@ class _TodayPageState extends State<TodayPage> {
                   child: const Text('Review yesterday'),
                 ),
               ),
+            if (current.offerUpgrade)
+              Panel(
+                'Dashboard layout',
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: saving
+                          ? null
+                          : () => _save(
+                              DashboardLayout.defaults(
+                                windows: OdinLayout.windows,
+                              ),
+                              standard: true,
+                            ),
+                      child: const Text('Use new default'),
+                    ),
+                    TextButton(
+                      onPressed: saving
+                          ? null
+                          : () => _save(current.tiles, standard: false),
+                      child: const Text('Keep current layout'),
+                    ),
+                  ],
+                ),
+              ),
           ],
           if (shown.isEmpty) const Text('No panels on your dashboard.'),
-          if (!editing &&
-              listEquals(
-                tiles,
-                DashboardLayout.defaults(windows: OdinLayout.windows),
-              ))
+          if (!editing && current.standard)
             if (OdinLayout.windows)
               _windowsDashboard(today)
             else
@@ -242,9 +274,10 @@ class _TodayPageState extends State<TodayPage> {
             PopupMenuButton<DashboardPanel>(
               enabled: !saving,
               tooltip: 'Add panel',
-              onSelected: (panel) => setState(
-                () => draft!.add((panel: panel, width: PanelWidth.single)),
-              ),
+              onSelected: (panel) => setState(() {
+                draftStandard = false;
+                draft!.add((panel: panel, width: PanelWidth.single));
+              }),
               itemBuilder: (_) => [
                 for (final panel in hidden)
                   PopupMenuItem(value: panel, child: Text(panel.label)),
@@ -257,11 +290,12 @@ class _TodayPageState extends State<TodayPage> {
           TextButton(
             onPressed: saving
                 ? null
-                : () => setState(
-                    () => draft = DashboardLayout.defaults(
+                : () => setState(() {
+                    draftStandard = true;
+                    draft = DashboardLayout.defaults(
                       windows: OdinLayout.windows,
-                    ),
-                  ),
+                    );
+                  }),
             child: const Text('Reset to default'),
           ),
           TextButton(
@@ -269,7 +303,9 @@ class _TodayPageState extends State<TodayPage> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: saving ? null : _save,
+            onPressed: saving
+                ? null
+                : () => _save([...tiles], standard: draftStandard),
             child: const Text('Done'),
           ),
         ],
@@ -278,6 +314,7 @@ class _TodayPageState extends State<TodayPage> {
   }
 
   void _move(int from, int to) => setState(() {
+    draftStandard = false;
     final tiles = draft!;
     tiles.insert(to, tiles.removeAt(from));
   });
@@ -343,6 +380,8 @@ class _TodayPageState extends State<TodayPage> {
             enabled: !saving,
             tooltip: 'Customize ${tile.panel.label}',
             onSelected: (value) => setState(() {
+              if (value == tile.width.name) return;
+              draftStandard = false;
               if (value == 'hide') {
                 tiles.removeAt(index);
               } else {

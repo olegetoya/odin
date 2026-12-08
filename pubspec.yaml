@@ -21,3 +21,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/odin-logo.svg
+    - assets/tracker_icons/

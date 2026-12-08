@@ -2,6 +2,8 @@
 
 - `obsidian-design.png`: primary reference, cropped from the last concept board.
 - `obsidian-alternative.png`: supplementary reference for desktop layout and mobile review.
+- `tracker-cards.png`: reference for independent cards, bounded controls and the habit streak row.
+- `tracker-icon-picker.png`: reference for the scrollable icon catalog and its selection states.
 - `odin-logo.svg`: approved orbit geometry, identical to the logo in the original specification archive.
 - `echo.wav`: chosen original notification sound. Use only for notifications, with a Silent option.
 

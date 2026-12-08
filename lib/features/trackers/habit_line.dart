@@ -60,12 +60,7 @@ class _HabitLineState extends State<HabitLine> {
         : null;
     final streak = progress == null
         ? null
-        : StreakDisplay(
-            progress: progress,
-            weekly: weekly,
-            compact: compact,
-            pulse: pulse,
-          );
+        : StreakDisplay(progress: progress, weekly: weekly, pulse: pulse);
     final meter = weekly && progress != null && progress.weekTarget > 0
         ? Column(
             spacing: 4,
@@ -99,18 +94,27 @@ class _HabitLineState extends State<HabitLine> {
     );
     return TrackerCard(
       tracker: tracker,
-      control: checkbox,
+      control: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [checkbox, ?streak],
+      ),
       actions: management,
       detail: progress == null
           ? Text(
               'Starts ${MaterialLocalizations.of(context).formatMediumDate(tracker.start)}',
               style: const TextStyle(color: secondary),
             )
+          : meter == null && compact
+          ? null
           : Column(
               spacing: 4,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ?streak,
+                if (!compact)
+                  Text(
+                    'Best: ${progress.best} ${weekly ? 'weeks' : 'days'} · Total: ${progress.total}',
+                    style: const TextStyle(color: secondary, fontSize: 12),
+                  ),
                 if (meter != null)
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 260),

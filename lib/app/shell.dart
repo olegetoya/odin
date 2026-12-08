@@ -199,26 +199,7 @@ class _OdinAppState extends State<OdinApp> {
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       child: Column(
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 24,
-                              horizontal: 6,
-                            ),
-                            child: Row(
-                              children: [
-                                OrbitLogo(Color(accent)),
-                                const SizedBox(width: 12),
-                                const Text(
-                                  'ODIN',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          const SizedBox(height: 10),
                           Expanded(
                             child: ListView(
                               children: [
@@ -242,31 +223,6 @@ class _OdinAppState extends State<OdinApp> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (!desktop)
-                            Row(
-                              children: [
-                                OrbitLogo(Color(accent), size: 30),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  'ODIN',
-                                  style: TextStyle(
-                                    letterSpacing: 2,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const Spacer(),
-                                IconButton(
-                                  tooltip: page == 5
-                                      ? 'Back to Today'
-                                      : 'Settings',
-                                  icon: Icon(
-                                    page == 5 ? Icons.close : icons[5],
-                                  ),
-                                  onPressed: () =>
-                                      setState(() => page = page == 5 ? 0 : 5),
-                                ),
-                              ],
-                            ),
                           Row(
                             children: [
                               Expanded(
@@ -278,13 +234,24 @@ class _OdinAppState extends State<OdinApp> {
                                   ),
                                 ),
                               ),
-                              if (demo)
+                              if (demo && desktop)
                                 const Text(
                                   'Development workspace',
                                   style: TextStyle(
                                     color: secondary,
                                     fontSize: 12,
                                   ),
+                                ),
+                              if (!desktop)
+                                IconButton(
+                                  tooltip: page == 5
+                                      ? 'Back to Today'
+                                      : 'Settings',
+                                  icon: Icon(
+                                    page == 5 ? Icons.close : icons[5],
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => page = page == 5 ? 0 : 5),
                                 ),
                             ],
                           ),

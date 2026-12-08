@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -5,13 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/insights/analytics_config.dart';
+import 'package:odin/features/insights/charts.dart';
+import 'package:odin/features/insights/statistics.dart';
 import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/today/dashboard_layout.dart';
 import 'package:odin/features/today/dashboard.dart';
 import 'package:odin/features/trackers/tracker_card.dart';
-import 'package:odin/features/trackers/tracker_editor.dart';
+import 'package:odin/features/trackers/tracker_icon_picker.dart';
 import 'package:odin/features/trackers/tracker.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
@@ -49,6 +53,78 @@ Finder tile(DashboardPanel panel) => find.byKey(ValueKey(panel));
 
 void main() {
   testWidgets(
+    'Legacy standard offers a one-time choice and Reset persists the platform standard',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 650));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final folder = Directory.systemTemp.createTempSync('odin-layout-');
+      addTearDown(() => folder.delete(recursive: true));
+      final file = File('${folder.path}/odin.sqlite');
+      var db = OdinDatabase(NativeDatabase(file));
+      addTearDown(() => db.close());
+      final old = [
+        for (final panel in DashboardPanel.values)
+          {'panel': panel.name, 'width': PanelWidth.single.name},
+      ];
+      await db.customStatement(
+        'INSERT INTO dashboard_layout (slot, panels) VALUES (1, ?)',
+        [jsonEncode(old)],
+      );
+      final pin = ChartPin(period: StatsPeriod.week, chart: ChartKind.line);
+      await AnalyticsConfig(db).addPin(pin);
+      Future<void> restart() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        await db.close();
+        db = OdinDatabase(NativeDatabase(file));
+        await openApp(tester, db);
+      }
+
+      final standardRow = find.byKey(
+        const ValueKey('Windows first dashboard row'),
+      );
+      await openApp(tester, db);
+      expect(find.text('Use new default'), findsOneWidget);
+      expect(standardRow, findsNothing);
+      await tap(tester, find.text('Keep current layout'));
+      await restart();
+      expect(find.text('Use new default'), findsNothing);
+      expect(standardRow, findsNothing);
+      expect(await DashboardLayout.load(db), hasLength(old.length));
+
+      await tap(tester, find.byTooltip('Customize dashboard'));
+      await tap(tester, find.text('Reset to default'));
+      await tap(tester, find.text('Done'));
+      await restart();
+      expect(standardRow, findsOneWidget);
+      expect((await DashboardLayout.read(db, windows: true)).standard, isTrue);
+      expect(await DashboardLayout.load(db), DashboardLayout.defaults());
+      expect((await AnalyticsConfig(db).pins()).single.toJson(), pin.toJson());
+
+      await db.customStatement(
+        'UPDATE dashboard_layout SET panels = ? WHERE slot = 1',
+        [jsonEncode(old)],
+      );
+      await restart();
+      await tap(tester, find.text('Use new default'));
+      await restart();
+      expect(standardRow, findsOneWidget);
+      expect(find.text('Use new default'), findsNothing);
+
+      old.first['width'] = PanelWidth.wide.name;
+      await db.customStatement(
+        'UPDATE dashboard_layout SET panels = ? WHERE slot = 1',
+        [jsonEncode(old)],
+      );
+      await restart();
+      expect(find.text('Use new default'), findsNothing);
+      expect(standardRow, findsNothing);
+      expect((await DashboardLayout.load(db)).first.width, PanelWidth.wide);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
     'Windows defaults give the board room and grow historical weeks to the left',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1000, 650));
@@ -76,7 +152,12 @@ void main() {
       expect(find.text('Task 6'), findsNothing);
       expect(find.text('Tracker 5'), findsOneWidget);
       expect(find.text('Tracker 6'), findsNothing);
-      expect(find.byIcon(trackerIcons[TrackerIcon.water]!), findsNWidgets(5));
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is TrackerGlyph && w.icon == TrackerIcon.water,
+        ),
+        findsNWidgets(5),
+      );
 
       Finder cells() => find.descendant(
         of: find.byType(ActivityBoard),
@@ -186,7 +267,7 @@ void main() {
       await tap(tester, find.text('Show all tasks'));
       expect(find.text('Finished earlier'), findsOneWidget);
       expect(find.text('Open item 5'), findsOneWidget);
-      await tap(tester, find.text('Show fewer tasks'));
+      await tap(tester, find.text('Show less'));
       expect(find.text('Open item 5'), findsNothing);
       await tap(tester, find.text('Show all trackers'));
       expect(find.text('Habit 5'), findsOneWidget);
@@ -194,7 +275,7 @@ void main() {
         tester.getSize(tile(DashboardPanel.trackers)).height,
         greaterThan(compactHeight),
       );
-      await tap(tester, find.text('Show fewer trackers'));
+      await tap(tester, find.text('Show less'));
       expect(find.text('Habit 5'), findsNothing);
 
       await tap(tester, find.byTooltip('Task actions'));

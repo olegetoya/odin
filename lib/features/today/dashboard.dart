@@ -191,25 +191,30 @@ class ActivityBoard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(width: OdinLayout.boardGap),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      primary: false,
-                      reverse: true,
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: Row(
-                          spacing: OdinLayout.boardGap,
-                          children: [
-                            for (var week = 0; week < count; week++)
-                              Column(
-                                spacing: OdinLayout.boardGap,
-                                children: [
-                                  for (var row = 0; row < 7; row++)
-                                    cell(localDay(start, week * 7 + row)),
-                                ],
-                              ),
-                          ],
+                  Expanded(
+                    child: Align(
+                      alignment: fitWeeks
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        primary: false,
+                        reverse: true,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Row(
+                            spacing: OdinLayout.boardGap,
+                            children: [
+                              for (var week = 0; week < count; week++)
+                                Column(
+                                  spacing: OdinLayout.boardGap,
+                                  children: [
+                                    for (var row = 0; row < 7; row++)
+                                      cell(localDay(start, week * 7 + row)),
+                                  ],
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

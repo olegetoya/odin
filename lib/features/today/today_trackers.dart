@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/obsidian.dart';
 import '../../app/layout.dart';
 import '../trackers/tracker.dart';
+import '../trackers/tracker_card.dart';
 import '../trackers/tracker_repository.dart';
 import '../trackers/tracker_row.dart';
 
@@ -34,21 +35,25 @@ class _TodayTrackersState extends State<TodayTrackers> {
         children: [
           if (listed.isEmpty) const Text('No active trackers.'),
           for (final tracker in listed.take(expanded ? listed.length : limit))
-            TrackerRow(
+            ConstrainedBox(
               key: ValueKey((tracker.id, day)),
-              tracker: tracker,
-              day: day,
-              today: day,
-              data: data,
-              repository: repository,
-              compact: !expanded,
+              constraints: const BoxConstraints(
+                maxWidth: TrackerCard.maxDesktopWidth,
+              ),
+              child: TrackerRow(
+                tracker: tracker,
+                day: day,
+                today: day,
+                data: data,
+                repository: repository,
+                compact: !expanded,
+                showHabitStats: false,
+              ),
             ),
           if (listed.length > limit)
             TextButton(
               onPressed: () => setState(() => expanded = !expanded),
-              child: Text(
-                expanded ? 'Show fewer trackers' : 'Show all trackers',
-              ),
+              child: Text(expanded ? 'Show less' : 'Show all trackers'),
             ),
         ],
       ),
