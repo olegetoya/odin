@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class OdinLayout {
+  static bool get windows => defaultTargetPlatform == TargetPlatform.windows;
+  static int get todayLimit => windows ? 5 : 3;
   static const sidebarBreakpoint = 760.0;
   static const sidebarWidth = 184.0;
   static const compactInset = 16.0;

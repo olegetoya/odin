@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
@@ -42,7 +43,10 @@ class TodayPage extends StatefulWidget {
 }
 
 class _TodayPageState extends State<TodayPage> {
-  late var loading = DashboardLayout.load(widget.workspace.tasks.db);
+  late var loading = DashboardLayout.load(
+    widget.workspace.tasks.db,
+    windows: OdinLayout.windows,
+  );
   List<DashboardTile>? saved;
   List<DashboardTile>? draft;
   bool saving = false;
@@ -79,8 +83,10 @@ class _TodayPageState extends State<TodayPage> {
         return result.hasError
             ? TextButton(
                 onPressed: () => setState(
-                  () =>
-                      loading = DashboardLayout.load(widget.workspace.tasks.db),
+                  () => loading = DashboardLayout.load(
+                    widget.workspace.tasks.db,
+                    windows: OdinLayout.windows,
+                  ),
                 ),
                 child: const Text('Could not load dashboard. Retry'),
               )
@@ -167,31 +173,51 @@ class _TodayPageState extends State<TodayPage> {
               ),
           ],
           if (shown.isEmpty) const Text('No panels on your dashboard.'),
-          _DashboardGrid(
-            tiles: shown,
-            buildPanel: (_, tile) {
-              final index = tiles.indexOf(tile);
-              final panel = _panel(tile.panel, today);
-              if (!editing) return panel;
-              return DragTarget<DashboardPanel>(
-                onWillAcceptWithDetails: (details) =>
-                    !saving && details.data != tile.panel,
-                onAcceptWithDetails: (details) {
-                  final from = tiles.indexWhere(
-                    (item) => item.panel == details.data,
-                  );
-                  if (from >= 0) _move(from, index);
-                },
-                builder: (context, candidates, rejected) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _tileActions(index, tile, candidates.isNotEmpty),
-                    ExcludeFocus(child: IgnorePointer(child: panel)),
-                  ],
-                ),
-              );
-            },
-          ),
+          if (!editing &&
+              listEquals(
+                tiles,
+                DashboardLayout.defaults(windows: OdinLayout.windows),
+              ))
+            if (OdinLayout.windows)
+              _windowsDashboard(today)
+            else
+              Column(
+                spacing: OdinLayout.gap,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final tile in shown)
+                    KeyedSubtree(
+                      key: ValueKey(tile.panel),
+                      child: _panel(tile.panel, today),
+                    ),
+                ],
+              )
+          else
+            _DashboardGrid(
+              tiles: shown,
+              buildPanel: (_, tile) {
+                final index = tiles.indexOf(tile);
+                final panel = _panel(tile.panel, today);
+                if (!editing) return panel;
+                return DragTarget<DashboardPanel>(
+                  onWillAcceptWithDetails: (details) =>
+                      !saving && details.data != tile.panel,
+                  onAcceptWithDetails: (details) {
+                    final from = tiles.indexWhere(
+                      (item) => item.panel == details.data,
+                    );
+                    if (from >= 0) _move(from, index);
+                  },
+                  builder: (context, candidates, rejected) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _tileActions(index, tile, candidates.isNotEmpty),
+                      ExcludeFocus(child: IgnorePointer(child: panel)),
+                    ],
+                  ),
+                );
+              },
+            ),
           PinnedStatistics(
             Statistics.cached(facts, now),
             AnalyticsConfig(workspace.tasks.db),
@@ -231,7 +257,11 @@ class _TodayPageState extends State<TodayPage> {
           TextButton(
             onPressed: saving
                 ? null
-                : () => setState(() => draft = DashboardLayout.defaults()),
+                : () => setState(
+                    () => draft = DashboardLayout.defaults(
+                      windows: OdinLayout.windows,
+                    ),
+                  ),
             child: const Text('Reset to default'),
           ),
           TextButton(
@@ -350,6 +380,36 @@ class _TodayPageState extends State<TodayPage> {
     _ => true,
   };
 
+  Widget _windowsDashboard(DateTime today) => Column(
+    spacing: OdinLayout.gap,
+    children: [
+      Row(
+        key: const ValueKey('Windows first dashboard row'),
+        spacing: OdinLayout.gap,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (panel, flex) in [
+            (DashboardPanel.activity, 2),
+            (DashboardPanel.summary, 1),
+          ])
+            Expanded(
+              key: ValueKey(panel),
+              flex: flex,
+              child: _panel(panel, today),
+            ),
+        ],
+      ),
+      Row(
+        spacing: OdinLayout.gap,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final panel in [DashboardPanel.tasks, DashboardPanel.trackers])
+            Expanded(key: ValueKey(panel), child: _panel(panel, today)),
+        ],
+      ),
+    ],
+  );
+
   Widget _panel(DashboardPanel panel, DateTime today) {
     final TodayPage(:now, :facts, :workspace, :actions, :openDay) = widget;
     return switch (panel) {
@@ -366,8 +426,17 @@ class _TodayPageState extends State<TodayPage> {
         workspace.trackers,
         key: ValueKey((TodayTrackers, today)),
       ),
-      DashboardPanel.summary => Summary(facts.tasks, today),
-      DashboardPanel.activity => ActivityBoard(facts.tasks, today, openDay),
+      DashboardPanel.summary => Summary(
+        facts.tasks,
+        today,
+        vertical: OdinLayout.windows,
+      ),
+      DashboardPanel.activity => ActivityBoard(
+        facts.tasks,
+        today,
+        openDay,
+        fitWeeks: OdinLayout.windows,
+      ),
       DashboardPanel.dailyReview => DailyReviewCard(
         today,
         now,

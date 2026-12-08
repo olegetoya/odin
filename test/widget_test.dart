@@ -41,6 +41,7 @@ void main() {
           find.byType(NavigationBar),
           mobile ? findsOneWidget : findsNothing,
         );
+        await tester.ensureVisible(find.byType(Checkbox));
         await tester.tap(find.byType(Checkbox));
         await tester.pumpAndSettle();
         expect((await tasks.read()).on(today).single.done, isTrue);

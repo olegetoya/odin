@@ -34,6 +34,28 @@ class Task {
       Task(Map.unmodifiable({...data, ...values}));
 }
 
+List<Task> displayTasks(List<Task> tasks) {
+  int group(Task task) => task.movedTo != null
+      ? 2
+      : task.done
+      ? 1
+      : 0;
+  final indexed = tasks.indexed.toList()
+    ..sort((a, b) {
+      final block = group(a.$2).compareTo(group(b.$2));
+      if (block != 0) return block;
+      if (a.$2.movedTo == null) {
+        final time = (a.$2.startMinute ?? 1440).compareTo(
+          b.$2.startMinute ?? 1440,
+        );
+        if (time != 0) return time;
+      }
+      final manual = a.$2.position.compareTo(b.$2.position);
+      return manual == 0 ? a.$1.compareTo(b.$1) : manual;
+    });
+  return indexed.map((entry) => entry.$2).toList();
+}
+
 class TaskPlan {
   TaskPlan(Iterable<Task> tasks) : days = Map.unmodifiable(_group(tasks));
 

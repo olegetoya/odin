@@ -7,6 +7,7 @@ import '../../app/undo.dart';
 import 'habit_progress.dart';
 import 'streak_display.dart';
 import 'tracker.dart';
+import 'tracker_card.dart';
 import 'tracker_repository.dart';
 
 class HabitLine extends StatefulWidget {
@@ -84,12 +85,6 @@ class _HabitLineState extends State<HabitLine> {
             ],
           )
         : null;
-    final heading = Text(
-      tracker.title,
-      style: const TextStyle(fontWeight: FontWeight.w600),
-      maxLines: compact ? 1 : null,
-      overflow: compact ? TextOverflow.ellipsis : null,
-    );
     final checkbox = Checkbox(
       semanticLabel: 'Complete ${tracker.title}',
       value: checked,
@@ -102,54 +97,27 @@ class _HabitLineState extends State<HabitLine> {
             )
           : null,
     );
-    if (compact) {
-      return SizedBox(
-        height: 52,
-        child: Row(
-          spacing: 6,
-          children: [
-            checkbox,
-            Expanded(
-              child: Column(
-                spacing: 2,
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [heading, ?meter],
-              ),
-            ),
-            if (streak != null) Flexible(child: streak),
-          ],
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              checkbox,
-              Expanded(child: heading),
-              ?management,
-            ],
-          ),
-          if (progress == null)
-            Text(
+    return TrackerCard(
+      tracker: tracker,
+      control: checkbox,
+      actions: management,
+      detail: progress == null
+          ? Text(
               'Starts ${MaterialLocalizations.of(context).formatMediumDate(tracker.start)}',
               style: const TextStyle(color: secondary),
+            )
+          : Column(
+              spacing: 4,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ?streak,
+                if (meter != null)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: meter,
+                  ),
+              ],
             ),
-          if (streak != null || meter != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 44, bottom: 4),
-              child: Column(
-                spacing: 4,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [?streak, ?meter],
-              ),
-            ),
-        ],
-      ),
     );
   }
 

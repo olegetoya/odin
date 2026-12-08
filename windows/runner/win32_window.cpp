@@ -334,6 +334,15 @@ void Win32Window::OnDestroy() {
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
+  const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_DONOTROUND;
+  const COLORREF caption = RGB(9, 11, 13);  // Matches Flutter's Obsidian background.
+  const COLORREF text = RGB(230, 237, 243);
+  const COLORREF border = DWMWA_COLOR_NONE;
+  DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+  DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
+  DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text, sizeof(text));
+  DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
+
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,

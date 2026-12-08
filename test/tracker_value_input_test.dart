@@ -6,6 +6,8 @@ import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/trackers/tracker.dart';
+import 'package:odin/features/trackers/tracker_card.dart';
+import 'package:odin/features/trackers/tracker_editor.dart';
 import 'package:odin/features/trackers/habit_line.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 import 'package:odin/features/trackers/tracker_value_input.dart';
@@ -84,9 +86,24 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      expect(find.byType(TrackerValueInput), findsNothing);
+      expect(find.byType(TrackerValueInput), findsOneWidget);
       await tap(find.text('Show all trackers'));
       expect(find.byType(TrackerValueInput), findsNWidgets(8));
+      final cards = tester.widgetList<TrackerCard>(find.byType(TrackerCard));
+      expect(
+        cards.map((card) => card.tracker.kind).toSet(),
+        TrackerKind.values.toSet(),
+      );
+      for (final card in cards) {
+        expect(
+          find.descendant(
+            of: find.byWidget(card),
+            matching: find.byIcon(trackerIcons[card.tracker.icon]!),
+          ),
+          findsWidgets,
+        );
+      }
+
       for (final kind in [
         TrackerKind.boolean,
         TrackerKind.daily,
@@ -229,6 +246,55 @@ void main() {
       expect(await value(TrackerKind.numeric), -1.25);
       await type(TrackerKind.numeric, '');
       expect(await value(TrackerKind.numeric, yesterday), isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'A collapsed counter on a narrow Today opens the same live value editor',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 760));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final today = DateTime(2026, 12, 8);
+      final repo = TrackerRepository(db, clock: () => today);
+      await repo.create(
+        TrackerDraft(
+          title: 'Steps 歩数',
+          kind: TrackerKind.counter,
+          icon: TrackerIcon.fitness,
+          unit: TrackerUnit.count,
+          start: today,
+        ),
+      );
+      final tracker = (await repo.read()).trackers.single;
+      await repo.setValue(tracker.id, today, 999999);
+      await tester.pumpWidget(
+        OdinApp(
+          today: today,
+          environment: Environment.production,
+          tasks: TaskRepository(db),
+          trackers: repo,
+          preferences: const {},
+          save: db.save,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Show all trackers'), findsNothing);
+      final preview = find.text('999999 count');
+      await tester.ensureVisible(preview);
+      await tester.tap(preview);
+      await tester.pumpAndSettle();
+      final plus = find.byTooltip('Increase Steps 歩数');
+      final original = tester.getCenter(plus).dx;
+      await tester.tap(plus);
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(plus).dx, original);
+      expect((await repo.read()).value(tracker, today), 1000001);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('1000001 count'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

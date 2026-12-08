@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
+import '../../app/layout.dart';
 
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
@@ -108,14 +109,15 @@ class _TaskPanelState extends State<TaskPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final items = widget.items;
+    final items = displayTasks(widget.items);
     final active = items.where((task) => task.movedTo == null).toList();
-    final pending = active.where((task) => !task.done).toList();
     final complete = active.where((task) => task.done).toList();
     final moved = items.where((task) => task.movedTo != null).toList();
-    final ordered = [...pending, ...complete];
+    final ordered = active;
     if (compact) {
-      final visible = [...ordered, ...moved].take(expanded ? items.length : 3);
+      final limit = OdinLayout.todayLimit;
+      if (items.length <= limit) expanded = false;
+      final visible = items.take(expanded ? items.length : limit);
       return Panel(
         'Tasks',
         Column(
@@ -124,7 +126,7 @@ class _TaskPanelState extends State<TaskPanel> {
             if (items.isEmpty) const Text('No tasks planned.'),
             for (final task in visible)
               if (task.movedTo == null) _row(task, 0) else _moved(task),
-            if (items.length > 3)
+            if (items.length > limit)
               TextButton(
                 onPressed: () => setState(() => expanded = !expanded),
                 child: Text(expanded ? 'Show fewer tasks' : 'Show all tasks'),
@@ -244,11 +246,19 @@ class _TaskPanelState extends State<TaskPanel> {
               buildDefaultDragHandles: false,
               onReorderItem: (from, to) {
                 final task = ordered[from];
-                final index = task.done ? to - pending.length : to;
+                final remaining = [...ordered]..removeAt(from);
+                final index = remaining
+                    .take(to)
+                    .where(
+                      (item) =>
+                          item.done == task.done &&
+                          item.startMinute == task.startMinute,
+                    )
+                    .length;
                 widget.actions.run(
                   context,
                   'Order updated',
-                  () => repo.reorder(day, task.id, index),
+                  () => repo.reorder(day, task.id, index, sameStart: true),
                 );
               },
               children: [

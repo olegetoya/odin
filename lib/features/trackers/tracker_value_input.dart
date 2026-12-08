@@ -180,17 +180,14 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   Widget build(BuildContext context) {
     final value = widget.value;
     final control = switch (kind) {
-      TrackerKind.boolean || TrackerKind.daily || TrackerKind.weekly => Row(
-        children: [
-          Checkbox(
-            semanticLabel: kind.habit
-                ? 'Complete ${tracker.title}'
-                : 'Mark ${tracker.title} yes or no',
-            value: value == true,
-            onChanged: (_) => widget.onToggle(),
-          ),
-          Flexible(child: Text(trackerValue(context, tracker, value))),
-        ],
+      TrackerKind.boolean ||
+      TrackerKind.daily ||
+      TrackerKind.weekly => Checkbox(
+        semanticLabel: kind.habit
+            ? 'Complete ${tracker.title}'
+            : 'Mark ${tracker.title} yes or no',
+        value: value == true,
+        onChanged: (_) => widget.onToggle(),
       ),
       TrackerKind.numeric => _field(
         _primary,
@@ -223,7 +220,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
       ),
       TrackerKind.time => Align(
         alignment: Alignment.centerLeft,
-        child: TextButton.icon(
+        child: TextButton(
           onPressed: () async {
             final time = await showTimePicker(
               context: context,
@@ -231,11 +228,8 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
             );
             if (mounted && time != null) _replace(time.hour * 60 + time.minute);
           },
-          icon: const Icon(Icons.schedule),
-          label: Text(
-            value == null
-                ? 'Set time · No entry'
-                : trackerValue(context, tracker, value),
+          child: Text(
+            value == null ? 'Set time' : trackerValue(context, tracker, value),
           ),
         ),
       ),
@@ -254,23 +248,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(child: control),
-              if (!kind.checkable)
-                PopupMenuButton<String>(
-                  tooltip: 'Value actions for ${tracker.title}',
-                  onSelected: (_) => _replace(null),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      enabled: value != null || _dirty,
-                      value: 'clear',
-                      child: const Text('Clear value'),
-                    ),
-                  ],
-                ),
-            ],
-          ),
+          control,
           if (_error case final String error)
             Text(
               error,
@@ -291,7 +269,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
             IconButton(
               tooltip: 'Decrease ${tracker.title}',
               onPressed: () => _adjust(-1),
-              icon: const Icon(Icons.remove),
+              icon: const Icon(Icons.remove, size: 18),
             ),
             Expanded(
               child: _field(
@@ -305,7 +283,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
             IconButton(
               tooltip: 'Increase ${tracker.title}',
               onPressed: () => _adjust(1),
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add, size: 18),
             ),
           ],
         ),
@@ -370,6 +348,8 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
       decoration: InputDecoration(
         labelText: unit.isEmpty ? label : '$label ($unit)',
         hintText: hint,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       ),
       onChanged: kind == TrackerKind.text ? null : _changed,
       onSubmitted: (_) => _flush(),

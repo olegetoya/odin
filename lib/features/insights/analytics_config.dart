@@ -22,7 +22,6 @@ enum AnalyticsPanel {
   metrics('Key metrics'),
   board('Activity board'),
   trend('Task trend'),
-  weekdays('By day of week'),
   goals('Habit progress'),
   observations('Observations');
 
@@ -43,6 +42,7 @@ class ChartPin {
     this.hidden = false,
     this.asMetric = false,
     this.metric = PinMetric.tasks,
+    this.unavailableChart,
   }) : id = id ?? newRecordId();
   final String id;
   final StatsPeriod period;
@@ -52,6 +52,7 @@ class ChartPin {
   final PanelWidth width;
   final bool hidden, asMetric;
   final PinMetric metric;
+  final String? unavailableChart;
 
   ChartPin copyWith({PanelWidth? width, bool? hidden}) => ChartPin(
     id: id,
@@ -63,12 +64,13 @@ class ChartPin {
     hidden: hidden ?? this.hidden,
     asMetric: asMetric,
     metric: metric,
+    unavailableChart: unavailableChart,
   );
 
   Map<String, Object?> toJson() => {
     'id': id,
     'period': period.name,
-    'chart': chart.name,
+    'chart': unavailableChart ?? chart.name,
     'tracker': trackerId,
     'start': range?.start.toIso8601String(),
     'end': range?.end.toIso8601String(),
@@ -82,6 +84,10 @@ class ChartPin {
     if (value is! Map || value['id'] is! String) return null;
     final start = DateTime.tryParse(value['start'] as String? ?? '');
     final end = DateTime.tryParse(value['end'] as String? ?? '');
+    final display = value['chart'];
+    final chart = ChartKind.values
+        .where((item) => item.name == display)
+        .firstOrNull;
     return ChartPin(
       id: value['id'] as String,
       trackerId: value['tracker'] as String?,
@@ -90,11 +96,8 @@ class ChartPin {
               .where((item) => item.name == value['period'])
               .firstOrNull ??
           StatsPeriod.week,
-      chart:
-          ChartKind.values
-              .where((item) => item.name == value['chart'])
-              .firstOrNull ??
-          ChartKind.line,
+      chart: chart ?? ChartKind.line,
+      unavailableChart: chart == null && display is String ? display : null,
       range: start == null || end == null ? null : (start: start, end: end),
       width:
           PanelWidth.values

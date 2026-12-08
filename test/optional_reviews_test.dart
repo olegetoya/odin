@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
+import 'package:odin/features/today/dashboard_layout.dart';
 import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/reviews/review_facts.dart';
@@ -165,6 +166,10 @@ void main() {
       await reviews.reflect(localDay(today, -1), 'Existing reflection');
       await reviews.completeDaily(localDay(today, -1));
       await reviews.completeWeekly(localDay(today, -7));
+      await DashboardLayout.save(db, [
+        ...DashboardLayout.defaults(),
+        (panel: DashboardPanel.dailyReview, width: PanelWidth.single),
+      ]);
       await tester.pumpWidget(
         OdinApp(
           today: today,
@@ -179,7 +184,7 @@ void main() {
       expect(find.text('Quick check-in'), findsNothing);
       expect(find.text('Daily review'), findsNothing);
       expect(find.text('Weekly review'), findsNothing);
-      expect(find.text('Weekly planning'), findsOneWidget);
+      expect(find.text('Weekly planning'), findsNothing);
       Future<void> tap(Finder finder) async {
         await tester.ensureVisible(finder);
         await tester.tap(finder);
@@ -187,6 +192,7 @@ void main() {
       }
 
       await tap(find.text('Calendar'));
+      expect(find.text('Weekly planning'), findsOneWidget);
       await tap(
         find.descendant(of: find.byType(Table), matching: find.text('8')),
       );

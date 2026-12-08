@@ -9,32 +9,47 @@ String percent(double? value) =>
     value == null ? 'N/A' : '${(value * 100).round()}%';
 
 class Summary extends StatelessWidget {
-  const Summary(this.plan, this.today, {super.key});
+  const Summary(this.plan, this.today, {this.vertical = false, super.key});
   final TaskPlan plan;
   final DateTime today;
+  final bool vertical;
+
   @override
   Widget build(BuildContext context) {
-    Widget metric(String title, DateTime start) => Panel(
-      title,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            percent(plan.completion(start, today)),
-            style: TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.primary,
-            ),
+    Widget metric(String title, DateTime start) => Column(
+      spacing: 4,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(color: secondary)),
+        Text(
+          percent(plan.completion(start, today)),
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+            color: Theme.of(context).colorScheme.primary,
+            fontWeight: FontWeight.w700,
           ),
-          const Text('Task completion', style: TextStyle(color: secondary)),
-        ],
-      ),
+        ),
+      ],
     );
-    return PanelPair(
-      metric('This week', weekStart(today)),
-      metric('This month', DateTime(today.year, today.month)),
-      breakpoint: OdinLayout.summaryBreakpoint,
+    final week = metric('This week', weekStart(today));
+    final month = metric('This month', DateTime(today.year, today.month));
+    return Panel(
+      'Task completion',
+      vertical
+          ? Column(
+              spacing: 8,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                week,
+                const Divider(color: border, height: 8),
+                month,
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: week),
+                Expanded(child: month),
+              ],
+            ),
     );
   }
 }
@@ -49,6 +64,7 @@ class ActivityBoard extends StatelessWidget {
     this.detailFor,
     this.end,
     this.visibleWeeks = weeks,
+    this.fitWeeks = false,
     this.legend = '– No plan     · Future',
     super.key,
   });
@@ -59,6 +75,7 @@ class ActivityBoard extends StatelessWidget {
   final HeatDatum Function(DateTime)? detailFor;
   final DateTime? end;
   final int visibleWeeks;
+  final bool fitWeeks;
   final String legend;
 
   @override
@@ -67,7 +84,6 @@ class ActivityBoard extends StatelessWidget {
     final side = theme.visualDensity == VisualDensity.compact
         ? OdinLayout.compactCell
         : OdinLayout.comfortableCell;
-    final start = localDay(weekStart(end ?? today), -7 * (visibleWeeks - 1));
     final lastDay = localDay(today);
     final dates = MaterialLocalizations.of(context);
 
@@ -138,64 +154,78 @@ class ActivityBoard extends StatelessWidget {
       );
     }
 
-    return Panel(
-      'Activity board',
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final count = fitWeeks
+            ? ((constraints.maxWidth - 2 * (Panel.inset + Panel.outline) - 24) /
+                      (side + OdinLayout.boardGap))
+                  .floor()
+                  .clamp(1, 520)
+            : visibleWeeks;
+        final start = localDay(weekStart(end ?? today), -7 * (count - 1));
+        return Panel(
+          'Activity board',
+          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
-                spacing: OdinLayout.boardGap,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final name in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-                    SizedBox(
-                      width: 24,
-                      height: side,
-                      child: Center(
-                        child: Text(
-                          name,
-                          style: const TextStyle(
-                            color: secondary,
-                            fontSize: 11,
+                  Column(
+                    spacing: OdinLayout.boardGap,
+                    children: [
+                      for (final name in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+                        SizedBox(
+                          width: 24,
+                          height: side,
+                          child: Center(
+                            child: Text(
+                              name,
+                              style: const TextStyle(
+                                color: secondary,
+                                fontSize: 11,
+                              ),
+                            ),
                           ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: OdinLayout.boardGap),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      primary: false,
+                      reverse: true,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Row(
+                          spacing: OdinLayout.boardGap,
+                          children: [
+                            for (var week = 0; week < count; week++)
+                              Column(
+                                spacing: OdinLayout.boardGap,
+                                children: [
+                                  for (var row = 0; row < 7; row++)
+                                    cell(localDay(start, week * 7 + row)),
+                                ],
+                              ),
+                          ],
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
-              const SizedBox(width: OdinLayout.boardGap),
-              Flexible(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  primary: false,
-                  reverse: true,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: Row(
-                      spacing: OdinLayout.boardGap,
-                      children: [
-                        for (var week = 0; week < visibleWeeks; week++)
-                          Column(
-                            spacing: OdinLayout.boardGap,
-                            children: [
-                              for (var row = 0; row < 7; row++)
-                                cell(localDay(start, week * 7 + row)),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
+              const SizedBox(height: 8),
+              Text(
+                legend,
+                style: const TextStyle(fontSize: 11, color: secondary),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(legend, style: const TextStyle(fontSize: 11, color: secondary)),
-        ],
-      ),
-      detail: '$visibleWeeks ${visibleWeeks == 1 ? 'week' : 'weeks'}',
+          detail: '$count ${count == 1 ? 'week' : 'weeks'}',
+        );
+      },
     );
   }
 }

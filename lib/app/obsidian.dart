@@ -86,6 +86,8 @@ class OrbitLogo extends StatelessWidget {
 }
 
 class Panel extends StatelessWidget {
+  static const inset = 18.0;
+  static const outline = 1.0;
   const Panel(
     this.title,
     this.child, {
@@ -107,11 +109,11 @@ class Panel extends StatelessWidget {
     final action = titleAction;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(inset),
       decoration: BoxDecoration(
         color: surface,
-        border: Border.all(color: border),
-        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border, width: outline),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

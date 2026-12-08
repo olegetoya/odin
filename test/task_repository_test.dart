@@ -7,6 +7,49 @@ import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 
 void main() {
+  test('Display groups by status and start time with stable manual ties', () {
+    Task record(
+      String id,
+      int position, {
+      int? time,
+      bool done = false,
+      bool moved = false,
+    }) => Task({
+      'id': id,
+      'position': position,
+      'start_minute': time,
+      'done': done ? 1 : 0,
+      'moved_to': moved ? '2026-12-10' : null,
+    });
+    final tasks = [
+      record('untimed second', 9),
+      record('late start', 0, time: 600),
+      record('moved', 1, time: 100, moved: true),
+      record('second tie', 8, time: 240),
+      record('completed untimed', 0, done: true),
+      record('first tie', 4, time: 240),
+      record('untimed first', 6),
+      record('completed timed', 2, done: true, time: 45),
+    ];
+    expect(displayTasks(tasks).map((task) => task.id), [
+      'first tie',
+      'second tie',
+      'late start',
+      'untimed first',
+      'untimed second',
+      'completed timed',
+      'completed untimed',
+      'moved',
+    ]);
+    expect(
+      displayTasks([
+        for (final item in tasks)
+          item.id == 'late start' ? item.change({'start_minute': 120}) : item,
+      ]).first.id,
+      'late start',
+    );
+  });
+
   final day = DateTime(2026, 12, 31);
   final tomorrow = DateTime(2027, 1, 1);
   late OdinDatabase db;

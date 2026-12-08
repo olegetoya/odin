@@ -45,23 +45,11 @@ Widget taskTrend(
           entry.value.length.toDouble(),
     ], 'Tasks planned per day');
   }
-  var planned = 0.0, done = 0.0;
+  var done = 0.0;
   final cumulative = kind == ChartKind.cumulative;
   return DataChart(
     windows.map((part) => spanLabel(context, part)).toList(),
     [
-      (
-        name: 'Planned',
-        values: [
-          for (final item in values)
-            if (item.planned == 0)
-              null
-            else if (cumulative)
-              (planned += item.planned)
-            else
-              item.planned.toDouble(),
-        ],
-      ),
       (
         name: 'Completed',
         values: [

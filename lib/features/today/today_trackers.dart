@@ -1,13 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
-import '../../app/undo.dart';
-import '../trackers/habit_line.dart';
+import '../../app/layout.dart';
 import '../trackers/tracker.dart';
-import '../trackers/tracker_editor.dart';
 import '../trackers/tracker_repository.dart';
 import '../trackers/tracker_row.dart';
-import '../trackers/tracker_value_input.dart';
 
 class TodayTrackers extends StatefulWidget {
   const TodayTrackers(this.day, this.data, this.repository, {super.key});
@@ -28,90 +25,29 @@ class _TodayTrackersState extends State<TodayTrackers> {
     final listed = data.trackers
         .where((tracker) => tracker.archived == null && tracker.covers(day))
         .toList();
+    final limit = OdinLayout.todayLimit;
+    if (listed.length <= limit) expanded = false;
     return Panel(
       'Today’s trackers',
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (listed.isEmpty) const Text('No active trackers.'),
-          if (expanded)
-            for (final tracker in listed)
-              TrackerRow(
-                key: ValueKey((tracker.id, day)),
-                tracker: tracker,
-                day: day,
-                today: day,
-                data: data,
-                repository: repository,
-              )
-          else
-            for (final tracker in listed.take(2)) _preview(context, tracker),
-          if (listed.isNotEmpty)
+          for (final tracker in listed.take(expanded ? listed.length : limit))
+            TrackerRow(
+              key: ValueKey((tracker.id, day)),
+              tracker: tracker,
+              day: day,
+              today: day,
+              data: data,
+              repository: repository,
+              compact: !expanded,
+            ),
+          if (listed.length > limit)
             TextButton(
               onPressed: () => setState(() => expanded = !expanded),
               child: Text(
                 expanded ? 'Show fewer trackers' : 'Show all trackers',
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _preview(BuildContext context, Tracker tracker) {
-    final TodayTrackers(:day, :data, :repository) = widget;
-    final value = data.value(tracker, day);
-    final checkable = tracker.kind.checkable;
-    if (tracker.kind.habit) {
-      return HabitLine(
-        key: ValueKey((tracker.id, day)),
-        tracker: tracker,
-        day: day,
-        today: day,
-        data: data,
-        repository: repository,
-        compact: true,
-      );
-    }
-    return SizedBox(
-      height: 52,
-      child: Row(
-        children: [
-          if (checkable)
-            Checkbox(
-              semanticLabel: 'Mark ${tracker.title} yes or no',
-              value: value == true,
-              onChanged: (_) => runUndoableChange(
-                context,
-                'Entry updated',
-                () => repository.toggle(tracker.id, day),
-                repository.undo,
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Icon(
-                trackerIcons[tracker.icon],
-                color: secondary,
-                size: 18,
-              ),
-            ),
-          Expanded(
-            child: Text(
-              tracker.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (!checkable)
-            Flexible(
-              child: Text(
-                trackerValue(context, tracker, value),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: secondary),
               ),
             ),
         ],

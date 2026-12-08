@@ -363,7 +363,6 @@ class _InsightsPageState extends State<InsightsPage> {
       taskTrend(context, stats, span, ChartKind.bar),
       titleAction: _pinAction(),
     ),
-    AnalyticsPanel.weekdays => _weekdayChart(data),
     AnalyticsPanel.goals => _goals(data),
     AnalyticsPanel.observations => _observations(data),
   };
@@ -604,31 +603,6 @@ class _InsightsPageState extends State<InsightsPage> {
     return (status: status, intensity: intensity, marker: marker);
   }
 
-  Widget _weekdayChart(PeriodStatistics data) => Panel(
-    'By day of week',
-    DataChart(
-      const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-      [
-        (
-          name: 'Planned',
-          values: [
-            for (final item in data.weekdays)
-              item.planned == 0 ? null : item.planned.toDouble(),
-          ],
-        ),
-        (
-          name: 'Completed',
-          values: [
-            for (final item in data.weekdays)
-              item.planned == 0 ? null : item.completed.toDouble(),
-          ],
-        ),
-      ],
-      kind: ChartKind.bar,
-      unit: 'Tasks',
-    ),
-  );
-
   Widget _goals(PeriodStatistics data) => Panel(
     'Habit progress',
     Column(
@@ -765,7 +739,7 @@ class _InsightsPageState extends State<InsightsPage> {
               ],
             ),
           ),
-        PanelPair(_panel(AnalyticsPanel.trend, data), _weekdayChart(data)),
+        _panel(AnalyticsPanel.trend, data),
       ],
     );
   }

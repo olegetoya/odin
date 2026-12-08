@@ -1,0 +1,72 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/obsidian.dart';
+import 'tracker.dart';
+import 'tracker_editor.dart';
+
+class TrackerCard extends StatelessWidget {
+  const TrackerCard({
+    required this.tracker,
+    this.control,
+    this.actions,
+    this.detail,
+    this.stacked = false,
+    super.key,
+  });
+
+  final Tracker tracker;
+  final Widget? control, actions, detail;
+  final bool stacked;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 6),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: surface,
+      border: Border.all(color: border),
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Material(
+      type: MaterialType.transparency,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          Row(
+            spacing: 6,
+            children: [
+              Icon(
+                trackerIcons[tracker.icon],
+                key: ValueKey(tracker.icon),
+                size: 19,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              Expanded(
+                child: Tooltip(
+                  message: tracker.title,
+                  excludeFromSemantics: true,
+                  child: Text(
+                    tracker.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              if (!stacked) ?control,
+              ?actions,
+            ],
+          ),
+          if (stacked && control != null)
+            Align(alignment: AlignmentDirectional.centerStart, child: control),
+          if (detail != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 25),
+              child: detail!,
+            ),
+        ],
+      ),
+    ),
+  );
+}

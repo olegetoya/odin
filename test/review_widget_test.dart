@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
+import 'package:odin/features/today/dashboard_layout.dart';
 import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/reviews/review_repository.dart';
@@ -57,6 +58,10 @@ void main() {
       final repository = ReviewRepository(db, clock: () => localDay(now, -5));
       await repository.setMode(ReviewKind.daily, true);
       await repository.setMode(ReviewKind.weekly, true);
+      await DashboardLayout.save(db, [
+        ...DashboardLayout.defaults(),
+        (panel: DashboardPanel.weeklyReport, width: PanelWidth.single),
+      ]);
       await repository.observe(yesterday);
       await tasks.add(yesterday, [const TaskDraft('Already done')]);
       await tasks.complete((await tasks.read()).on(yesterday).single, true);
@@ -147,6 +152,10 @@ void main() {
       final repository = ReviewRepository(db, clock: () => localDay(now, -5));
       await repository.setMode(ReviewKind.daily, true);
       await repository.setMode(ReviewKind.weekly, true);
+      await DashboardLayout.save(db, [
+        ...DashboardLayout.defaults(),
+        (panel: DashboardPanel.weeklyReport, width: PanelWidth.single),
+      ]);
       await repository.observe(localDay(now, -4));
       final tasks = TaskRepository(db);
       final trackers = TrackerRepository(db, clock: () => now);

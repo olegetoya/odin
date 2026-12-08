@@ -91,108 +91,99 @@ class _TrackersPageState extends State<TrackersPage> {
     final listed = widget.data.trackers
         .where((tracker) => (tracker.archived != null) == showArchived)
         .toList();
-    return Panel(
-      showArchived ? 'Archived trackers' : 'Active trackers',
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton.icon(
-                onPressed: _edit,
-                icon: const Icon(Icons.add),
-                label: const Text('Add tracker'),
-              ),
-              TextButton(
-                onPressed: () => setState(() => showArchived = !showArchived),
-                child: Text(showArchived ? 'Show active' : 'Show archived'),
-              ),
-            ],
+    return Column(
+      spacing: 10,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: surface,
+            border: Border.all(color: border),
+            borderRadius: BorderRadius.circular(4),
           ),
-          if (listed.isEmpty)
-            Text(
-              showArchived ? 'No archived trackers.' : 'No active trackers.',
-            ),
-          if (showArchived)
-            for (final tracker in listed)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(trackerIcons[tracker.icon]),
-                title: Text(tracker.title),
-                subtitle: Text(
-                  'Archived ${MaterialLocalizations.of(context).formatMediumDate(tracker.archived!)}',
-                ),
-                trailing: IconButton(
-                  onPressed: () => _history(tracker),
-                  tooltip: 'History for ${tracker.title}',
-                  icon: const Icon(Icons.history),
-                ),
-                onTap: () => _history(tracker),
-              )
-          else if (listed.isNotEmpty)
-            ReorderableListView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              buildDefaultDragHandles: false,
-              onReorderItem: (from, to) => runUndoableChange(
-                context,
-                'Tracker order updated',
-                () => repository.reorder(listed[from].id, to),
-                repository.undo,
-              ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Wrap(
+              spacing: 8,
               children: [
-                for (final (index, tracker) in listed.indexed)
-                  TrackerRow(
-                    key: ValueKey(tracker.id),
-                    tracker: tracker,
-                    day: widget.today,
-                    today: widget.today,
-                    data: widget.data,
-                    repository: repository,
-                    management: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        PopupMenuButton<String>(
-                          tooltip: 'Manage ${tracker.title}',
-                          onSelected: (action) {
-                            switch (action) {
-                              case 'edit':
-                                _edit(tracker);
-                              case 'history':
-                                _history(tracker);
-                              case 'archive':
-                                runUndoableChange(
-                                  context,
-                                  'Tracker archived',
-                                  () => repository.archive(tracker.id),
-                                  repository.undo,
-                                );
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'edit',
-                              child: Text('Edit tracker'),
-                            ),
-                            PopupMenuItem(
-                              value: 'history',
-                              child: Text('History'),
-                            ),
-                            PopupMenuItem(
-                              value: 'archive',
-                              child: Text('Archive tracker'),
-                            ),
-                          ],
-                        ),
-                        ReorderHandle(index),
-                      ],
+                TextButton.icon(
+                  onPressed: _edit,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add tracker'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => showArchived = !showArchived),
+                  child: Text(showArchived ? 'Show active' : 'Show archived'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (showArchived)
+          Panel(
+            'Archived trackers',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (listed.isEmpty) const Text('No archived trackers.'),
+                for (final tracker in listed)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(trackerIcons[tracker.icon]),
+                    title: Text(tracker.title),
+                    subtitle: Text(
+                      'Archived ${MaterialLocalizations.of(context).formatMediumDate(tracker.archived!)}',
                     ),
+                    trailing: IconButton(
+                      onPressed: () => _history(tracker),
+                      tooltip: 'History for ${tracker.title}',
+                      icon: const Icon(Icons.history),
+                    ),
+                    onTap: () => _history(tracker),
                   ),
               ],
             ),
-        ],
-      ),
+          )
+        else if (listed.isEmpty)
+          const Text('No active trackers.')
+        else
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            onReorderItem: (from, to) => runUndoableChange(
+              context,
+              'Tracker order updated',
+              () => repository.reorder(listed[from].id, to),
+              repository.undo,
+            ),
+            children: [
+              for (final (index, tracker) in listed.indexed)
+                TrackerRow(
+                  key: ValueKey(tracker.id),
+                  tracker: tracker,
+                  day: widget.today,
+                  today: widget.today,
+                  data: widget.data,
+                  repository: repository,
+                  handle: ReorderHandle(index),
+                  actions: [
+                    (label: 'Edit tracker', run: () => _edit(tracker)),
+                    (label: 'History', run: () => _history(tracker)),
+                    (
+                      label: 'Archive tracker',
+                      run: () => runUndoableChange(
+                        context,
+                        'Tracker archived',
+                        () => repository.archive(tracker.id),
+                        repository.undo,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+      ],
     );
   }
 

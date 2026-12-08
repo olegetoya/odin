@@ -192,25 +192,32 @@ class TaskRepository {
     },
   );
 
-  Future<String?> reorder(DateTime day, String id, int index) =>
-      _change('reorder', () async {
-        final tasks = (await _tasks(day))
-            .where((task) => task.movedTo == null)
-            .toList();
-        final picked = tasks.where((task) => task.id == id).firstOrNull;
-        if (picked == null) return [];
-        final group = tasks.where((task) => task.done == picked.done).toList();
-        final remaining = group.where((task) => task.id != id).toList();
-        remaining.insert(index.clamp(0, remaining.length), picked);
-        return [
-          for (var i = 0; i < group.length; i++)
-            if (group[i].id != remaining[i].id)
-              (
-                remaining[i],
-                remaining[i].change({'position': group[i].position}),
-              ),
-        ];
-      });
+  Future<String?> reorder(
+    DateTime day,
+    String id,
+    int index, {
+    bool sameStart = false,
+  }) => _change('reorder', () async {
+    final tasks = (await _tasks(day))
+        .where((task) => task.movedTo == null)
+        .toList();
+    final picked = tasks.where((task) => task.id == id).firstOrNull;
+    if (picked == null) return [];
+    final group = tasks
+        .where(
+          (task) =>
+              task.done == picked.done &&
+              (!sameStart || task.startMinute == picked.startMinute),
+        )
+        .toList();
+    final remaining = group.where((task) => task.id != id).toList();
+    remaining.insert(index.clamp(0, remaining.length), picked);
+    return [
+      for (var i = 0; i < group.length; i++)
+        if (group[i].id != remaining[i].id)
+          (remaining[i], remaining[i].change({'position': group[i].position})),
+    ];
+  });
 
   Future<bool> undo(String operation) async =>
       await _change('undo', () async {

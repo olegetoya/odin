@@ -7,6 +7,7 @@ import 'package:odin/app/shell.dart';
 import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/insights/analytics_config.dart';
+import 'package:odin/features/insights/analytics_panels.dart';
 import 'package:odin/features/insights/charts.dart';
 import 'package:odin/features/insights/pin_editor.dart';
 import 'package:odin/features/insights/statistics.dart';
@@ -190,6 +191,41 @@ void main() {
       ),
     );
   });
+
+  testWidgets(
+    'Task trend shows one completed series and preserves missing dates',
+    (tester) async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final tasks = TaskRepository(db);
+      final workspace = ReviewWorkspace(
+        tasks,
+        TrackerRepository(db),
+        ReviewRepository(db),
+      );
+      await tasks.add(day(0), [const TaskDraft('Not completed')]);
+      await tasks.add(day(2), [const TaskDraft('Completed')]);
+      await tasks.complete((await tasks.read()).on(day(2)).single, true);
+      final stats = Statistics(await workspace.read(), day(2));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) =>
+                  taskTrend(context, stats, dates(0, 3), ChartKind.bar),
+            ),
+          ),
+        ),
+      );
+      final chart = tester.widget<DataChart>(find.byType(DataChart));
+      expect(chart.series.single.name, 'Completed');
+      expect(chart.series.single.values, [0.0, null, 1.0]);
+      expect(
+        ChartPin.parse({'id': 'old', 'chart': 'weekdays'})?.unavailableChart,
+        'weekdays',
+      );
+    },
+  );
 
   testWidgets(
     'Insights pin flow and layout menu use the same Today workspace',

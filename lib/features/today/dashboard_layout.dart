@@ -27,19 +27,32 @@ enum PanelWidth {
 typedef DashboardTile = ({DashboardPanel panel, PanelWidth width});
 
 abstract final class DashboardLayout {
-  static List<DashboardTile> defaults() => [
-    for (final panel in DashboardPanel.values)
+  static List<DashboardTile> defaults({bool windows = false}) => [
+    for (final panel in [
+      if (windows) ...[
+        DashboardPanel.activity,
+        DashboardPanel.summary,
+      ] else ...[
+        DashboardPanel.summary,
+        DashboardPanel.activity,
+      ],
+      DashboardPanel.tasks,
+      DashboardPanel.trackers,
+    ])
       (panel: panel, width: PanelWidth.single),
   ];
 
-  static Future<List<DashboardTile>> load(OdinDatabase db) async {
+  static Future<List<DashboardTile>> load(
+    OdinDatabase db, {
+    bool windows = false,
+  }) async {
     final row = await db
         .customSelect('SELECT panels FROM dashboard_layout WHERE slot = 1')
         .getSingleOrNull();
-    if (row == null) return defaults();
+    if (row == null) return defaults(windows: windows);
     try {
       final stored = jsonDecode(row.read<String>('panels'));
-      if (stored is! List) return defaults();
+      if (stored is! List) return defaults(windows: windows);
       final seen = <DashboardPanel>{};
       return [
         for (final entry in stored)
@@ -58,7 +71,7 @@ abstract final class DashboardLayout {
               ),
       ];
     } on FormatException {
-      return defaults();
+      return defaults(windows: windows);
     }
   }
 

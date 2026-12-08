@@ -260,6 +260,10 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     }
     if (pin.hidden) {
       child = const Text('Hidden');
+    } else if (pin.unavailableChart != null) {
+      child = const Text(
+        'This chart is unavailable. You can unpin it in Customize dashboard.',
+      );
     } else if (pin.trackerId != null && tracker == null) {
       child = const Text('This tracker is unavailable.');
     } else if (pin.asMetric) {
