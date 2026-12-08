@@ -237,10 +237,7 @@ class _TrackersPageState extends State<TrackersPage> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(l.formatMediumDate(entry.key)),
                         subtitle: Text(
-                          [
-                            trackerValue(context, tracker, entry.value.value),
-                            if (entry.value.note != null) entry.value.note!,
-                          ].join('\n'),
+                          trackerValue(context, tracker, entry.value.value),
                         ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => Navigator.pop(context, entry.key),

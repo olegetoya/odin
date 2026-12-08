@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/day_picker.dart';
+
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
@@ -19,11 +21,12 @@ class TaskActions {
   ) => runUndoableChange(context, message, change, repository.undo);
 
   Future<void> move(BuildContext context, DateTime day, Set<String> ids) async {
-    final target = await pickTaskDay(
+    final target = await pickDay(
       context,
       localDay(day, 1),
       'Move tasks to',
       exclude: day,
+      shortcutsFrom: repository.today,
     );
     if (!context.mounted || target == null || target == day) return;
     await run(context, 'Tasks moved', () => repository.move(day, target, ids));
@@ -70,7 +73,7 @@ class _TaskPanelState extends State<TaskPanel> {
   }
 
   Future<void> copyPlan() async {
-    final source = await pickTaskDay(
+    final source = await pickDay(
       context,
       localDay(day, -1),
       'Copy plan from',

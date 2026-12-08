@@ -153,24 +153,3 @@ Future<List<TaskDraft>?> quickAddTasks(BuildContext context) {
     ),
   );
 }
-
-Future<DateTime?> pickTaskDay(
-  BuildContext context,
-  DateTime initial,
-  String title, {
-  DateTime? exclude,
-}) {
-  final first = DateTime(1);
-  final last = DateTime(9999, 12, 31);
-  if (initial.isBefore(first)) initial = DateTime(1, 1, 2);
-  if (initial.isAfter(last)) initial = DateTime(9999, 12, 30);
-  return showDatePicker(
-    context: context,
-    initialDate: initial,
-    firstDate: first,
-    lastDate: last,
-    helpText: title,
-    initialEntryMode: DatePickerEntryMode.inputOnly,
-    selectableDayPredicate: (day) => day != exclude,
-  );
-}

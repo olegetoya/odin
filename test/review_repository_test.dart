@@ -67,8 +67,7 @@ void main() {
       expect(facts.trackers.entry(daily, monday), isNull);
       await reviews.startDaily(monday);
       await reviews.reflect(monday, '  Kept a note  ');
-      expect(await workspace.finishDay(monday, clock), isFalse);
-      await trackers.setValue(daily.id, monday, false);
+      expect(facts.trackers.value(daily, monday), false);
       facts = await workspace.read();
       final draft = facts.on(monday);
       expect(draft.reviewLabel, 'Draft');
@@ -79,8 +78,8 @@ void main() {
         weekly.id,
         numeric.id,
       ]);
-      expect((draft.trackerValues, draft.completeTasks), (2, 1));
-      expect(facts.trackers.entry(daily, monday)?.value, false);
+      expect((draft.trackerValues, draft.completeTasks), (1, 1));
+      expect(facts.trackers.entry(daily, monday), isNull);
       expect(facts.trackers.entry(numeric, monday)?.value, 0);
       expect(await workspace.finishDay(monday, clock), isTrue);
       expect(await workspace.finishDay(monday, clock), isFalse);
@@ -94,8 +93,11 @@ void main() {
         DayStatus.perfect,
       );
       await trackers.setValue(daily.id, monday, null);
-      expect((await workspace.read()).on(monday).completed, isFalse);
-      expect((await workspace.read()).on(monday).reviewLabel, 'Needs review');
+      expect((await workspace.read()).on(monday).completed, isTrue);
+      expect(
+        (await workspace.read()).on(monday).status(clock, monday),
+        DayStatus.partial,
+      );
       await trackers.setValue(daily.id, monday, true);
       expect((await workspace.read()).on(monday).completed, isTrue);
       final events = await db
@@ -117,7 +119,7 @@ void main() {
       clock = date(4);
       await trackers.setRest(date(4), RestScope.tasks);
       await trackers.setRest(date(5), RestScope.tasksAndHabits);
-      expect(await workspace.finishDay(date(4), clock), isFalse);
+      expect(await workspace.finishDay(date(5), clock), isFalse);
       clock = date(6);
       expect(await workspace.finishDay(date(5), clock), isTrue);
       await trackers.setFreeze(true);

@@ -36,22 +36,21 @@ class DayReviewSummary {
       trackers.conditions(day).dailyHabitsExcused
       ? const []
       : active.where((item) => item.kind == TrackerKind.daily).toList();
-  List<Tracker> get missing => requiredHabits
-      .where((item) => trackers.entry(item, day)?.value == null)
-      .toList();
   int get completeTasks => tasks.where((task) => task.done).length;
-  int get trackerValues =>
-      active.where((item) => trackers.entry(item, day)?.value != null).length;
-  bool get completed => record?.completedAt != null && missing.isEmpty;
+  int get trackerValues => active.where(_hasTrackerValue).length;
+  bool get completed => record?.completedAt != null;
   bool get hasActivity =>
-      completeTasks > 0 ||
-      active.any((tracker) => trackers.entry(tracker, day) != null) ||
-      record != null;
+      completeTasks > 0 || trackerValues > 0 || record != null;
+
+  bool _hasTrackerValue(Tracker tracker) {
+    final value = trackers.value(tracker, day);
+    return tracker.kind.checkable ? value == true : value != null;
+  }
+
   bool get hasData => tasks.isNotEmpty || hasActivity;
 
   String get reviewLabel {
     if (completed) return 'Recorded';
-    if (record?.completedAt != null) return 'Needs review';
     if (record?.mood != null && record?.fullStarted != true) {
       return 'Quick check-in';
     }
@@ -66,7 +65,7 @@ class DayReviewSummary {
     if (completed) {
       if (tasks.isEmpty) return DayStatus.unplanned;
       final doneHabits = requiredHabits
-          .where((tracker) => trackers.entry(tracker, day)?.value == true)
+          .where((tracker) => trackers.value(tracker, day) == true)
           .length;
       if (completeTasks == tasks.length &&
           doneHabits == requiredHabits.length) {
@@ -186,7 +185,10 @@ class ReviewFacts {
     final observed = {
       ...tasks.days.keys,
       ...history.daily.keys,
-      for (final entries in trackers.entries.values) ...entries.keys,
+      for (final entries in trackers.entries.values)
+        for (final entry in entries.entries)
+          if (entry.value.value != null && entry.value.value != false)
+            entry.key,
       if (history.firstUse != null) history.firstUse!,
     }.where((day) => day.isBefore(closedBefore)).toList()..sort();
     if (observed.isEmpty) return null;

@@ -1,5 +1,7 @@
 # ODIN — Design system
 
+[UX Refinement](../UX_REFINEMENT.md) defines current interaction changes and the upcoming dashboard, launch and habit designs.
+
 ## Direction
 
 Approved visual direction: Obsidian. Strict black/graphite minimalist interface with compact data-rich dashboard, inspired by GitHub activity board and clean ChatGPT/Linear UI. English UI. No ornate RPG design, titles, constellation maps, confetti, full-screen celebrations, or unnecessary decorative effects. Contrast, clear hierarchy, fast interactions.
@@ -18,7 +20,7 @@ Use second (Ambient geometry) splash variant **without stars**: centered orbital
 
 ## Layout
 
-Today: week/month summary cards, heatmap, today's tasks with quick add and checkbox, habits, daily review entry. Customizable but default should prioritize today's tasks without scrolling excessively. Calendar: month grid with selected date and task/entry detail, week planning via date navigation. Trackers: compact rows with quick entry, progress and optional detail. Insights: period selector and configurable widget layout, charts with labels/units and missing data; Progress: level, lifetime XP, next threshold, streak/record counters, minimal. Settings: Appearance, Notifications, Sound & Haptics, Sync & Backup, Planning & Reports, Progression, Data & Application. Desktop sidebar and adaptive grids; mobile lower nav and touch-friendly targets. Empty/error/loading states; no sample data in production history.
+Today: week/month summary cards, heatmap, today's tasks with quick add and checkbox, habits, daily review entry. Customizable but default should prioritize today's tasks without scrolling excessively. Calendar: month grid with selected date and task/entry detail, week planning via date navigation. Trackers: compact rows with quick entry, progress and optional detail. Insights: period selector and configurable widget layout, charts with labels/units and missing data; Progress: level, lifetime XP, next threshold, streak/record counters, minimal. Settings: Appearance, Date & Time, Notifications, Sound & Haptics, Sync & Backup, Planning & Reports, Progression, Data & Application. Desktop sidebar and adaptive grids; mobile lower nav and touch-friendly targets. Empty/error/loading states; no sample data in production history.
 
 ## Motion and haptics
 

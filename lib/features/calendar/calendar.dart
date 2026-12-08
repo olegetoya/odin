@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/day_picker.dart';
+
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
@@ -8,7 +10,6 @@ import '../reviews/review_facts.dart';
 import '../reviews/review_workspace.dart';
 import '../reviews/weekly_review.dart';
 import '../tasks/task.dart';
-import '../tasks/task_dialogs.dart';
 import '../tasks/task_panel.dart';
 import '../today/dashboard.dart';
 import '../trackers/day_conditions.dart';
@@ -82,11 +83,7 @@ class CalendarPage extends StatelessWidget {
                 ),
                 TextButton(
                   onPressed: () async {
-                    final day = await pickTaskDay(
-                      context,
-                      selected,
-                      'Go to date',
-                    );
+                    final day = await pickDay(context, selected, 'Go to date');
                     if (context.mounted && day != null) select(day);
                   },
                   child: const Text('Go to date'),
@@ -301,7 +298,7 @@ class CalendarPage extends StatelessWidget {
                     contentPadding: EdgeInsets.zero,
                     title: Text(event.after.title),
                     subtitle: Text(
-                      '$label · ${l.formatMediumDate(local)} ${l.formatTimeOfDay(TimeOfDay.fromDateTime(local))}',
+                      '$label · ${l.formatMediumDate(local)} ${TimeOfDay.fromDateTime(local).format(context)}',
                     ),
                   );
                 },

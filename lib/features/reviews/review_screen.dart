@@ -78,6 +78,22 @@ class ReviewTextFieldState extends State<ReviewTextField> {
   late ScaffoldMessengerState messenger;
   Timer? timer;
   String? pending;
+  late String _committedText = widget.saved ?? '';
+
+  @override
+  void initState() {
+    super.initState();
+    text.addListener(_changed);
+  }
+
+  void _changed() {
+    final value = text.value;
+    if (!value.composing.isCollapsed || value.text == _committedText) return;
+    _committedText = value.text;
+    pending = value.text;
+    timer?.cancel();
+    timer = Timer(const Duration(milliseconds: 350), _saveInBackground);
+  }
 
   @override
   void didChangeDependencies() {
@@ -118,10 +134,5 @@ class ReviewTextFieldState extends State<ReviewTextField> {
     minLines: 1,
     maxLines: 4,
     decoration: InputDecoration(labelText: widget.label),
-    onChanged: (value) {
-      pending = value;
-      timer?.cancel();
-      timer = Timer(const Duration(milliseconds: 350), _saveInBackground);
-    },
   );
 }

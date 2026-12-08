@@ -27,12 +27,10 @@ class ReviewWorkspace {
     yield* watch();
   }
 
-  /// Validates canonical tracker entries and records completion together.
+  /// Records a full review for a day that has started.
   Future<bool> finishDay(DateTime date, DateTime today) =>
       reviews.db.transaction(() async {
         if (localDay(date).isAfter(localDay(today))) return false;
-        final day = (await read()).on(date);
-        if (day.missing.isNotEmpty) return false;
         return reviews.completeDaily(date);
       });
 }

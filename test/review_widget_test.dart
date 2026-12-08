@@ -45,7 +45,7 @@ Future<void> showApp(
 
 void main() {
   testWidgets(
-    'Yesterday review uses existing facts, keeps draft text, and validates completion',
+    'Yesterday review uses existing facts, keeps draft text and updates historical completion',
     (tester) async {
       size(tester);
       final db = OdinDatabase(NativeDatabase.memory());
@@ -76,7 +76,7 @@ void main() {
       await trackers.setValue(water.id, yesterday, 0);
       await showApp(tester, now, tasks, trackers);
       await tap(tester, find.text('Review yesterday'));
-      expect(find.text('Monday, December 7, 2026'), findsOneWidget);
+      expect(find.text('07.12.2026'), findsOneWidget);
       expect(
         tester
             .widget<CheckboxListTile>(
@@ -87,9 +87,6 @@ void main() {
       );
       expect(find.text('1 / 2 tracker values entered'), findsOneWidget);
 
-      await tap(tester, find.text('Complete day'));
-      expect(find.text('Required entries missing: Read'), findsOneWidget);
-      expect((await repository.read()).daily[yesterday]?.completedAt, isNull);
       final checkbox = find.byWidgetPredicate(
         (widget) =>
             widget is Checkbox && widget.semanticLabel == 'Complete Read',
@@ -154,7 +151,7 @@ void main() {
       expect(find.text('Continue from today'), findsOneWidget);
       expect((await repository.read()).daily, isEmpty);
       await tap(tester, find.text('Review missed days'));
-      await tap(tester, find.text('Wednesday, December 9, 2026'));
+      await tap(tester, find.text('09.12.2026'));
       await tap(tester, find.text('Quick check-in'));
       await tap(tester, find.text('Average'));
       final note = find.byWidgetPredicate(

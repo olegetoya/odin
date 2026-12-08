@@ -23,6 +23,7 @@ import '../features/trackers/day_menu.dart';
 import '../features/trackers/tracker_repository.dart';
 import '../features/trackers/trackers.dart';
 import 'obsidian.dart';
+import 'date_time.dart';
 import 'layout.dart';
 
 const destinations = [
@@ -67,6 +68,13 @@ class _OdinAppState extends State<OdinApp> {
   late DateTime selected = localDay(widget.today);
   late int accent = widget.preferences['accent'] ?? accents['Emerald']!;
   late bool comfortable = widget.preferences['comfortable'] == 1;
+  late int dateFormat = widget.preferences['date_format'] ?? 0;
+  late bool use24Hour = widget.preferences['use_24_hour'] != 0;
+  OdinDateFormat get date =>
+      OdinDateFormat.values[dateFormat.clamp(
+        0,
+        OdinDateFormat.values.length - 1,
+      )];
   bool get demo => widget.environment == Environment.development;
   late final workspace = ReviewWorkspace(
     widget.tasks,
@@ -81,16 +89,21 @@ class _OdinAppState extends State<OdinApp> {
       await widget.save(name, value);
       if (mounted) {
         setState(() {
-          if (name == 'accent') {
-            accent = value;
-          } else {
-            comfortable = value == 1;
+          switch (name) {
+            case 'accent':
+              accent = value;
+            case 'comfortable':
+              comfortable = value == 1;
+            case 'date_format':
+              dateFormat = value;
+            case 'use_24_hour':
+              use24Hour = value == 1;
           }
         });
       }
     } catch (_) {
       messages.currentState?.showSnackBar(
-        const SnackBar(content: Text('Could not save appearance. Try again.')),
+        const SnackBar(content: Text('Could not save the setting. Try again.')),
       );
     }
   }
@@ -103,6 +116,17 @@ class _OdinAppState extends State<OdinApp> {
   Widget build(BuildContext context) => MaterialApp(
     scrollBehavior: const OdinScrollBehavior(),
     title: 'ODIN',
+    localizationsDelegates: [OdinDateDelegate(date)],
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: use24Hour),
+      child: NotificationListener<OverscrollIndicatorNotification>(
+        onNotification: (notification) {
+          notification.disallowIndicator();
+          return true;
+        },
+        child: child!,
+      ),
+    ),
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: messages,
     theme: obsidian(Color(accent), comfortable),
@@ -411,6 +435,8 @@ class _OdinAppState extends State<OdinApp> {
         return Column(
           children: [
             Appearance(accent, comfortable, change),
+            const SizedBox(height: OdinLayout.gap),
+            DateTimeSettings(date, use24Hour, change),
             const SizedBox(height: OdinLayout.gap),
             ReviewReminderSettings(
               ReviewSchedule(facts.history.preferences),

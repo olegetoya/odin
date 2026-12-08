@@ -6,7 +6,8 @@ const background = Color(0xff090b0d),
     surface = Color(0xff111417),
     raised = Color(0xff161b22),
     border = Color(0xff252b30),
-    secondary = Color(0xff8b949e);
+    secondary = Color(0xff8b949e),
+    progressTrack = Color(0xff3d464f);
 const accents = {
   'Emerald': 0xff3fb950,
   'Sapphire': 0xff599df5,
@@ -41,6 +42,9 @@ ThemeData obsidian(Color accent, bool comfortable) {
     scaffoldBackgroundColor: background,
     visualDensity: comfortable ? VisualDensity.standard : VisualDensity.compact,
     dividerColor: border,
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      linearTrackColor: progressTrack,
+    ),
     focusColor: primary.withValues(alpha: .25),
     appBarTheme: const AppBarTheme(
       backgroundColor: background,

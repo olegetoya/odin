@@ -85,7 +85,6 @@ class TrackerRepository {
         row['value_json'] == null
             ? null
             : jsonDecode(row['value_json'] as String),
-        row['note'] as String?,
       );
     }
     for (final row in versions) {
@@ -270,26 +269,32 @@ class TrackerRepository {
   });
 
   Future<String?> setValue(String id, DateTime day, Object? value) =>
-      _updateEntry(id, day, (old) => TrackerEntry(value, old.note));
+      _updateEntry(id, day, (_) => value);
 
-  Future<String?> setNote(String id, DateTime day, String? note) =>
-      _updateEntry(id, day, (old) => TrackerEntry(old.value, note));
+  Future<String?> toggle(String id, DateTime day) => _updateEntry(
+    id,
+    day,
+    (old) => old == true ? null : true,
+    checkable: true,
+  );
 
   Future<String?> increment(String id, DateTime day, int delta) =>
       _updateEntry(id, day, (old) {
-        final value = old.value as num? ?? 0;
+        if (old == null && delta < 0) return null;
+        final value = old as num? ?? 0;
         if (value is int && delta > 0 && value > 0x7fffffffffffffff - delta) {
           return old;
         }
         final next = value + delta;
-        return TrackerEntry(next < 0 ? 0 : next, old.note);
+        return next < 0 ? 0 : next;
       }, adjusting: true);
 
   Future<String?> _updateEntry(
     String id,
     DateTime day,
-    TrackerEntry Function(TrackerEntry) change, {
+    Object? Function(Object?) change, {
     bool adjusting = false,
+    bool checkable = false,
   }) => _commit('entry', (today) async {
     final row = await _trackerRow(id);
     if (row == null) return [];
@@ -297,6 +302,7 @@ class TrackerRepository {
     final date = localDay(day);
     if (!tracker.covers(date) ||
         date.isAfter(today) ||
+        (checkable && !tracker.kind.checkable) ||
         (adjusting &&
             tracker.kind != TrackerKind.counter &&
             tracker.kind != TrackerKind.limit)) {
@@ -309,34 +315,24 @@ class TrackerRepository {
     final oldValue = prior != null && prior['deleted'] == 0
         ? prior['value_json'] as String?
         : null;
-    final oldNote = prior != null && prior['deleted'] == 0
-        ? prior['note'] as String?
-        : null;
-    final old = TrackerEntry(
-      oldValue == null ? null : jsonDecode(oldValue),
-      oldNote,
-    );
-    final next = change(old);
-    final value = switch (next.value) {
+    final old = oldValue == null ? null : jsonDecode(oldValue);
+    final value = switch (change(old)) {
       final String text when text.trim().isEmpty => null,
       final String text => text.trim(),
       final value => value,
     };
-    final note = next.note?.trim();
-    final cleanNote = note == null || note.isEmpty ? null : note;
     if (!tracker.kind.accepts(value, tracker.unit)) {
       throw ArgumentError('Invalid tracker value');
     }
     final encoded = value == null ? null : jsonEncode(value);
-    if (value == old.value && cleanNote == old.note) return [];
+    if (value == old) return [];
     return [
       _Change(_Entity.entry, prior, {
         'id': prior?['id'] ?? newRecordId(),
         'tracker_id': id,
         'day': dayKey(date),
         'value_json': encoded,
-        'note': cleanNote,
-        'deleted': encoded == null && cleanNote == null ? 1 : 0,
+        'deleted': encoded == null ? 1 : 0,
       }),
     ];
   });

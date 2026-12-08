@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
@@ -87,16 +88,15 @@ void main() {
         TrackerKind.weekly,
       ]) {
         final check = inside(kind, find.byType(Checkbox));
-        expect(tester.widget<Checkbox>(check).value, isNull);
+        expect(tester.widget<Checkbox>(check).value, isFalse);
         await tap(check);
         expect(await value(kind), isTrue);
         await tap(check);
-        expect(await value(kind), isFalse);
+        expect(await value(kind), isNull);
+        expect(tester.widget<Checkbox>(check).value, isFalse);
       }
-      await tap(find.byTooltip('Clear value for boolean'));
-      expect(await value(TrackerKind.boolean), isNull);
       await tap(find.text('Undo'));
-      expect(await value(TrackerKind.boolean), isFalse);
+      expect(await value(TrackerKind.weekly), isTrue);
 
       await type(TrackerKind.numeric, '0');
       expect(await value(TrackerKind.numeric), 0);
@@ -106,11 +106,24 @@ void main() {
       await type(TrackerKind.numeric, '-1,25');
       expect(await value(TrackerKind.numeric), -1.25);
 
-      await tap(find.byTooltip('Increase counter'));
-      await tap(find.byTooltip('Decrease counter'));
-      expect(await value(TrackerKind.counter), 0);
-      await type(TrackerKind.counter, '17');
-      expect(await value(TrackerKind.counter), 17);
+      final plus = find.byTooltip('Increase counter');
+      final minus = find.byTooltip('Decrease counter');
+      await tester.ensureVisible(plus);
+      await tester.pumpAndSettle();
+      final plusX = tester.getCenter(plus).dx;
+      final minusX = tester.getCenter(minus).dx;
+      for (var i = 0; i < 12; i++) {
+        await tester.tap(plus);
+      }
+      await tester.tap(minus);
+      await tester.pumpAndSettle();
+      expect(await value(TrackerKind.counter), 11);
+      expect(tester.getCenter(plus).dx, plusX);
+      expect(tester.getCenter(minus).dx, minusX);
+      await tap(find.byTooltip('Value actions for counter'));
+      await tap(find.text('Clear value'));
+      expect(await value(TrackerKind.counter), isNull);
+      expect(tester.getCenter(plus).dx, plusX);
 
       final duration = inside(TrackerKind.duration, find.byType(Slider));
       await tap(duration);
@@ -145,6 +158,45 @@ void main() {
 
       final text = field(TrackerKind.text);
       await tester.ensureVisible(text);
+      const unicode = 'Кириллица · é é · 日本語 · עברית · 🧑🏽‍🚀';
+      await tester.showKeyboard(text);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: unicode,
+          composing: TextRange(start: 0, end: 9),
+          selection: TextSelection.collapsed(offset: 9),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(await value(TrackerKind.text), isNull);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: unicode,
+          selection: TextSelection.collapsed(offset: 9),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      expect(await value(TrackerKind.text), unicode);
+
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') return {'text': unicode};
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.enterText(text, '');
+      await tester
+          .state<EditableTextState>(
+            find.descendant(of: text, matching: find.byType(EditableText)),
+          )
+          .pasteText(SelectionChangedCause.toolbar);
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      expect(await value(TrackerKind.text), unicode);
       await tester.enterText(text, 'Saved on navigation');
       await tester.tap(find.byType(NavigationDestination).at(2));
       await tester.pumpAndSettle();

@@ -114,6 +114,36 @@ class OdinDatabase extends GeneratedDatabase {
         payload TEXT NOT NULL
       )''',
     ],
+    [
+      // Keep value changes from mixed operations, including their Undo snapshots.
+      r'''DELETE FROM tracker_events WHERE entity = 'entry' AND
+         (CASE WHEN json_extract(before_json, '$.deleted') = 0
+           THEN json_extract(before_json, '$.value_json') END)
+         IS
+         (CASE WHEN json_extract(after_json, '$.deleted') = 0
+           THEN json_extract(after_json, '$.value_json') END) AND
+         (json_extract(before_json, '$.note') IS NOT NULL OR
+          json_extract(after_json, '$.note') IS NOT NULL)''',
+      '''UPDATE sync_outbox SET undoes = NULL
+         WHERE undoes IN (
+           SELECT id FROM sync_outbox WHERE kind IN ('tracker.entry', 'tracker.undo')
+           AND NOT EXISTS (SELECT 1 FROM tracker_events WHERE operation_id = id)
+         )''',
+      '''DELETE FROM sync_outbox WHERE kind IN ('tracker.entry', 'tracker.undo')
+         AND NOT EXISTS (SELECT 1 FROM tracker_events WHERE operation_id = id)''',
+      r'''UPDATE tracker_events SET
+         before_json = CASE WHEN json_extract(before_json, '$.value_json') IS NULL
+           AND json_extract(before_json, '$.note') IS NOT NULL
+           THEN json_set(json_remove(before_json, '$.note'), '$.deleted', 1)
+           ELSE json_remove(before_json, '$.note') END,
+         after_json = CASE WHEN json_extract(after_json, '$.value_json') IS NULL
+           AND json_extract(after_json, '$.note') IS NOT NULL
+           THEN json_set(json_remove(after_json, '$.note'), '$.deleted', 1)
+           ELSE json_remove(after_json, '$.note') END
+         WHERE entity = 'entry' ''',
+      'UPDATE tracker_entries SET deleted = 1 WHERE value_json IS NULL',
+      'ALTER TABLE tracker_entries DROP COLUMN note',
+    ],
   ];
 
   @override

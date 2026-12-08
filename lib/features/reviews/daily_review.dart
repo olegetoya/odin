@@ -117,7 +117,6 @@ class _DailyForm extends StatefulWidget {
 class _DailyFormState extends State<_DailyForm> {
   final reflection = GlobalKey<ReviewTextFieldState>();
   Timer? recordedTimer;
-  bool showMissing = false;
   bool recorded = false;
   bool finishing = false;
 
@@ -128,13 +127,10 @@ class _DailyFormState extends State<_DailyForm> {
   }
 
   Future<void> _finish() async {
-    setState(() {
-      showMissing = true;
-      finishing = true;
-    });
+    setState(() => finishing = true);
     try {
       await reflection.currentState?.flush();
-      if (!mounted || widget.summary.missing.isNotEmpty) return;
+      if (!mounted) return;
       final complete = await widget.workspace.finishDay(
         widget.day,
         widget.today,
@@ -165,7 +161,6 @@ class _DailyFormState extends State<_DailyForm> {
         .map((task) => task.id)
         .toSet();
     final count = summary.active.length;
-    final missing = summary.missing;
     final l = MaterialLocalizations.of(context);
     return Column(
       spacing: OdinLayout.gap,
@@ -230,9 +225,7 @@ class _DailyFormState extends State<_DailyForm> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (summary.requiredHabits.isNotEmpty)
-                  const Text(
-                    'Record each required daily habit. Other entries are optional.',
-                  ),
+                  const Text('Unchecked habits count as incomplete.'),
                 for (final tracker in summary.active)
                   TrackerRow(
                     key: ValueKey(tracker.id),
@@ -254,11 +247,6 @@ class _DailyFormState extends State<_DailyForm> {
             key: reflection,
           ),
         ),
-        if (showMissing && missing.isNotEmpty)
-          Text(
-            'Required entries missing: ${missing.map((tracker) => tracker.title).join(', ')}',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
         Align(
           alignment: Alignment.centerLeft,
           child: AnimatedSwitcher(

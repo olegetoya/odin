@@ -16,6 +16,7 @@ enum TrackerKind {
   final String label;
 
   bool get habit => this == daily || this == weekly;
+  bool get checkable => this == boolean || habit;
 
   List<TrackerUnit> get units => switch (this) {
     numeric => [
@@ -159,9 +160,8 @@ class TrackerGoal {
 }
 
 class TrackerEntry {
-  const TrackerEntry(this.value, this.note);
+  const TrackerEntry(this.value);
   final Object? value;
-  final String? note;
 }
 
 class IllnessPeriod {
@@ -204,6 +204,9 @@ class TrackerSnapshot {
   final Map<String, Object?> defaults;
 
   bool get freezeActive => illness.any((period) => period.end == null);
+
+  Object? value(Tracker tracker, DateTime day) =>
+      entry(tracker, day)?.value ?? (tracker.kind.checkable ? false : null);
 
   TrackerEntry? entry(Tracker tracker, DateTime day) =>
       entries[tracker.id]?[localDay(day)];

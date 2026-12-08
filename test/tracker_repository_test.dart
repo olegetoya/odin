@@ -230,7 +230,7 @@ void main() {
     );
 
     test(
-      'Values and comments are independent, typed and stored once per day',
+      'Counter steps accumulate and typed values are stored once per day',
       () async {
         final tracker = await create(draft(TrackerKind.counter));
         final first = await repository.setValue(tracker.id, day(0), 0);
@@ -239,17 +239,10 @@ void main() {
         await Future.wait([
           repository.increment(tracker.id, day(0), 1),
           repository.increment(tracker.id, day(0), 1),
-          repository.setNote(tracker.id, day(0), ' Check '),
         ]);
         var data = await repository.read();
         expect(data.entries[tracker.id], hasLength(1));
-        expect(
-          (
-            data.entry(tracker, day(0))?.value,
-            data.entry(tracker, day(0))?.note,
-          ),
-          (2, 'Check'),
-        );
+        expect(data.entry(tracker, day(0))?.value, 2);
         await expectLater(
           repository.setValue(tracker.id, day(0), 1.5),
           throwsArgumentError,
@@ -257,7 +250,6 @@ void main() {
         await repository.setValue(tracker.id, day(0), null);
         data = await repository.read();
         expect(data.entry(tracker, day(0))?.value, isNull);
-        expect(data.entry(tracker, day(0))?.note, 'Check');
         final eventRows = await db
             .customSelect(
               'SELECT tracker_events.operation_id FROM tracker_events JOIN sync_outbox ON operation_id = sync_outbox.id',

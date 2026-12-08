@@ -29,43 +29,9 @@ class TrackerRow extends StatelessWidget {
 
   bool get editable => tracker.covers(day) && !day.isAfter(today);
 
-  Future<void> _comment(BuildContext context, String? initial) async {
-    var draft = initial ?? '';
-    final note = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Comment'),
-        content: TextFormField(
-          autofocus: true,
-          initialValue: draft,
-          maxLines: 3,
-          onChanged: (value) => draft = value,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, draft),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    if (!context.mounted || note == null) return;
-    await runUndoableChange(
-      context,
-      'Comment updated',
-      () => repository.setNote(tracker.id, day, note),
-      repository.undo,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final entry = data.entry(tracker, day);
-    final value = entry?.value;
+    final value = data.value(tracker, day);
     final l = MaterialLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final progress = tracker.kind.habit && !day.isBefore(tracker.start)
@@ -95,14 +61,6 @@ class TrackerRow extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
-              if (editable)
-                IconButton(
-                  tooltip: entry?.note == null
-                      ? 'Add comment for ${tracker.title}'
-                      : 'Edit comment for ${tracker.title}',
-                  onPressed: () => _comment(context, entry?.note),
-                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                ),
               ?management,
             ],
           ),
@@ -128,6 +86,12 @@ class TrackerRow extends StatelessWidget {
                 () => repository.setValue(tracker.id, day, value),
                 repository.undo,
               ),
+              onToggle: () => showUndoableChange(
+                messenger,
+                'Entry updated',
+                () => repository.toggle(tracker.id, day),
+                repository.undo,
+              ),
               onAdjust: (delta) => showUndoableChange(
                 messenger,
                 'Count updated',
@@ -135,8 +99,6 @@ class TrackerRow extends StatelessWidget {
                 repository.undo,
               ),
             ),
-          if (entry?.note != null)
-            Text(entry!.note!, style: const TextStyle(color: secondary)),
           if (progress != null) ...[
             if (tracker.kind == TrackerKind.weekly &&
                 progress.weekTarget > 0) ...[

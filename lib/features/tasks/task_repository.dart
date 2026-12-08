@@ -15,6 +15,7 @@ class TaskRepository {
 
   final OdinDatabase db;
   final DateTime Function() _clock;
+  DateTime get today => localDay(_clock());
 
   Future<List<Task>> _tasks([DateTime? day]) async => [
     for (final row

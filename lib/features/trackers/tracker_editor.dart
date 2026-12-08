@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tasks/task_dialogs.dart';
+import '../../app/day_picker.dart';
+
 import 'tracker.dart';
 
 const trackerIcons = {
@@ -223,7 +224,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                       icon: const Icon(Icons.event_outlined),
                       label: Text('Starts ${l.formatMediumDate(start)}'),
                       onPressed: () async {
-                        final date = await pickTaskDay(
+                        final date = await pickDay(
                           context,
                           start,
                           'Tracker start date',

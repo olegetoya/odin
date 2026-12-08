@@ -13,6 +13,7 @@ class TrackerValueInput extends StatefulWidget {
     required this.value,
     required this.onSave,
     required this.onAdjust,
+    required this.onToggle,
     this.limit,
     super.key,
   });
@@ -24,6 +25,7 @@ class TrackerValueInput extends StatefulWidget {
 
   /// Applies a relative step to the latest stored value.
   final ValueChanged<int> onAdjust;
+  final VoidCallback onToggle;
 
   @override
   State<TrackerValueInput> createState() => _TrackerValueInputState();
@@ -38,6 +40,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   String? _error;
   double? _sliding;
   Object? _submitted;
+  String _committedText = '';
 
   Tracker get tracker => widget.tracker;
   TrackerKind get kind => tracker.kind;
@@ -46,6 +49,16 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   void initState() {
     super.initState();
     _writeFields(widget.value);
+    if (kind == TrackerKind.text) _primary.addListener(_textChanged);
+  }
+
+  bool get _composing => !_primary.value.composing.isCollapsed;
+
+  void _textChanged() {
+    final text = _primary.text;
+    if (_composing || text == _committedText) return;
+    _committedText = text;
+    _changed(text);
   }
 
   @override
@@ -53,6 +66,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     super.didUpdateWidget(oldWidget);
     if (widget.value != oldWidget.value &&
         !_dirty &&
+        !_composing &&
         (!_focused || widget.value != _submitted)) {
       _error = null;
       _writeFields(widget.value);
@@ -73,12 +87,15 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
       _primary.text = minutes == null ? '' : (minutes ~/ 60).toString();
       _minutes.text = minutes == null ? '' : (minutes % 60).toString();
     } else {
-      _primary.text = value is num ? _number(value) : value?.toString() ?? '';
+      final text = value is num ? _number(value) : value?.toString() ?? '';
+      if (kind == TrackerKind.text) _committedText = text;
+      _primary.text = text;
     }
   }
 
   ({Object? value, String? error}) _parse() {
-    final text = _primary.text.trim();
+    final text = (kind == TrackerKind.text ? _committedText : _primary.text)
+        .trim();
     if (kind == TrackerKind.duration) {
       final minuteText = _minutes.text.trim();
       if (text.isEmpty && minuteText.isEmpty) return (value: null, error: null);
@@ -169,9 +186,8 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
             semanticLabel: kind.habit
                 ? 'Complete ${tracker.title}'
                 : 'Mark ${tracker.title} yes or no',
-            tristate: true,
-            value: value as bool?,
-            onChanged: (_) => _replace(value != true),
+            value: value == true,
+            onChanged: (_) => widget.onToggle(),
           ),
           Flexible(child: Text(trackerValue(context, tracker, value))),
         ],
@@ -241,11 +257,17 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
           Row(
             children: [
               Expanded(child: control),
-              if (value != null || _dirty)
-                IconButton(
-                  tooltip: 'Clear value for ${tracker.title}',
-                  onPressed: () => _replace(null),
-                  icon: const Icon(Icons.clear, size: 18),
+              if (!kind.checkable)
+                PopupMenuButton<String>(
+                  tooltip: 'Value actions for ${tracker.title}',
+                  onSelected: (_) => _replace(null),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      enabled: value != null || _dirty,
+                      value: 'clear',
+                      child: const Text('Clear value'),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -260,7 +282,6 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   }
 
   Widget _counter(num? value) {
-    final draft = _dirty ? _parse().value as num? : value;
     final limit = widget.limit;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -269,7 +290,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
           children: [
             IconButton(
               tooltip: 'Decrease ${tracker.title}',
-              onPressed: draft != null && draft > 0 ? () => _adjust(-1) : null,
+              onPressed: () => _adjust(-1),
               icon: const Icon(Icons.remove),
             ),
             Expanded(
@@ -350,7 +371,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         labelText: unit.isEmpty ? label : '$label ($unit)',
         hintText: hint,
       ),
-      onChanged: _changed,
+      onChanged: kind == TrackerKind.text ? null : _changed,
       onSubmitted: (_) => _flush(),
     ),
   );
@@ -362,6 +383,7 @@ String _number(num value) =>
     : value.toString();
 
 String trackerValue(BuildContext context, Tracker tracker, Object? value) {
+  if (value == null && tracker.kind.checkable) value = false;
   if (value == null) return 'No entry';
   if (value is bool) {
     return tracker.kind.habit
