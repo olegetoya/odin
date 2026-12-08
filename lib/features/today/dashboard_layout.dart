@@ -8,7 +8,8 @@ enum DashboardPanel {
   summary('Task completion'),
   activity('Activity board'),
   dailyReview('Daily review'),
-  weeklyReview('Weekly planning & review');
+  weeklyReview('Weekly planning'),
+  weeklyReport('Weekly review');
 
   const DashboardPanel(this.label);
   final String label;

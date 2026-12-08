@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/persistence/database.dart';
@@ -9,6 +10,7 @@ import '../core/persistence/database.dart';
 import '../features/tasks/task_repository.dart';
 import '../features/trackers/tracker_repository.dart';
 import 'obsidian.dart';
+import 'odin_blink.dart';
 import 'layout.dart';
 import 'shell.dart';
 
@@ -33,7 +35,35 @@ class _BootstrapState extends State<Bootstrap> {
       ? widget.environment
       : Environment.values.byName(appFlavor!);
   late final db = OdinDatabase.open(environment);
-  late Future<Map<String, int>> loading = db.preferences();
+  late Future<Map<String, int>> loading = _load();
+
+  PictureInfo? _launchLogo;
+  bool _workspaceReady = false;
+
+  Future<Map<String, int>> _load() async {
+    final (preferences, svg) = await (db.preferences(), OrbitLogo.loaded).wait;
+    final reduced =
+        preferences['reduced_motion'] == 1 ||
+        WidgetsBinding
+            .instance
+            .platformDispatcher
+            .accessibilityFeatures
+            .disableAnimations;
+    if (!reduced) {
+      final accent = Color(preferences['accent'] ?? accents['Emerald']!);
+      final logo = await vg.loadPicture(
+        SvgStringLoader(OrbitLogo.tinted(svg, accent)),
+        null,
+      );
+      if (mounted) {
+        _launchLogo = logo;
+      } else {
+        logo.picture.dispose();
+      }
+    }
+    return preferences;
+  }
+
   late final tasks = TaskRepository(db);
   late final trackers = TrackerRepository(db);
   DateTime today = DateTime.now();
@@ -55,6 +85,7 @@ class _BootstrapState extends State<Bootstrap> {
   @override
   void dispose() {
     dayClock?.cancel();
+    _launchLogo?.picture.dispose();
     db.close();
     super.dispose();
   }
@@ -63,41 +94,43 @@ class _BootstrapState extends State<Bootstrap> {
   Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
     future: loading,
     builder: (context, result) {
-      if (result.hasData) {
-        return OdinApp(
-          environment: environment,
-          today: today,
-          tasks: tasks,
-          trackers: trackers,
-          preferences: result.data!,
-          save: db.save,
+      if (result.data case final preferences?) {
+        return Stack(
+          textDirection: TextDirection.ltr,
+          fit: StackFit.expand,
+          children: [
+            OdinApp(
+              environment: environment,
+              today: today,
+              tasks: tasks,
+              trackers: trackers,
+              preferences: preferences,
+              save: db.save,
+              onReady: _launchLogo == null || _workspaceReady
+                  ? null
+                  : () => setState(() => _workspaceReady = true),
+            ),
+            if (_launchLogo case final logo?)
+              OdinBlink(logo: logo, ready: _workspaceReady),
+          ],
         );
       }
-      final accent = Color(accents['Emerald']!);
+      if (!result.hasError) return const ColoredBox(color: Colors.black);
       return MaterialApp(
         scrollBehavior: const OdinScrollBehavior(),
         debugShowCheckedModeBanner: false,
-        theme: obsidian(accent, false),
+        theme: obsidian(Color(accents['Emerald']!), false),
         home: Scaffold(
           backgroundColor: Colors.black,
           body: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                OrbitLogo(accent, size: 76),
-                const SizedBox(height: 16),
-                const Text(
-                  'ODIN',
-                  style: TextStyle(letterSpacing: 6, fontSize: 21),
+                const Text('Local storage could not be opened.'),
+                TextButton(
+                  onPressed: () => setState(() => loading = _load()),
+                  child: const Text('Retry'),
                 ),
-                if (result.hasError) ...[
-                  const SizedBox(height: 24),
-                  const Text('Local storage could not be opened.'),
-                  TextButton(
-                    onPressed: () => setState(() => loading = db.preferences()),
-                    child: const Text('Retry'),
-                  ),
-                ],
               ],
             ),
           ),

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/obsidian.dart';
 import '../../app/undo.dart';
 
-import 'habit_progress.dart';
+import 'habit_line.dart';
 import 'tracker.dart';
 import 'tracker_editor.dart';
 import 'tracker_repository.dart';
@@ -31,16 +31,19 @@ class TrackerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (tracker.kind.habit) {
+      return HabitLine(
+        tracker: tracker,
+        day: day,
+        today: today,
+        data: data,
+        repository: repository,
+        management: management,
+      );
+    }
     final value = data.value(tracker, day);
     final l = MaterialLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final progress = tracker.kind.habit && !day.isBefore(tracker.start)
-        ? HabitProgress.calculate(
-            tracker,
-            data,
-            day.isAfter(today) ? today : day,
-          )
-        : null;
     final goal = data.goal(tracker, day);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -99,27 +102,6 @@ class TrackerRow extends StatelessWidget {
                 repository.undo,
               ),
             ),
-          if (progress != null) ...[
-            if (tracker.kind == TrackerKind.weekly &&
-                progress.weekTarget > 0) ...[
-              Text(
-                '${progress.weekCount} / ${progress.weekTarget} this week'
-                '${progress.weekFrozen ? ' · Frozen' : ''}',
-              ),
-              const SizedBox(height: 4),
-              LinearProgressIndicator(
-                value: (progress.weekCount / progress.weekTarget)
-                    .clamp(0, 1)
-                    .toDouble(),
-                minHeight: 4,
-              ),
-            ],
-            Text(
-              'Streak ${progress.current} · Best ${progress.best} · Total ${progress.total}'
-              '  (${tracker.kind == TrackerKind.weekly ? 'weeks' : 'days'} for streaks)',
-              style: const TextStyle(color: secondary, fontSize: 12),
-            ),
-          ],
         ],
       ),
     );

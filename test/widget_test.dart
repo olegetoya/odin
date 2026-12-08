@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/app/obsidian.dart';
 import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
@@ -61,6 +62,10 @@ void main() {
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final tasks = TaskRepository(db);
+      await ReviewRepository(
+        db,
+        clock: () => today,
+      ).setMode(ReviewKind.daily, true);
       await tester.pumpWidget(
         OdinApp(
           today: today,

@@ -45,11 +45,26 @@ class WeeklyRecord {
   final DateTime? completedAt;
 }
 
+enum ReviewKind { daily, weekly }
+
+typedef ReviewModeChange = ({ReviewKind kind, DateTime day, bool enabled});
+
 class ReviewHistory {
-  const ReviewHistory(this.daily, this.weekly, this.preferences);
+  const ReviewHistory(this.daily, this.weekly, this.preferences, this.modes);
   final Map<DateTime, DailyRecord> daily;
   final Map<DateTime, WeeklyRecord> weekly;
   final Map<String, int> preferences;
+
+  final List<ReviewModeChange> modes;
+
+  bool enabled(ReviewKind kind, DateTime date) =>
+      modes.reversed
+          .where(
+            (event) => event.kind == kind && !event.day.isAfter(localDay(date)),
+          )
+          .firstOrNull
+          ?.enabled ??
+      false;
 
   DateTime? get firstUse => _preferenceDay('review_first_use');
   DateTime? get welcomeAcknowledged => _preferenceDay('review_welcome_ack');
@@ -90,6 +105,26 @@ class ReviewRepository {
     db.notifyUpdates({const TableUpdate('local_preferences')});
   }
 
+  Future<void> setMode(ReviewKind kind, bool enabled) async {
+    final changed = await db.transaction(() async {
+      final day = dayKey(_clock());
+      final latest = await db
+          .customSelect(
+            'SELECT enabled FROM review_modes WHERE kind = ? AND day <= ? '
+            'ORDER BY day DESC, id DESC LIMIT 1',
+            variables: [Variable(kind.name), Variable(day)],
+          )
+          .getSingleOrNull();
+      if ((latest?.read<int>('enabled') == 1) == enabled) return false;
+      await db.customStatement(
+        'INSERT INTO review_modes(kind, day, enabled) VALUES (?, ?, ?)',
+        [kind.name, day, enabled ? 1 : 0],
+      );
+      return true;
+    });
+    if (changed) db.notifyUpdates({const TableUpdate('review_modes')});
+  }
+
   Future<ReviewHistory> read() async => ReviewHistory(
     {
       for (final row
@@ -120,6 +155,19 @@ class ReviewRepository {
         ),
     },
     await db.preferences(),
+    [
+      for (final row
+          in await db
+              .customSelect(
+                'SELECT kind, day, enabled FROM review_modes ORDER BY day, id',
+              )
+              .get())
+        (
+          kind: ReviewKind.values.byName(row.read<String>('kind')),
+          day: DateTime.parse(row.read<String>('day')),
+          enabled: row.read<int>('enabled') == 1,
+        ),
+    ],
   );
 
   Future<void> startDaily(DateTime day) =>

@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/undo.dart';
+import 'day_conditions.dart';
 import 'tracker.dart';
 import 'tracker_repository.dart';
 
-enum _DayAction { setRest, cancelRest }
+enum _DayAction { setRest, cancelRest, freeze }
 
 class DayMenu extends StatelessWidget {
   const DayMenu({
@@ -12,6 +13,8 @@ class DayMenu extends StatelessWidget {
     required this.today,
     required this.rest,
     required this.repository,
+    this.freeze,
+    this.freezeEnabled = true,
     super.key,
   });
 
@@ -19,6 +22,8 @@ class DayMenu extends StatelessWidget {
   final DateTime today;
   final RestScope? rest;
   final TrackerRepository repository;
+  final TrackerSnapshot? freeze;
+  final bool freezeEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +37,15 @@ class DayMenu extends StatelessWidget {
           enabled: editable,
           child: const Text('Set rest day'),
         ),
+        if (freezeEnabled && freeze != null && day == today)
+          PopupMenuItem(
+            value: _DayAction.freeze,
+            child: Text(
+              freeze!.freezeActive
+                  ? 'End Streak Freeze'
+                  : 'Start Streak Freeze',
+            ),
+          ),
         if (rest != null)
           PopupMenuItem(
             value: _DayAction.cancelRest,
@@ -40,6 +54,10 @@ class DayMenu extends StatelessWidget {
           ),
       ],
       onSelected: (action) async {
+        if (action == _DayAction.freeze) {
+          await changeStreakFreeze(context, freeze!, repository);
+          return;
+        }
         if (action == _DayAction.cancelRest) {
           await _save(context, null);
           return;

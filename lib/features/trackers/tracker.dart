@@ -164,10 +164,16 @@ class TrackerEntry {
   final Object? value;
 }
 
+const freezePreference = 'streak_freeze_enabled';
+
+bool freezeEnabled(Map<String, int> preferences) =>
+    preferences[freezePreference] != 0;
+
 class IllnessPeriod {
-  const IllnessPeriod(this.start, this.end);
+  const IllnessPeriod(this.start, this.end, [this.reason]);
   final DateTime start;
   final DateTime? end;
+  final String? reason;
 
   bool contains(DateTime day) =>
       !day.isBefore(start) && (end == null || day.isBefore(end!));

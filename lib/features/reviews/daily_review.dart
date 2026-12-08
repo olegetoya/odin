@@ -18,17 +18,21 @@ class DailyReviewCard extends StatelessWidget {
     this.today,
     this.facts,
     this.workspace, {
+    this.showStreak = false,
     super.key,
   });
   final DateTime day;
   final DateTime today;
   final ReviewFacts facts;
   final ReviewWorkspace workspace;
+  final bool showStreak;
 
   @override
   Widget build(BuildContext context) {
     final summary = facts.on(day);
     final pastOrToday = !day.isAfter(localDay(today));
+    final enabled = facts.history.enabled(ReviewKind.daily, today);
+    final streak = showStreak && enabled ? facts.consistency(today) : null;
     return Panel(
       'Daily review',
       Column(
@@ -37,6 +41,8 @@ class DailyReviewCard extends StatelessWidget {
           Text(
             '${summary.status(today, facts.history.firstUse).label} · ${summary.reviewLabel}',
           ),
+          if (streak != null)
+            Text('Review streak ${streak.current} · Best ${streak.best}'),
           if (pastOrToday)
             Wrap(
               children: [
@@ -50,7 +56,7 @@ class DailyReviewCard extends StatelessWidget {
                   onPressed: () =>
                       openDailyReview(context, workspace, day, today),
                 ),
-                if (!summary.completed)
+                if (enabled && !summary.completed)
                   TextButton(
                     onPressed: () => _quickCheckIn(context, workspace, day),
                     child: const Text('Quick check-in'),

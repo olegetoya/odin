@@ -50,7 +50,7 @@ void main() {
       await tap(find.text('Today'));
       await tap(check());
       expect(tester.widget<Checkbox>(check()).value, isTrue);
-      expect(find.textContaining('Streak 1'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'Streak 1 days')), findsOneWidget);
       await tap(find.text('Calendar'));
       expect(tester.widget<Checkbox>(check()).value, isTrue);
       await tap(check());
@@ -65,11 +65,14 @@ void main() {
         (await repository.read()).conditions(today).dailyHabitsExcused,
         isTrue,
       );
-      await tap(find.text('Illness freeze'));
-      expect(find.text('Are you sure?'), findsOneWidget);
-      await tap(find.text('Start illness freeze'));
+      await tap(find.byTooltip('Day actions'));
+      await tap(find.text('Start Streak Freeze'));
+      await tester.enterText(find.byType(TextField), '休息 · Отдых');
+      await tap(find.text('Start freeze'));
       expect((await repository.read()).freezeActive, isTrue);
-      await tap(find.text('End illness freeze'));
+      expect((await repository.read()).illness.single.reason, '休息 · Отдых');
+      await tap(find.byTooltip('Day actions'));
+      await tap(find.text('End Streak Freeze'));
       expect((await repository.read()).freezeActive, isFalse);
 
       await tap(find.byType(NavigationDestination).at(2));

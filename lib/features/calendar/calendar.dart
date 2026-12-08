@@ -7,6 +7,7 @@ import '../../app/obsidian.dart';
 import '../../core/day.dart';
 import '../reviews/daily_review.dart';
 import '../reviews/review_facts.dart';
+import '../reviews/review_repository.dart';
 import '../reviews/review_workspace.dart';
 import '../reviews/weekly_review.dart';
 import '../tasks/task.dart';
@@ -46,6 +47,12 @@ class CalendarPage extends StatelessWidget {
     final accent = Theme.of(context).colorScheme.primary;
     final items = plan.on(selected);
     final rest = trackerData.conditions(selected).rest;
+    final period = trackerData.illness
+        .where((item) => item.contains(selected))
+        .firstOrNull;
+    final weeklyEnabled = facts.history.enabled(ReviewKind.weekly, now);
+    final weeklyHistory = facts.history.weekly.keys.toList()..sort();
+    final selectedWeek = weekStart(selected);
     return PanelPair(
       Panel(
         'Month',
@@ -134,12 +141,11 @@ class CalendarPage extends StatelessWidget {
               children: [
                 Text(_status(selected)),
                 if (rest != null) Text(rest.label),
-                IllnessFreezeControls(
-                  day: selected,
-                  today: today,
-                  data: trackerData,
-                  repository: workspace.trackers,
-                ),
+                if (period != null)
+                  FreezeIndicator(
+                    period,
+                    active: period.end == null && selected == today,
+                  ),
                 TextButton.icon(
                   onPressed: () => _history(context),
                   icon: const Icon(Icons.history),
@@ -152,10 +158,15 @@ class CalendarPage extends StatelessWidget {
               today: today,
               rest: rest,
               repository: workspace.trackers,
+              freeze: trackerData,
+              freezeEnabled: freezeEnabled(facts.history.preferences),
             ),
           ),
-          const SizedBox(height: OdinLayout.gap),
-          DailyReviewCard(selected, now, facts, workspace),
+          if (facts.history.enabled(ReviewKind.daily, now) ||
+              facts.history.daily.containsKey(selected)) ...[
+            const SizedBox(height: OdinLayout.gap),
+            DailyReviewCard(selected, now, facts, workspace),
+          ],
           const SizedBox(height: OdinLayout.gap),
           TaskPanel(selected, items, actions, key: ValueKey(selected)),
           const SizedBox(height: OdinLayout.gap),
@@ -166,7 +177,19 @@ class CalendarPage extends StatelessWidget {
             repository: workspace.trackers,
           ),
           const SizedBox(height: OdinLayout.gap),
-          Panel('Week', WeeklyReviewLinks(now, workspace)),
+          Panel(
+            'Week',
+            WeeklyReviewLinks(
+              now,
+              workspace,
+              review: weeklyEnabled,
+              historyWeek: facts.history.weekly.containsKey(selectedWeek)
+                  ? selectedWeek
+                  : weeklyEnabled
+                  ? null
+                  : weeklyHistory.lastOrNull,
+            ),
+          ),
         ],
       ),
     );

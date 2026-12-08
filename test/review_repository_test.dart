@@ -42,6 +42,10 @@ void main() {
       trackers = TrackerRepository(db, clock: () => clock);
       workspace = ReviewWorkspace(tasks, trackers, reviews);
       await reviews.observe(monday);
+      clock = monday;
+      await reviews.setMode(ReviewKind.daily, true);
+      await reviews.setMode(ReviewKind.weekly, true);
+      clock = date(17);
     });
     tearDown(() => db.close());
 

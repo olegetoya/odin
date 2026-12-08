@@ -63,6 +63,13 @@ class OrbitLogo extends StatelessWidget {
   static final Future<String> _asset = rootBundle.loadString(
     'assets/odin-logo.svg',
   );
+  static Future<String> get loaded => _asset;
+
+  static String tinted(String svg, Color color) => svg.replaceAll(
+    '#3fb950',
+    '#${color.toARGB32().toRadixString(16).substring(2)}',
+  );
+
   @override
   Widget build(BuildContext context) => SizedBox.square(
     dimension: size,
@@ -70,10 +77,7 @@ class OrbitLogo extends StatelessWidget {
       future: _asset,
       builder: (context, snapshot) => snapshot.hasData
           ? SvgPicture.string(
-              snapshot.data!.replaceAll(
-                '#3fb950',
-                '#${color.toARGB32().toRadixString(16).substring(2)}',
-              ),
+              tinted(snapshot.data!, color),
               semanticsLabel: 'ODIN orbit',
             )
           : const SizedBox.shrink(),

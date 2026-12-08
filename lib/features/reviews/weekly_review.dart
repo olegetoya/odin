@@ -6,27 +6,46 @@ import '../../core/day.dart';
 import '../tasks/task_panel.dart';
 import '../today/dashboard.dart';
 import 'review_facts.dart';
+import 'review_repository.dart';
 import 'review_screen.dart';
 import 'review_workspace.dart';
 
 class WeeklyReviewLinks extends StatelessWidget {
-  const WeeklyReviewLinks(this.now, this.workspace, {super.key});
+  const WeeklyReviewLinks(
+    this.now,
+    this.workspace, {
+    this.planning = true,
+    this.review = false,
+    this.historyWeek,
+    super.key,
+  });
   final DateTime now;
   final ReviewWorkspace workspace;
+  final bool planning;
+  final bool review;
+  final DateTime? historyWeek;
 
   @override
   Widget build(BuildContext context) => Wrap(
     children: [
-      TextButton.icon(
-        icon: const Icon(Icons.article_outlined),
-        label: const Text('Weekly review'),
-        onPressed: () => _openWeekly(context, workspace, now, planning: false),
-      ),
-      TextButton.icon(
-        icon: const Icon(Icons.calendar_view_week),
-        label: const Text('Weekly planning'),
-        onPressed: () => _openWeekly(context, workspace, now, planning: true),
-      ),
+      if (review || historyWeek != null)
+        TextButton.icon(
+          icon: const Icon(Icons.article_outlined),
+          label: Text(review ? 'Weekly review' : 'Weekly review history'),
+          onPressed: () => _openWeekly(
+            context,
+            workspace,
+            now,
+            planning: false,
+            firstWeek: historyWeek,
+          ),
+        ),
+      if (planning)
+        TextButton.icon(
+          icon: const Icon(Icons.calendar_view_week),
+          label: const Text('Weekly planning'),
+          onPressed: () => _openWeekly(context, workspace, now, planning: true),
+        ),
     ],
   );
 }
@@ -77,6 +96,12 @@ class _WeekRouteState extends State<_WeekRoute> {
     (context, facts) {
       final l = MaterialLocalizations.of(context);
       final average = widget.planning ? facts.weeklyAverage(widget.now) : null;
+      final historyOnly =
+          !widget.planning &&
+          !facts.history.enabled(ReviewKind.weekly, widget.now);
+      final recorded = facts.history.weekly.keys.toList()..sort();
+      final previous = recorded.where((date) => date.isBefore(week)).lastOrNull;
+      final next = recorded.where((date) => date.isAfter(week)).firstOrNull;
       return Column(
         spacing: OdinLayout.gap,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -87,7 +112,11 @@ class _WeekRouteState extends State<_WeekRoute> {
               children: [
                 IconButton(
                   tooltip: 'Previous week',
-                  onPressed: () => _switch(-7),
+                  onPressed: historyOnly
+                      ? (previous == null
+                            ? null
+                            : () => setState(() => week = previous))
+                      : () => _switch(-7),
                   icon: const Icon(Icons.chevron_left),
                 ),
                 Expanded(
@@ -98,7 +127,11 @@ class _WeekRouteState extends State<_WeekRoute> {
                 ),
                 IconButton(
                   tooltip: 'Next week',
-                  onPressed: !widget.planning && !week.isBefore(_latestReview)
+                  onPressed: historyOnly
+                      ? (next == null
+                            ? null
+                            : () => setState(() => week = next))
+                      : !widget.planning && !week.isBefore(_latestReview)
                       ? null
                       : () => _switch(7),
                   icon: const Icon(Icons.chevron_right),
@@ -132,7 +165,7 @@ class _WeekRouteState extends State<_WeekRoute> {
                     : '${average.planned.toStringAsFixed(1)} planned and ${average.completed.toStringAsFixed(1)} completed tasks per week across ${average.weeks} closed weeks.',
               ),
             ),
-          ] else
+          ] else if (!historyOnly || facts.history.weekly.containsKey(week))
             _WeeklyForm(
               week,
               widget.now,
@@ -252,7 +285,10 @@ class _WeeklyFormState extends State<_WeeklyForm> {
         '${data.completedTasks} / ${data.planned} tasks complete · ${percent(data.completion)}',
       ),
       Text('${data.perfectDays} ideal days'),
-      Text('${data.reports} / ${data.days} daily reports'),
+      if (data.reports > 0 || data.expectedReports > 0)
+        Text(
+          '${data.reports} daily reports · ${data.expectedReports} scheduled days',
+        ),
       if (data.habits.isEmpty) const Text('No weekly habits.'),
       for (final item in data.habits)
         Text(

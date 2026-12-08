@@ -54,7 +54,9 @@ void main() {
       final yesterday = localDay(now, -1);
       final tasks = TaskRepository(db);
       final trackers = TrackerRepository(db, clock: () => now);
-      final repository = ReviewRepository(db);
+      final repository = ReviewRepository(db, clock: () => localDay(now, -5));
+      await repository.setMode(ReviewKind.daily, true);
+      await repository.setMode(ReviewKind.weekly, true);
       await repository.observe(yesterday);
       await tasks.add(yesterday, [const TaskDraft('Already done')]);
       await tasks.complete((await tasks.read()).on(yesterday).single, true);
@@ -142,7 +144,9 @@ void main() {
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final now = DateTime(2026, 12, 10, 12);
-      final repository = ReviewRepository(db);
+      final repository = ReviewRepository(db, clock: () => localDay(now, -5));
+      await repository.setMode(ReviewKind.daily, true);
+      await repository.setMode(ReviewKind.weekly, true);
       await repository.observe(localDay(now, -4));
       final tasks = TaskRepository(db);
       final trackers = TrackerRepository(db, clock: () => now);

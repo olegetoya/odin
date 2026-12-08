@@ -7,6 +7,8 @@ import '../core/day.dart';
 import '../core/persistence/database.dart';
 import '../features/calendar/calendar.dart';
 import '../features/settings/appearance.dart';
+import '../features/settings/behavior.dart';
+import '../features/trackers/streak_display.dart';
 import '../features/reviews/review_facts.dart';
 import '../features/reviews/review_repository.dart';
 import '../features/reviews/review_schedule.dart';
@@ -47,6 +49,7 @@ class OdinApp extends StatefulWidget {
     required this.trackers,
     required this.preferences,
     required this.save,
+    this.onReady,
     super.key,
   });
   final DateTime today;
@@ -55,6 +58,7 @@ class OdinApp extends StatefulWidget {
   final TrackerRepository trackers;
   final Map<String, int> preferences;
   final Future<void> Function(String, int) save;
+  final VoidCallback? onReady;
   @override
   State<OdinApp> createState() => _OdinAppState();
 }
@@ -66,6 +70,10 @@ class _OdinAppState extends State<OdinApp> {
   late bool comfortable = widget.preferences['comfortable'] == 1;
   late int dateFormat = widget.preferences['date_format'] ?? 0;
   late bool use24Hour = widget.preferences['use_24_hour'] != 0;
+  late bool classicStreaks = widget.preferences['classic_streaks'] == 1;
+  late bool habitHaptics = widget.preferences['habit_haptics'] != 0;
+  late bool reducedMotion = widget.preferences['reduced_motion'] == 1;
+
   OdinDateFormat get date =>
       OdinDateFormat.values[dateFormat.clamp(
         0,
@@ -75,7 +83,7 @@ class _OdinAppState extends State<OdinApp> {
   late final workspace = ReviewWorkspace(
     widget.tasks,
     widget.trackers,
-    ReviewRepository(widget.tasks.db),
+    ReviewRepository(widget.tasks.db, clock: () => widget.today),
   );
   late Stream<ReviewFacts> reviewData = workspace.observe(widget.today);
   late final actions = TaskActions(widget.tasks);
@@ -90,6 +98,12 @@ class _OdinAppState extends State<OdinApp> {
               accent = value;
             case 'comfortable':
               comfortable = value == 1;
+            case 'classic_streaks':
+              classicStreaks = value == 1;
+            case 'habit_haptics':
+              habitHaptics = value == 1;
+            case 'reduced_motion':
+              reducedMotion = value == 1;
             case 'date_format':
               dateFormat = value;
             case 'use_24_hour':
@@ -114,13 +128,21 @@ class _OdinAppState extends State<OdinApp> {
     title: 'ODIN',
     localizationsDelegates: [OdinDateDelegate(date)],
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: use24Hour),
+      data: MediaQuery.of(context).copyWith(
+        alwaysUse24HourFormat: use24Hour,
+        disableAnimations:
+            reducedMotion || MediaQuery.disableAnimationsOf(context),
+      ),
       child: NotificationListener<OverscrollIndicatorNotification>(
         onNotification: (notification) {
           notification.disallowIndicator();
           return true;
         },
-        child: child!,
+        child: HabitPresentation(
+          classic: classicStreaks,
+          haptics: habitHaptics,
+          child: child!,
+        ),
       ),
     ),
     debugShowCheckedModeBanner: false,
@@ -130,6 +152,11 @@ class _OdinAppState extends State<OdinApp> {
       stream: reviewData,
       builder: (context, snapshot) {
         final facts = snapshot.data;
+        if ((facts != null || snapshot.hasError) && widget.onReady != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onReady?.call();
+          });
+        }
         final activePage = snapshot.hasError
             ? Panel(
                 'Local storage',
@@ -323,14 +350,23 @@ class _OdinAppState extends State<OdinApp> {
             children: [
               Appearance(accent, comfortable, change),
               DateTimeSettings(date, use24Hour, change),
+              MotionSettings(
+                classic: classicStreaks,
+                haptics: habitHaptics,
+                reducedMotion: reducedMotion,
+                save: change,
+              ),
             ],
           ),
           Column(
             spacing: OdinLayout.gap,
             children: [
+              BehaviorSettings(facts, workspace, widget.today),
               ReviewReminderSettings(
                 ReviewSchedule(facts.history.preferences),
                 workspace.reviews,
+                facts.history,
+                widget.today,
               ),
               Panel(
                 'Data & application',

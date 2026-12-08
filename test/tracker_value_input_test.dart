@@ -6,6 +6,7 @@ import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/trackers/tracker.dart';
+import 'package:odin/features/trackers/habit_line.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 import 'package:odin/features/trackers/tracker_value_input.dart';
 
@@ -50,7 +51,9 @@ void main() {
       await tester.pumpAndSettle();
 
       Finder control(TrackerKind kind) => find.byWidgetPredicate(
-        (widget) => widget is TrackerValueInput && widget.tracker.kind == kind,
+        (widget) =>
+            (widget is TrackerValueInput && widget.tracker.kind == kind) ||
+            (widget is HabitLine && widget.tracker.kind == kind),
       );
       Finder inside(TrackerKind kind, Finder finder) =>
           find.descendant(of: control(kind), matching: finder);
@@ -83,7 +86,7 @@ void main() {
 
       expect(find.byType(TrackerValueInput), findsNothing);
       await tap(find.text('Show all trackers'));
-      expect(find.byType(TrackerValueInput), findsNWidgets(10));
+      expect(find.byType(TrackerValueInput), findsNWidgets(8));
       for (final kind in [
         TrackerKind.boolean,
         TrackerKind.daily,
@@ -216,7 +219,7 @@ void main() {
       await tap(
         find.descendant(of: find.byType(Table), matching: find.text('7')),
       );
-      expect(find.byType(TrackerValueInput), findsNWidgets(10));
+      expect(find.byType(TrackerValueInput), findsNWidgets(8));
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
         '',

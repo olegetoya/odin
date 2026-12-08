@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/today/dashboard_layout.dart';
@@ -121,6 +122,10 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
+      await ReviewRepository(
+        db,
+        clock: () => today,
+      ).setMode(ReviewKind.daily, true);
       await openApp(tester, db);
 
       final summary = tile(DashboardPanel.summary);

@@ -113,7 +113,11 @@ class TrackerRepository {
       },
       illness: [
         for (final row in await _rows(_Entity.illness))
-          IllnessPeriod(_date(row, 'start_day'), _optionalDate(row, 'end_day')),
+          IllnessPeriod(
+            _date(row, 'start_day'),
+            _optionalDate(row, 'end_day'),
+            row['reason'] as String?,
+          ),
       ],
       defaults: _decodeRow(defaults?.data['data_json']) ?? const {},
     );
@@ -278,6 +282,20 @@ class TrackerRepository {
     checkable: true,
   );
 
+  Future<String?> toggleHabit(
+    String id,
+    DateTime day,
+    void Function() onCompleted,
+  ) async {
+    var completed = false;
+    final operation = await _updateEntry(id, day, (old) {
+      completed = old != true;
+      return completed ? true : null;
+    }, checkable: true);
+    if (operation != null && completed) onCompleted();
+    return operation;
+  }
+
   Future<String?> increment(String id, DateTime day, int delta) =>
       _updateEntry(id, day, (old) {
         if (old == null && delta < 0) return null;
@@ -356,30 +374,54 @@ class TrackerRepository {
     ];
   });
 
-  Future<String?> setFreeze(bool enabled) => _commit('illness', (today) async {
-    final active = await _one(
-      _Entity.illness,
-      'deleted = 0 AND end_day IS NULL',
-      [],
-    );
-    if ((active != null) == enabled) return [];
-    final end = dayKey(localDay(today, 1));
-    if (active != null) {
-      return [
-        _Change(_Entity.illness, active, {...active, 'end_day': end}),
-      ];
-    }
-    final recent = await _one(_Entity.illness, 'deleted = 0 AND end_day = ?', [
-      Variable(end),
-    ]);
-    return [
-      _Change(_Entity.illness, recent, {
-        'id': recent?['id'] ?? newRecordId(),
-        'start_day': recent?['start_day'] ?? dayKey(today),
-        'end_day': null,
-      }),
-    ];
-  });
+  Future<bool> setFreezeEnabled(bool enabled, {bool endActive = false}) async {
+    final changed = await db.transaction(() async {
+      final active = await _one(
+        _Entity.illness,
+        'deleted = 0 AND end_day IS NULL',
+        [],
+      );
+      if (!enabled && active != null) {
+        if (!endActive) return false;
+        await setFreeze(false);
+      }
+      await db.save(freezePreference, enabled ? 1 : 0);
+      return true;
+    });
+    if (changed) db.notifyUpdates({const TableUpdate('local_preferences')});
+    return changed;
+  }
+
+  Future<String?> setFreeze(bool enabled, {String? reason}) =>
+      _commit('illness', (today) async {
+        if (enabled && !freezeEnabled(await db.preferences())) return [];
+        final text = reason?.trim();
+        final active = await _one(
+          _Entity.illness,
+          'deleted = 0 AND end_day IS NULL',
+          [],
+        );
+        if ((active != null) == enabled) return [];
+        final end = dayKey(localDay(today, 1));
+        if (active != null) {
+          return [
+            _Change(_Entity.illness, active, {...active, 'end_day': end}),
+          ];
+        }
+        final recent = await _one(
+          _Entity.illness,
+          'deleted = 0 AND end_day = ?',
+          [Variable(end)],
+        );
+        return [
+          _Change(_Entity.illness, recent, {
+            'id': recent?['id'] ?? newRecordId(),
+            'start_day': recent?['start_day'] ?? dayKey(today),
+            'end_day': null,
+            'reason': text == null || text.isEmpty ? (recent?['reason']) : text,
+          }),
+        ];
+      });
 
   Future<bool> undo(String operation) async =>
       await _commit('undo', (today) async {
@@ -404,6 +446,12 @@ class TrackerRepository {
             return [];
           }
           final before = _decodeRow(event.data['before_json']);
+          if (entity == _Entity.illness &&
+              before?['deleted'] == 0 &&
+              before?['end_day'] == null &&
+              !freezeEnabled(await db.preferences())) {
+            return [];
+          }
           if (entity == _Entity.tracker && before == null) {
             final entry = await _one(_Entity.entry, 'tracker_id = ? LIMIT 1', [
               Variable(id),

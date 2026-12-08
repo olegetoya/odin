@@ -5,6 +5,9 @@ import '../../app/obsidian.dart';
 import '../../core/day.dart';
 import '../reviews/daily_review.dart';
 import '../reviews/review_facts.dart';
+import '../reviews/review_repository.dart';
+import '../trackers/day_conditions.dart';
+import '../trackers/tracker.dart';
 import '../reviews/review_schedule.dart';
 import '../reviews/review_workspace.dart';
 import '../reviews/weekly_review.dart';
@@ -82,16 +85,18 @@ class _TodayPageState extends State<TodayPage> {
       final TodayPage(:now, :facts, :workspace, :openDay) = widget;
       final today = localDay(now);
       final rest = facts.trackers.conditions(today).rest;
+      final dailyEnabled = facts.history.enabled(ReviewKind.daily, now);
       final offer = ReviewSchedule(facts.history.preferences)
           .previousDraft(now, facts);
       final editing = draft != null;
-      final shown = draft ?? current;
+      final tiles = draft ?? current;
+      final shown = tiles.where((tile) => _available(tile.panel)).toList();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: OdinLayout.gap,
         children: [
           if (editing)
-            _editorActions(shown)
+            _editorActions(tiles)
           else ...[
             Row(
               children: [
@@ -110,13 +115,16 @@ class _TodayPageState extends State<TodayPage> {
                         today: today,
                         rest: rest,
                         repository: workspace.trackers,
+                        freeze: facts.trackers,
+                        freezeEnabled: freezeEnabled(facts.history.preferences),
                       ),
-                      IconButton(
-                        tooltip: 'Open daily review',
-                        icon: const Icon(Icons.article_outlined),
-                        onPressed: () =>
-                            openDailyReview(context, workspace, today, now),
-                      ),
+                      if (dailyEnabled)
+                        IconButton(
+                          tooltip: 'Open daily review',
+                          icon: const Icon(Icons.article_outlined),
+                          onPressed: () =>
+                              openDailyReview(context, workspace, today, now),
+                        ),
                     ],
                   ),
                 ),
@@ -129,13 +137,21 @@ class _TodayPageState extends State<TodayPage> {
             ),
             if (rest != null)
               Text(rest.label, style: const TextStyle(color: secondary)),
-            WelcomeAnchor(
-              now,
-              facts,
-              workspace,
-              openDay,
-              key: ValueKey((WelcomeAnchor, today)),
-            ),
+            if (dailyEnabled)
+              WelcomeAnchor(
+                now,
+                facts,
+                workspace,
+                openDay,
+                key: ValueKey((WelcomeAnchor, today)),
+              ),
+            if (freezeEnabled(facts.history.preferences) &&
+                facts.trackers.freezeActive)
+              FreezeIndicator(
+                facts.trackers.illness.firstWhere(
+                  (period) => period.end == null,
+                ),
+              ),
             if (offer != null)
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -149,14 +165,15 @@ class _TodayPageState extends State<TodayPage> {
           if (shown.isEmpty) const Text('No panels on your dashboard.'),
           _DashboardGrid(
             tiles: shown,
-            buildPanel: (index, tile) {
+            buildPanel: (_, tile) {
+              final index = tiles.indexOf(tile);
               final panel = _panel(tile.panel, today);
               if (!editing) return panel;
               return DragTarget<DashboardPanel>(
                 onWillAcceptWithDetails: (details) =>
                     !saving && details.data != tile.panel,
                 onAcceptWithDetails: (details) {
-                  final from = shown.indexWhere(
+                  final from = tiles.indexWhere(
                     (item) => item.panel == details.data,
                   );
                   if (from >= 0) _move(from, index);
@@ -178,7 +195,7 @@ class _TodayPageState extends State<TodayPage> {
 
   Widget _editorActions(List<DashboardTile> tiles) {
     final hidden = DashboardPanel.values.where(
-      (panel) => !tiles.any((tile) => tile.panel == panel),
+      (panel) => _available(panel) && !tiles.any((tile) => tile.panel == panel),
     );
     return Panel(
       'Customize dashboard',
@@ -228,6 +245,12 @@ class _TodayPageState extends State<TodayPage> {
 
   Widget _tileActions(int index, DashboardTile tile, bool target) {
     final tiles = draft!;
+    final indices = [
+      for (final (i, item) in tiles.indexed)
+        if (_available(item.panel)) i,
+    ];
+    final before = indices.where((i) => i < index).lastOrNull;
+    final after = indices.where((i) => i > index).firstOrNull;
     return Material(
       color: target
           ? Theme.of(context).colorScheme.primary.withValues(alpha: .18)
@@ -265,16 +288,16 @@ class _TodayPageState extends State<TodayPage> {
           ),
           IconButton(
             tooltip: 'Move ${tile.panel.label} earlier',
-            onPressed: saving || index == 0
+            onPressed: saving || before == null
                 ? null
-                : () => _move(index, index - 1),
+                : () => _move(index, before),
             icon: const Icon(Icons.arrow_upward, size: 18),
           ),
           IconButton(
             tooltip: 'Move ${tile.panel.label} later',
-            onPressed: saving || index == tiles.length - 1
+            onPressed: saving || after == null
                 ? null
-                : () => _move(index, index + 1),
+                : () => _move(index, after),
             icon: const Icon(Icons.arrow_downward, size: 18),
           ),
           PopupMenuButton<String>(
@@ -306,6 +329,18 @@ class _TodayPageState extends State<TodayPage> {
     );
   }
 
+  bool _available(DashboardPanel panel) => switch (panel) {
+    DashboardPanel.dailyReview => widget.facts.history.enabled(
+      ReviewKind.daily,
+      widget.now,
+    ),
+    DashboardPanel.weeklyReport => widget.facts.history.enabled(
+      ReviewKind.weekly,
+      widget.now,
+    ),
+    _ => true,
+  };
+
   Widget _panel(DashboardPanel panel, DateTime today) {
     final TodayPage(:now, :facts, :workspace, :actions, :openDay) = widget;
     return switch (panel) {
@@ -329,23 +364,17 @@ class _TodayPageState extends State<TodayPage> {
         now,
         facts,
         workspace,
+        showStreak: true,
       ),
-      DashboardPanel.weeklyReview => _weekly(today),
+      DashboardPanel.weeklyReview => Panel(
+        'Week',
+        WeeklyReviewLinks(now, workspace),
+      ),
+      DashboardPanel.weeklyReport => Panel(
+        'Weekly reflection',
+        WeeklyReviewLinks(now, workspace, planning: false, review: true),
+      ),
     };
-  }
-
-  Widget _weekly(DateTime today) {
-    final streak = widget.facts.consistency(today);
-    return Panel(
-      'Weekly planning & review',
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Review streak ${streak.current} · Best ${streak.best}'),
-          WeeklyReviewLinks(widget.now, widget.workspace),
-        ],
-      ),
-    );
   }
 }
 

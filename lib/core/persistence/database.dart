@@ -150,6 +150,32 @@ class OdinDatabase extends GeneratedDatabase {
         panels TEXT NOT NULL
       )''',
     ],
+    [
+      'ALTER TABLE sickness_periods ADD COLUMN reason TEXT',
+      '''CREATE TABLE review_modes (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('daily', 'weekly')),
+        day TEXT NOT NULL,
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+      )''',
+      'CREATE INDEX review_modes_kind_day ON review_modes(kind, day, id)',
+      // Existing workspaces keep the policy under which past days were judged.
+      '''INSERT INTO review_modes(kind, day, enabled)
+         SELECT kind, '0001-01-01', 1
+         FROM (SELECT 'daily' AS kind UNION ALL SELECT 'weekly')
+         WHERE EXISTS (SELECT 1 FROM local_preferences WHERE name = 'review_first_use')
+            OR EXISTS (SELECT 1 FROM daily_reviews)
+            OR EXISTS (SELECT 1 FROM weekly_reviews)''',
+      '''INSERT INTO review_modes(kind, day, enabled)
+         SELECT kind, date('now', 'localtime'), 0 FROM review_modes''',
+      r'''UPDATE dashboard_layout
+         SET panels = json_insert(panels, '$[#]',
+           json_object('panel', 'weeklyReport', 'width', 'single'))
+         WHERE json_valid(panels) AND EXISTS (
+           SELECT 1 FROM json_each(panels) WHERE
+             CASE WHEN type = 'object' THEN json_extract(value, '$.panel') END = 'weeklyReview'
+         )''',
+    ],
   ];
 
   @override

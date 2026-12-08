@@ -25,12 +25,14 @@ class DayReviewSummary {
     this.active,
     this.trackers,
     this.record,
+    this.reviewRequired,
   );
   final DateTime day;
   final List<Task> tasks;
   final List<Tracker> active;
   final TrackerSnapshot trackers;
   final DailyRecord? record;
+  final bool reviewRequired;
 
   List<Tracker> get requiredHabits =>
       trackers.conditions(day).dailyHabitsExcused
@@ -62,7 +64,10 @@ class DayReviewSummary {
     final conditions = trackers.conditions(day);
     if (conditions.frozen) return DayStatus.frozen;
     if (conditions.rest != null) return DayStatus.rest;
-    if (completed) {
+    if (day.isAfter(localDay(today))) {
+      return tasks.isEmpty ? DayStatus.unplanned : DayStatus.unconfirmed;
+    }
+    if (completed || !reviewRequired) {
       if (tasks.isEmpty) return DayStatus.unplanned;
       final doneHabits = requiredHabits
           .where((tracker) => trackers.value(tracker, day) == true)
@@ -72,7 +77,9 @@ class DayReviewSummary {
         return DayStatus.perfect;
       }
       return completeTasks + doneHabits == 0
-          ? DayStatus.failed
+          ? (!completed && day == localDay(today)
+                ? DayStatus.unconfirmed
+                : DayStatus.failed)
           : DayStatus.partial;
     }
     if (hasActivity) return DayStatus.unconfirmed;
@@ -98,6 +105,7 @@ class ReviewFacts {
       trackers.trackers.where((tracker) => tracker.covers(day)).toList(),
       trackers,
       history.daily[day],
+      history.enabled(ReviewKind.daily, day),
     );
   }
 
@@ -128,7 +136,8 @@ class ReviewFacts {
     bool honorDismissal = true,
   }) {
     final first = history.firstUse;
-    if (first == null ||
+    if (!history.enabled(ReviewKind.daily, now) ||
+        first == null ||
         (honorDismissal && history.welcomeAcknowledged == localDay(now))) {
       return [];
     }
@@ -137,7 +146,9 @@ class ReviewFacts {
     final missed = <DateTime>[];
     for (
       var day = start;
-      !day.isBefore(first) && !on(day).completed;
+      !day.isBefore(first) &&
+          history.enabled(ReviewKind.daily, day) &&
+          !on(day).completed;
       day = localDay(day, -1)
     ) {
       missed.add(day);
@@ -163,6 +174,7 @@ class ReviewFacts {
           )
           .length,
       days.where((day) => day.completed).length,
+      days.where((day) => day.reviewRequired).length,
       days.any((day) => day.hasData),
       [
         for (final tracker in trackers.trackers)
@@ -184,7 +196,6 @@ class ReviewFacts {
     final closedBefore = weekStart(today);
     final observed = {
       ...tasks.days.keys,
-      ...history.daily.keys,
       for (final entries in trackers.entries.values)
         for (final entry in entries.entries)
           if (entry.value.value != null && entry.value.value != false)
@@ -232,6 +243,7 @@ class WeeklySummary {
     this.completedTasks,
     this.perfectDays,
     this.reports,
+    this.expectedReports,
     this.hasData,
     this.habits,
   );
@@ -240,6 +252,7 @@ class WeeklySummary {
   final int completedTasks;
   final int perfectDays;
   final int reports;
+  final int expectedReports;
   final bool hasData;
   final List<({Tracker tracker, HabitProgress progress})> habits;
 

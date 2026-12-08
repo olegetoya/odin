@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'review_facts.dart';
+import 'review_schedule.dart';
 import 'review_workspace.dart';
 
 class WelcomeAnchor extends StatefulWidget {
@@ -25,7 +26,11 @@ class _WelcomeAnchorState extends State<WelcomeAnchor> {
 
   @override
   Widget build(BuildContext context) {
-    final missed = widget.facts.missedSinceLastReview(widget.now);
+    final missed = widget.facts.missedSinceLastReview(
+      widget.now,
+      graceEndMinute: ReviewSchedule(widget.facts.history.preferences)
+          .lateCutoff,
+    );
     if (!shown && missed.length >= 3) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !shown && ModalRoute.of(context)?.isCurrent == true) {
