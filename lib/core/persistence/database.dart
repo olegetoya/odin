@@ -1,0 +1,155 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+import 'package:path_provider/path_provider.dart';
+
+enum Environment { development, production }
+
+class OdinDatabase extends GeneratedDatabase {
+  OdinDatabase(super.executor);
+
+  factory OdinDatabase.open(Environment environment) => OdinDatabase(
+    driftDatabase(
+      name: 'odin_${environment.name}',
+      native: const DriftNativeOptions(
+        databaseDirectory: getApplicationSupportDirectory,
+      ),
+    ),
+  );
+
+  // Append one immutable SQL step per version. Fresh installs replay the same
+  // steps as upgrades, in one transaction.
+  static const _steps = [
+    [
+      'CREATE TABLE local_preferences (name TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL)',
+    ],
+    [
+      '''CREATE TABLE tasks (
+        id TEXT PRIMARY KEY NOT NULL,
+        day TEXT NOT NULL,
+        title TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        done INTEGER NOT NULL CHECK (done IN (0, 1)),
+        start_minute INTEGER CHECK (start_minute BETWEEN 0 AND 1439),
+        reminder_minutes INTEGER CHECK (
+          reminder_minutes IS NULL OR (reminder_minutes >= 0 AND start_minute IS NOT NULL)
+        ),
+        source_id TEXT,
+        moved_to TEXT,
+        deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        revision TEXT NOT NULL
+      )''',
+      'CREATE INDEX tasks_day_position ON tasks(day, position)',
+      '''CREATE TABLE task_events (
+        operation_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        before_json TEXT,
+        after_json TEXT NOT NULL,
+        PRIMARY KEY (operation_id, task_id)
+      )''',
+      'CREATE INDEX task_events_day ON task_events(day)',
+      '''CREATE TABLE sync_outbox (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        undoes TEXT
+      )''',
+    ],
+    [
+      '''CREATE TABLE trackers (
+        id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL,
+        icon TEXT NOT NULL, unit TEXT NOT NULL, start_day TEXT NOT NULL,
+        archived_day TEXT, position INTEGER NOT NULL,
+        revision TEXT NOT NULL, deleted INTEGER NOT NULL
+      )''',
+      '''CREATE TABLE tracker_goal_versions (
+        id TEXT PRIMARY KEY NOT NULL, tracker_id TEXT NOT NULL, effective_day TEXT NOT NULL,
+        target INTEGER NOT NULL CHECK (target BETWEEN 1 AND 7),
+        completion_xp INTEGER NOT NULL CHECK (completion_xp >= 0),
+        weekly_xp INTEGER NOT NULL CHECK (weekly_xp >= 0),
+        limit_value REAL CHECK (limit_value >= 0),
+        revision TEXT NOT NULL, deleted INTEGER NOT NULL,
+        UNIQUE (tracker_id, effective_day)
+      )''',
+      '''CREATE TABLE tracker_entries (
+        id TEXT PRIMARY KEY NOT NULL, tracker_id TEXT NOT NULL, day TEXT NOT NULL,
+        value_json TEXT, note TEXT,
+        revision TEXT NOT NULL, deleted INTEGER NOT NULL,
+        UNIQUE (tracker_id, day)
+      )''',
+      '''CREATE TABLE rest_days (
+        id TEXT PRIMARY KEY NOT NULL, day TEXT NOT NULL UNIQUE, scope TEXT NOT NULL,
+        revision TEXT NOT NULL, deleted INTEGER NOT NULL
+      )''',
+      '''CREATE TABLE sickness_periods (
+        id TEXT PRIMARY KEY NOT NULL, start_day TEXT NOT NULL, end_day TEXT,
+        revision TEXT NOT NULL, deleted INTEGER NOT NULL
+      )''',
+      '''CREATE UNIQUE INDEX one_open_sickness_period
+         ON sickness_periods((1)) WHERE end_day IS NULL AND deleted = 0''',
+      '''CREATE TABLE tracker_events (
+        operation_id TEXT NOT NULL, entity TEXT NOT NULL, record_id TEXT NOT NULL,
+        before_json TEXT, after_json TEXT NOT NULL,
+        PRIMARY KEY (operation_id, entity, record_id)
+      )''',
+      '''CREATE TABLE tracker_defaults (
+        slot INTEGER PRIMARY KEY CHECK (slot = 1), data_json TEXT NOT NULL
+      )''',
+    ],
+    [
+      '''CREATE TABLE daily_reviews (
+        id TEXT PRIMARY KEY NOT NULL, day TEXT NOT NULL UNIQUE,
+        reflection TEXT, mood TEXT, check_in_note TEXT, completed_at TEXT,
+        full_started INTEGER NOT NULL DEFAULT 0,
+        revision TEXT NOT NULL
+      )''',
+      '''CREATE TABLE weekly_reviews (
+        id TEXT PRIMARY KEY NOT NULL, monday TEXT NOT NULL UNIQUE,
+        went_well TEXT, improve TEXT, completed_at TEXT, revision TEXT NOT NULL
+      )''',
+      '''CREATE TABLE review_events (
+        operation_id TEXT PRIMARY KEY NOT NULL, record_id TEXT NOT NULL,
+        payload TEXT NOT NULL
+      )''',
+    ],
+  ];
+
+  @override
+  int get schemaVersion => _steps.length;
+
+  @override
+  Iterable<TableInfo<Table, Object?>> get allTables => const [];
+
+  Future<void> _migrate(int from, int to) async {
+    if (from > to || to > schemaVersion) {
+      throw UnsupportedError('Unsupported schema transition $from to $to');
+    }
+    await transaction(() async {
+      for (var index = from; index < to; index++) {
+        for (final statement in _steps[index]) {
+          await customStatement(statement);
+        }
+      }
+    });
+  }
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (_) => _migrate(0, schemaVersion),
+    onUpgrade: (_, from, to) => _migrate(from, to),
+  );
+
+  Future<Map<String, int>> preferences() async => {
+    for (final row in await customSelect(
+      'SELECT name, value FROM local_preferences',
+    ).get())
+      row.read<String>('name'): row.read<int>('value'),
+  };
+
+  Future<void> save(String name, int value) => customStatement(
+    'INSERT OR REPLACE INTO local_preferences(name, value) VALUES (?, ?)',
+    [name, value],
+  );
+}

@@ -1,0 +1,301 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/obsidian.dart';
+import '../../app/reorder_handle.dart';
+import '../../app/undo.dart';
+import '../../core/day.dart';
+import 'task.dart';
+import 'task_dialogs.dart';
+import 'task_repository.dart';
+
+class TaskActions {
+  const TaskActions(this.repository);
+  final TaskRepository repository;
+
+  Future<void> run(
+    BuildContext context,
+    String message,
+    Future<String?> Function() change,
+  ) => runUndoableChange(context, message, change, repository.undo);
+
+  Future<void> move(BuildContext context, DateTime day, Set<String> ids) async {
+    final target = await pickTaskDay(
+      context,
+      localDay(day, 1),
+      'Move tasks to',
+      exclude: day,
+    );
+    if (!context.mounted || target == null || target == day) return;
+    await run(context, 'Tasks moved', () => repository.move(day, target, ids));
+  }
+}
+
+class TaskPanel extends StatefulWidget {
+  const TaskPanel(this.day, this.items, this.actions, {super.key});
+
+  final DateTime day;
+  final List<Task> items;
+  final TaskActions actions;
+
+  @override
+  State<TaskPanel> createState() => _TaskPanelState();
+}
+
+class _TaskPanelState extends State<TaskPanel> {
+  bool selecting = false;
+  final selected = <String>{};
+
+  TaskRepository get repo => widget.actions.repository;
+  DateTime get day => widget.day;
+
+  Future<void> saveTask([Task? task]) async {
+    final draft = await editTask(context, task);
+    if (!mounted || draft == null) return;
+    await widget.actions.run(
+      context,
+      task == null ? 'Task added' : 'Task updated',
+      () => task == null ? repo.add(day, [draft]) : repo.edit(task, draft),
+    );
+  }
+
+  Future<void> quickAdd() async {
+    final drafts = await quickAddTasks(context);
+    if (mounted && drafts != null) {
+      await widget.actions.run(
+        context,
+        'Tasks added',
+        () => repo.add(day, drafts),
+      );
+    }
+  }
+
+  Future<void> copyPlan() async {
+    final source = await pickTaskDay(
+      context,
+      localDay(day, -1),
+      'Copy plan from',
+      exclude: day,
+    );
+    if (!mounted || source == null) return;
+    await widget.actions.run(context, 'Plan copied', () async {
+      final result = await repo.copy(source, day);
+      if (mounted && result == null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('No tasks on that date.')));
+      }
+      return result;
+    });
+  }
+
+  void endSelection() => setState(() {
+    selecting = false;
+    selected.clear();
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    final active = items.where((task) => task.movedTo == null).toList();
+    final pending = active.where((task) => !task.done).toList();
+    final complete = active.where((task) => task.done).toList();
+    final moved = items.where((task) => task.movedTo != null);
+    final ordered = [...pending, ...complete];
+    final picked = active.where((task) => selected.contains(task.id)).toList();
+    final pickedIds = picked.map((task) => task.id).toSet();
+    return Panel(
+      'Tasks',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (selecting)
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: () => setState(
+                    () => selected.addAll(active.map((task) => task.id)),
+                  ),
+                  child: const Text('Select all'),
+                ),
+                TextButton(
+                  onPressed: picked.isEmpty || picked.any((task) => task.done)
+                      ? null
+                      : () async {
+                          await widget.actions.move(context, day, pickedIds);
+                          if (mounted) endSelection();
+                        },
+                  child: const Text('Move selected'),
+                ),
+                TextButton(
+                  onPressed: picked.isEmpty
+                      ? null
+                      : () {
+                          endSelection();
+                          widget.actions.run(
+                            context,
+                            'Tasks deleted',
+                            () => repo.delete(day, pickedIds),
+                          );
+                        },
+                  child: const Text('Delete selected'),
+                ),
+                TextButton(
+                  onPressed: endSelection,
+                  child: const Text('Cancel'),
+                ),
+              ],
+            )
+          else
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton.icon(
+                  onPressed: saveTask,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add task'),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Task actions',
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'quick':
+                        quickAdd();
+                      case 'copy':
+                        copyPlan();
+                      case 'select':
+                        setState(() => selecting = true);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'quick',
+                      child: Text('Quick add'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'copy',
+                      child: Text('Copy plan'),
+                    ),
+                    if (active.isNotEmpty)
+                      const PopupMenuItem(
+                        value: 'select',
+                        child: Text('Select tasks'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          if (items.isEmpty) const Text('No tasks planned.'),
+          if (active.isNotEmpty)
+            ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              onReorderItem: (from, to) {
+                final task = ordered[from];
+                final index = task.done ? to - pending.length : to;
+                widget.actions.run(
+                  context,
+                  'Order updated',
+                  () => repo.reorder(day, task.id, index),
+                );
+              },
+              children: [
+                for (final (index, task) in ordered.indexed) _row(task, index),
+              ],
+            ),
+          for (final task in moved)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_repeat),
+              title: Text(task.title),
+              subtitle: Text(
+                'Moved to ${MaterialLocalizations.of(context).formatMediumDate(task.movedTo!)}',
+              ),
+            ),
+        ],
+      ),
+      detail: '${complete.length} / ${items.length}',
+    );
+  }
+
+  Widget _row(Task task, int index) {
+    final start = task.startMinute;
+    final reminder = task.reminderMinutes;
+    return ListTile(
+      key: ValueKey(task.id),
+      contentPadding: EdgeInsets.zero,
+      minLeadingWidth: 0,
+      horizontalTitleGap: 4,
+      leading: Checkbox(
+        semanticLabel: selecting
+            ? 'Select ${task.title}'
+            : 'Complete ${task.title}',
+        value: selecting ? selected.contains(task.id) : task.done,
+        onChanged: (value) {
+          if (selecting) {
+            setState(
+              () => value! ? selected.add(task.id) : selected.remove(task.id),
+            );
+          } else {
+            widget.actions.run(
+              context,
+              'Task updated',
+              () => repo.complete(task, value!),
+            );
+          }
+        },
+      ),
+      title: Text(
+        task.title,
+        style: TextStyle(
+          decoration: task.done ? TextDecoration.lineThrough : null,
+          color: task.done ? secondary : null,
+        ),
+      ),
+      subtitle: start == null
+          ? null
+          : Text(
+              [
+                timeOfDay(start).format(context),
+                if (reminder != null) '$reminder min before',
+              ].join(' · '),
+            ),
+      onTap: selecting
+          ? () => setState(() {
+              if (!selected.add(task.id)) selected.remove(task.id);
+            })
+          : () => saveTask(task),
+      trailing: selecting
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PopupMenuButton<String>(
+                  tooltip: 'Actions for ${task.title}',
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'edit':
+                        saveTask(task);
+                      case 'move':
+                        widget.actions.move(context, day, {task.id});
+                      case 'delete':
+                        widget.actions.run(
+                          context,
+                          'Task deleted',
+                          () => repo.delete(day, {task.id}),
+                        );
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    if (task.pending)
+                      const PopupMenuItem(value: 'move', child: Text('Move')),
+                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
+                ),
+                ReorderHandle(index),
+              ],
+            ),
+    );
+  }
+}

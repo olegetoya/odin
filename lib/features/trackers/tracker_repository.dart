@@ -1,0 +1,470 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../../core/day.dart';
+import '../../core/persistence/database.dart';
+import '../../core/persistence/local_changes.dart';
+import '../../core/record_id.dart';
+import 'tracker.dart';
+
+enum _Entity {
+  tracker('trackers'),
+  goal('tracker_goal_versions'),
+  entry('tracker_entries'),
+  rest('rest_days'),
+  illness('sickness_periods');
+
+  const _Entity(this.table);
+  final String table;
+}
+
+typedef _Row = Map<String, Object?>;
+
+class _Change {
+  const _Change(this.entity, this.before, this.after);
+  final _Entity entity;
+  final _Row? before;
+  final _Row after;
+}
+
+class TrackerRepository {
+  TrackerRepository(this.db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final OdinDatabase db;
+  final DateTime Function() _clock;
+
+  Stream<TrackerSnapshot> watch() => db.watchLocal('trackers', read);
+
+  Future<List<_Row>> _rows(
+    _Entity entity, [
+    String filter = 'deleted = 0',
+    List<Variable> variables = const [],
+  ]) async => [
+    for (final row
+        in await db
+            .customSelect(
+              'SELECT * FROM ${entity.table} WHERE $filter',
+              variables: variables,
+            )
+            .get())
+      row.data,
+  ];
+
+  Future<_Row?> _one(
+    _Entity entity,
+    String filter,
+    List<Variable> variables,
+  ) async => (await _rows(entity, filter, variables)).firstOrNull;
+
+  DateTime _date(_Row row, String name) => DateTime.parse(row[name] as String);
+  DateTime? _optionalDate(_Row row, String name) =>
+      row[name] == null ? null : _date(row, name);
+  _Row? _decodeRow(Object? value) => value == null
+      ? null
+      : jsonDecode(value as String) as Map<String, Object?>;
+
+  Future<TrackerSnapshot> read() => db.transaction(() async {
+    final trackers = await _rows(
+      _Entity.tracker,
+      'deleted = 0 ORDER BY position, id',
+    );
+    final versions = await _rows(
+      _Entity.goal,
+      'deleted = 0 ORDER BY effective_day',
+    );
+    final entries = <String, Map<DateTime, TrackerEntry>>{};
+    final goals = <String, List<TrackerGoal>>{};
+    for (final row in await _rows(_Entity.entry)) {
+      final trackerId = row['tracker_id'] as String;
+      entries.putIfAbsent(trackerId, () => {})[_date(
+        row,
+        'day',
+      )] = TrackerEntry(
+        row['value_json'] == null
+            ? null
+            : jsonDecode(row['value_json'] as String),
+        row['note'] as String?,
+      );
+    }
+    for (final row in versions) {
+      goals
+          .putIfAbsent(row['tracker_id'] as String, () => [])
+          .add(
+            TrackerGoal(
+              _date(row, 'effective_day'),
+              row['target'] as int,
+              row['completion_xp'] as int,
+              row['weekly_xp'] as int,
+              row['limit_value'] as num?,
+            ),
+          );
+    }
+    final defaults = await db
+        .customSelect('SELECT data_json FROM tracker_defaults WHERE slot = 1')
+        .getSingleOrNull();
+    return TrackerSnapshot(
+      trackers: trackers.map(_tracker).toList(growable: false),
+      entries: entries,
+      goals: goals,
+      restDays: {
+        for (final row in await _rows(_Entity.rest))
+          _date(row, 'day'): RestScope.values.byName(row['scope'] as String),
+      },
+      illness: [
+        for (final row in await _rows(_Entity.illness))
+          IllnessPeriod(_date(row, 'start_day'), _optionalDate(row, 'end_day')),
+      ],
+      defaults: _decodeRow(defaults?.data['data_json']) ?? const {},
+    );
+  });
+
+  Tracker _tracker(_Row row) => Tracker(
+    id: row['id'] as String,
+    title: row['title'] as String,
+    kind: TrackerKind.values.byName(row['kind'] as String),
+    icon: TrackerIcon.values.byName(row['icon'] as String),
+    unit: TrackerUnit.values.byName(row['unit'] as String),
+    start: _date(row, 'start_day'),
+    archived: _optionalDate(row, 'archived_day'),
+    revision: row['revision'] as String,
+  );
+
+  void _validate(TrackerDraft draft) {
+    if (draft.title.trim().isEmpty ||
+        !draft.kind.units.contains(draft.unit) ||
+        draft.start.year < 1 ||
+        draft.start.year > 9999 ||
+        (draft.kind == TrackerKind.weekly &&
+            (draft.target < 1 || draft.target > 7)) ||
+        (draft.kind.habit && (draft.completionXp < 0 || draft.weeklyXp < 0)) ||
+        (draft.kind == TrackerKind.limit &&
+            (draft.limit == null ||
+                !draft.kind.accepts(draft.limit, draft.unit)))) {
+      throw ArgumentError('Invalid tracker settings');
+    }
+  }
+
+  _Row _goalValues(TrackerDraft draft) => {
+    'target': draft.kind == TrackerKind.weekly ? draft.target : 1,
+    'completion_xp': draft.kind.habit ? draft.completionXp : 0,
+    'weekly_xp': draft.kind == TrackerKind.weekly ? draft.weeklyXp : 0,
+    'limit_value': draft.kind == TrackerKind.limit ? draft.limit : null,
+  };
+
+  Future<String?> create(TrackerDraft draft) => _commit('create', (
+    today,
+  ) async {
+    _validate(draft);
+    final id = newRecordId();
+    final start = dayKey(draft.start);
+    final next = await db
+        .customSelect(
+          'SELECT COALESCE(MAX(position), -1) + 1 AS position FROM trackers',
+        )
+        .getSingle();
+    await db.customStatement(
+      '''INSERT INTO tracker_defaults VALUES (1, ?)
+         ON CONFLICT(slot) DO UPDATE SET data_json = excluded.data_json''',
+      [jsonEncode(draft.defaults)],
+    );
+    return [
+      _Change(_Entity.tracker, null, {
+        'id': id,
+        'title': draft.title.trim(),
+        'kind': draft.kind.name,
+        'icon': draft.icon.name,
+        'unit': draft.unit.name,
+        'start_day': start,
+        'archived_day': null,
+        'position': next.read<int>('position'),
+      }),
+      if (draft.kind.habit || draft.kind == TrackerKind.limit)
+        _Change(_Entity.goal, null, {
+          'id': newRecordId(),
+          'tracker_id': id,
+          'effective_day': start,
+          ..._goalValues(draft),
+        }),
+    ];
+  });
+
+  Future<_Row?> _trackerRow(String id) =>
+      _one(_Entity.tracker, 'id = ? AND deleted = 0', [Variable(id)]);
+
+  Future<String?> edit(String id, TrackerDraft draft) =>
+      _commit('edit', (today) async {
+        _validate(draft);
+        final row = await _trackerRow(id);
+        if (row == null || row['archived_day'] != null) return [];
+        final tracker = _tracker(row);
+        if (draft.kind != tracker.kind ||
+            draft.unit != tracker.unit ||
+            localDay(draft.start) != tracker.start) {
+          throw ArgumentError('Tracker type, unit and start date are fixed');
+        }
+        final changes = <_Change>[
+          if (tracker.title != draft.title.trim() || tracker.icon != draft.icon)
+            _Change(_Entity.tracker, row, {
+              ...row,
+              'title': draft.title.trim(),
+              'icon': draft.icon.name,
+            }),
+        ];
+        if (!tracker.kind.habit && tracker.kind != TrackerKind.limit) {
+          return changes;
+        }
+        final monday = localDay(weekStart(today), 7);
+        final effective = dayKey(
+          tracker.start.isAfter(monday) ? tracker.start : monday,
+        );
+        final prior = await _one(
+          _Entity.goal,
+          'tracker_id = ? AND effective_day = ?',
+          [Variable(id), Variable(effective)],
+        );
+        final active = await _one(
+          _Entity.goal,
+          'tracker_id = ? AND effective_day <= ? AND deleted = 0 ORDER BY effective_day DESC LIMIT 1',
+          [Variable(id), Variable(effective)],
+        );
+        final values = _goalValues(draft);
+        if (values.entries.any((entry) => active?[entry.key] != entry.value)) {
+          changes.add(
+            _Change(_Entity.goal, prior, {
+              'id': prior?['id'] ?? newRecordId(),
+              'tracker_id': id,
+              'effective_day': effective,
+              ...values,
+            }),
+          );
+        }
+        return changes;
+      });
+
+  Future<String?> archive(String id) => _commit('archive', (today) async {
+    final row = await _trackerRow(id);
+    if (row == null || row['archived_day'] != null) return [];
+    return [
+      _Change(_Entity.tracker, row, {...row, 'archived_day': dayKey(today)}),
+    ];
+  });
+
+  Future<String?> reorder(String id, int index) => _commit('reorder', (
+    _,
+  ) async {
+    final active = await _rows(
+      _Entity.tracker,
+      'deleted = 0 AND archived_day IS NULL ORDER BY position, id',
+    );
+    final original = active.indexWhere((row) => row['id'] == id);
+    if (original < 0) return [];
+    final positions = active.map((row) => row['position']).toList();
+    active.insert(index.clamp(0, active.length - 1), active.removeAt(original));
+    return [
+      for (final (i, row) in active.indexed)
+        if (row['position'] != positions[i])
+          _Change(_Entity.tracker, row, {...row, 'position': positions[i]}),
+    ];
+  });
+
+  Future<String?> setValue(String id, DateTime day, Object? value) =>
+      _updateEntry(id, day, (old) => TrackerEntry(value, old.note));
+
+  Future<String?> setNote(String id, DateTime day, String? note) =>
+      _updateEntry(id, day, (old) => TrackerEntry(old.value, note));
+
+  Future<String?> increment(String id, DateTime day, int delta) =>
+      _updateEntry(id, day, (old) {
+        final value = old.value as num? ?? 0;
+        if (value is int && delta > 0 && value > 0x7fffffffffffffff - delta) {
+          return old;
+        }
+        final next = value + delta;
+        return TrackerEntry(next < 0 ? 0 : next, old.note);
+      }, adjusting: true);
+
+  Future<String?> _updateEntry(
+    String id,
+    DateTime day,
+    TrackerEntry Function(TrackerEntry) change, {
+    bool adjusting = false,
+  }) => _commit('entry', (today) async {
+    final row = await _trackerRow(id);
+    if (row == null) return [];
+    final tracker = _tracker(row);
+    final date = localDay(day);
+    if (!tracker.covers(date) ||
+        date.isAfter(today) ||
+        (adjusting &&
+            tracker.kind != TrackerKind.counter &&
+            tracker.kind != TrackerKind.limit)) {
+      return [];
+    }
+    final prior = await _one(_Entity.entry, 'tracker_id = ? AND day = ?', [
+      Variable(id),
+      Variable(dayKey(date)),
+    ]);
+    final oldValue = prior != null && prior['deleted'] == 0
+        ? prior['value_json'] as String?
+        : null;
+    final oldNote = prior != null && prior['deleted'] == 0
+        ? prior['note'] as String?
+        : null;
+    final old = TrackerEntry(
+      oldValue == null ? null : jsonDecode(oldValue),
+      oldNote,
+    );
+    final next = change(old);
+    final value = switch (next.value) {
+      final String text when text.trim().isEmpty => null,
+      final String text => text.trim(),
+      final value => value,
+    };
+    final note = next.note?.trim();
+    final cleanNote = note == null || note.isEmpty ? null : note;
+    if (!tracker.kind.accepts(value, tracker.unit)) {
+      throw ArgumentError('Invalid tracker value');
+    }
+    final encoded = value == null ? null : jsonEncode(value);
+    if (value == old.value && cleanNote == old.note) return [];
+    return [
+      _Change(_Entity.entry, prior, {
+        'id': prior?['id'] ?? newRecordId(),
+        'tracker_id': id,
+        'day': dayKey(date),
+        'value_json': encoded,
+        'note': cleanNote,
+        'deleted': encoded == null && cleanNote == null ? 1 : 0,
+      }),
+    ];
+  });
+
+  Future<String?> setRest(DateTime day, RestScope? scope) => _commit('rest', (
+    today,
+  ) async {
+    final date = localDay(day);
+    if (date.isBefore(today)) return [];
+    final key = dayKey(date);
+    final prior = await _one(_Entity.rest, 'day = ?', [Variable(key)]);
+    final old = prior != null && prior['deleted'] == 0 ? prior['scope'] : null;
+    if (old == scope?.name) return [];
+    return [
+      _Change(_Entity.rest, prior, {
+        'id': prior?['id'] ?? newRecordId(),
+        'day': key,
+        'scope': scope?.name ?? old,
+        'deleted': scope == null ? 1 : 0,
+      }),
+    ];
+  });
+
+  Future<String?> setFreeze(bool enabled) => _commit('illness', (today) async {
+    final active = await _one(
+      _Entity.illness,
+      'deleted = 0 AND end_day IS NULL',
+      [],
+    );
+    if ((active != null) == enabled) return [];
+    final end = dayKey(localDay(today, 1));
+    if (active != null) {
+      return [
+        _Change(_Entity.illness, active, {...active, 'end_day': end}),
+      ];
+    }
+    final recent = await _one(_Entity.illness, 'deleted = 0 AND end_day = ?', [
+      Variable(end),
+    ]);
+    return [
+      _Change(_Entity.illness, recent, {
+        'id': recent?['id'] ?? newRecordId(),
+        'start_day': recent?['start_day'] ?? dayKey(today),
+        'end_day': null,
+      }),
+    ];
+  });
+
+  Future<bool> undo(String operation) async =>
+      await _commit('undo', (today) async {
+        final rows = await db
+            .customSelect(
+              'SELECT * FROM tracker_events WHERE operation_id = ?',
+              variables: [Variable(operation)],
+            )
+            .get();
+        final changes = <_Change>[];
+        for (final event in rows) {
+          final entity = _Entity.values.byName(event.read<String>('entity'));
+          final id = event.read<String>('record_id');
+          final current = await _one(entity, 'id = ?', [Variable(id)]);
+          if (current == null || current['revision'] != operation) return [];
+          if (entity == _Entity.rest && _date(current, 'day').isBefore(today)) {
+            return [];
+          }
+          if (entity == _Entity.illness &&
+              current['end_day'] != dayKey(localDay(today, 1)) &&
+              current['start_day'] != dayKey(today)) {
+            return [];
+          }
+          final before = _decodeRow(event.data['before_json']);
+          if (entity == _Entity.tracker && before == null) {
+            final entry = await _one(_Entity.entry, 'tracker_id = ? LIMIT 1', [
+              Variable(id),
+            ]);
+            final laterGoal = await _one(
+              _Entity.goal,
+              'tracker_id = ? AND revision != ? AND deleted = 0 LIMIT 1',
+              [Variable(id), Variable(operation)],
+            );
+            if (entry != null || laterGoal != null) return [];
+          }
+          changes.add(
+            _Change(entity, current, before ?? {...current, 'deleted': 1}),
+          );
+        }
+        return changes;
+      }, undoes: operation) !=
+      null;
+
+  Future<String?> _commit(
+    String kind,
+    Future<List<_Change>> Function(DateTime) build, {
+    String? undoes,
+  }) async {
+    final operation = await db.transaction(() async {
+      final now = _clock();
+      final changes = await build(localDay(now));
+      if (changes.isEmpty) return null;
+      final id = newRecordId();
+      await db.customStatement(
+        'INSERT INTO sync_outbox(id, kind, occurred_at, undoes) VALUES (?, ?, ?, ?)',
+        [id, 'tracker.$kind', now.toUtc().toIso8601String(), undoes],
+      );
+      for (final change in changes) {
+        final after = {'deleted': 0, ...change.after, 'revision': id};
+        final columns = after.keys.toList();
+        await db.customStatement(
+          'INSERT INTO ${change.entity.table} (${columns.join(', ')}) '
+          'VALUES (${List.filled(columns.length, '?').join(', ')}) '
+          'ON CONFLICT(id) DO UPDATE SET '
+          '${columns.where((column) => column != 'id').map((column) => '$column = excluded.$column').join(', ')}',
+          columns.map((column) => after[column]).toList(),
+        );
+        await db.customStatement(
+          'INSERT INTO tracker_events VALUES (?, ?, ?, ?, ?)',
+          [
+            id,
+            change.entity.name,
+            after['id'],
+            change.before == null ? null : jsonEncode(change.before),
+            jsonEncode(after),
+          ],
+        );
+      }
+      return id;
+    });
+    if (operation != null) db.notifyUpdates({const TableUpdate('trackers')});
+    return operation;
+  }
+}

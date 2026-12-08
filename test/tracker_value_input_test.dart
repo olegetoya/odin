@@ -1,0 +1,178 @@
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:odin/app/shell.dart';
+import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/tasks/task_repository.dart';
+import 'package:odin/features/trackers/tracker.dart';
+import 'package:odin/features/trackers/tracker_repository.dart';
+import 'package:odin/features/trackers/tracker_value_input.dart';
+
+void main() {
+  testWidgets(
+    'Every tracker has quick input and autosaves across Today, Trackers and past Calendar dates',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 760);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final today = DateTime(2026, 12, 8);
+      final yesterday = DateTime(2026, 12, 7);
+      final repo = TrackerRepository(db, clock: () => today);
+      for (final kind in TrackerKind.values) {
+        await repo.create(
+          TrackerDraft(
+            title: kind.name,
+            kind: kind,
+            icon: TrackerIcon.check,
+            unit: kind == TrackerKind.limit
+                ? TrackerUnit.liters
+                : kind.units.first,
+            start: yesterday,
+            target: 3,
+            limit: kind == TrackerKind.limit ? 2 : null,
+          ),
+        );
+      }
+      await tester.pumpWidget(
+        OdinApp(
+          today: today,
+          environment: Environment.production,
+          tasks: TaskRepository(db),
+          trackers: repo,
+          preferences: const {},
+          save: (_, _) async {},
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder control(TrackerKind kind) => find.byWidgetPredicate(
+        (widget) => widget is TrackerValueInput && widget.tracker.kind == kind,
+      );
+      Finder inside(TrackerKind kind, Finder finder) =>
+          find.descendant(of: control(kind), matching: finder);
+      Finder field(TrackerKind kind, [int index = 0]) =>
+          inside(kind, find.byType(TextField)).at(index);
+      Future<Object?> value(TrackerKind kind, [DateTime? day]) async {
+        final data = await repo.read();
+        return data
+            .entry(
+              data.trackers.singleWhere((tracker) => tracker.kind == kind),
+              day ?? today,
+            )
+            ?.value;
+      }
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> type(TrackerKind kind, String data, [int index = 0]) async {
+        final finder = field(kind, index);
+        await tester.ensureVisible(finder);
+        await tester.enterText(finder, data);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.byType(TrackerValueInput), findsNWidgets(10));
+      for (final kind in [
+        TrackerKind.boolean,
+        TrackerKind.daily,
+        TrackerKind.weekly,
+      ]) {
+        final check = inside(kind, find.byType(Checkbox));
+        expect(tester.widget<Checkbox>(check).value, isNull);
+        await tap(check);
+        expect(await value(kind), isTrue);
+        await tap(check);
+        expect(await value(kind), isFalse);
+      }
+      await tap(find.byTooltip('Clear value for boolean'));
+      expect(await value(TrackerKind.boolean), isNull);
+      await tap(find.text('Undo'));
+      expect(await value(TrackerKind.boolean), isFalse);
+
+      await type(TrackerKind.numeric, '0');
+      expect(await value(TrackerKind.numeric), 0);
+      await type(TrackerKind.numeric, '-');
+      expect(await value(TrackerKind.numeric), 0);
+      expect(find.text('Enter a valid number.'), findsOneWidget);
+      await type(TrackerKind.numeric, '-1,25');
+      expect(await value(TrackerKind.numeric), -1.25);
+
+      await tap(find.byTooltip('Increase counter'));
+      await tap(find.byTooltip('Decrease counter'));
+      expect(await value(TrackerKind.counter), 0);
+      await type(TrackerKind.counter, '17');
+      expect(await value(TrackerKind.counter), 17);
+
+      final duration = inside(TrackerKind.duration, find.byType(Slider));
+      await tap(duration);
+      final approximate = await value(TrackerKind.duration) as int;
+      expect(approximate, inInclusiveRange(600, 840));
+      await type(TrackerKind.duration, '2');
+      await type(TrackerKind.duration, '5', 1);
+      expect(await value(TrackerKind.duration), 125);
+      await type(TrackerKind.duration, '24');
+      expect(await value(TrackerKind.duration), 125);
+      expect(find.text('Enter a duration from 0 to 24 hours.'), findsOneWidget);
+      await type(TrackerKind.duration, '3');
+      expect(await value(TrackerKind.duration), 185);
+
+      final rating = inside(TrackerKind.rating, find.byType(Slider));
+      await tester.ensureVisible(rating);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(rating) + const Offset(20, 0));
+      await tester.pumpAndSettle();
+      expect(await value(TrackerKind.rating), inInclusiveRange(6, 10));
+
+      await tap(inside(TrackerKind.time, find.byType(TextButton)));
+      await tap(find.text('OK'));
+      expect(await value(TrackerKind.time), inInclusiveRange(0, 1439));
+
+      await type(TrackerKind.limit, '1.5');
+      await tap(find.byTooltip('Increase limit'));
+      expect(await value(TrackerKind.limit), 2.5);
+      expect(find.text('Limit 2 L · Over limit'), findsOneWidget);
+      await tap(find.byTooltip('Decrease limit'));
+      expect(await value(TrackerKind.limit), 1.5);
+
+      final text = field(TrackerKind.text);
+      await tester.ensureVisible(text);
+      await tester.enterText(text, 'Saved on navigation');
+      await tester.tap(find.byType(NavigationDestination).at(2));
+      await tester.pumpAndSettle();
+      expect(await value(TrackerKind.text), 'Saved on navigation');
+      expect(
+        tester.widget<TextField>(field(TrackerKind.text)).controller!.text,
+        'Saved on navigation',
+      );
+      expect(
+        tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
+        '-1.25',
+      );
+
+      await tap(find.byType(NavigationDestination).at(1));
+      await tap(
+        find.descendant(of: find.byType(Table), matching: find.text('7')),
+      );
+      expect(find.byType(TrackerValueInput), findsNWidgets(10));
+      expect(
+        tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
+        '',
+      );
+      await type(TrackerKind.numeric, '12');
+      expect(await value(TrackerKind.numeric, yesterday), 12);
+      expect(await value(TrackerKind.numeric), -1.25);
+      await type(TrackerKind.numeric, '');
+      expect(await value(TrackerKind.numeric, yesterday), isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

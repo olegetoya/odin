@@ -1,0 +1,139 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
+
+const background = Color(0xff090b0d),
+    surface = Color(0xff111417),
+    raised = Color(0xff161b22),
+    border = Color(0xff252b30),
+    secondary = Color(0xff8b949e);
+const accents = {
+  'Emerald': 0xff3fb950,
+  'Sapphire': 0xff599df5,
+  'Amethyst': 0xffb392f0,
+  'Crimson': 0xffed646e,
+  'Amber': 0xffe6ad49,
+  'Arctic': 0xff68ced9,
+  'Rose': 0xffef99bd,
+  'Silver': 0xffb9c1ca,
+};
+Color readableAccent(Color c) {
+  while ((c.computeLuminance() + .05) / (raised.computeLuminance() + .05) <
+      4.5) {
+    c = Color.lerp(c, Colors.white, .12)!;
+  }
+  return c;
+}
+
+ThemeData obsidian(Color accent, bool comfortable) {
+  final primary = readableAccent(accent);
+  final scheme = ColorScheme.dark(
+    primary: primary,
+    onPrimary: Colors.black,
+    surface: surface,
+    onSurface: const Color(0xffe6edf3),
+    outline: border,
+    secondary: primary,
+    error: const Color(0xffff8585),
+  );
+  return ThemeData(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: background,
+    visualDensity: comfortable ? VisualDensity.standard : VisualDensity.compact,
+    dividerColor: border,
+    focusColor: primary.withValues(alpha: .25),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: background,
+      surfaceTintColor: Colors.transparent,
+    ),
+    inputDecorationTheme: const InputDecorationTheme(
+      border: OutlineInputBorder(),
+    ),
+  );
+}
+
+class OrbitLogo extends StatelessWidget {
+  const OrbitLogo(this.color, {this.size = 38, super.key});
+  final Color color;
+  final double size;
+  static final Future<String> _asset = rootBundle.loadString(
+    'assets/odin-logo.svg',
+  );
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: FutureBuilder<String>(
+      future: _asset,
+      builder: (context, snapshot) => snapshot.hasData
+          ? SvgPicture.string(
+              snapshot.data!.replaceAll(
+                '#3fb950',
+                '#${color.toARGB32().toRadixString(16).substring(2)}',
+              ),
+              semanticsLabel: 'ODIN orbit',
+            )
+          : const SizedBox.shrink(),
+    ),
+  );
+}
+
+class Panel extends StatelessWidget {
+  const Panel(
+    this.title,
+    this.child, {
+    this.detail,
+    this.titleAction,
+    super.key,
+  });
+  final String title;
+  final String? detail;
+  final Widget child;
+  final Widget? titleAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final heading = Text(
+      title,
+      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+    );
+    final action = titleAction;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: surface,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (action == null)
+                heading
+              else
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: heading),
+                    action,
+                  ],
+                ),
+              if (detail != null)
+                Text(
+                  detail!,
+                  style: const TextStyle(color: secondary, fontSize: 12),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Material(type: MaterialType.transparency, child: child),
+        ],
+      ),
+    );
+  }
+}
