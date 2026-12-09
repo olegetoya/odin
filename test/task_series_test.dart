@@ -1,9 +1,11 @@
+import 'package:flutter/gestures.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/schedule_conflicts.dart';
+import 'package:odin/features/tasks/repeat_editor.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_dialogs.dart';
 import 'package:odin/features/tasks/task_repository.dart';
@@ -129,6 +131,27 @@ void main() {
     },
   );
 
+  test('Undo leaves newer edits to a projected occurrence intact', () async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = TaskRepository(db, clock: () => start);
+    final original = RepeatRule(RepeatPattern.daily, start, end: day(1));
+    await repo.saveSeries(original, const TaskDraft('Original'));
+    final series = (await repo.read()).series.single;
+    final update = await repo.saveSeries(
+      RepeatRule(RepeatPattern.daily, start, end: day(4)),
+      const TaskDraft('Expanded'),
+      seriesId: series.id,
+      effective: start,
+    );
+    final replacement = (await repo.read()).on(day(3)).single;
+    await repo.complete(replacement, true);
+    expect(await repo.undo(update!), isFalse);
+    final facts = await repo.read();
+    expect(facts.on(day(3)).single.done, isTrue);
+    expect(facts.on(day(4)).single.title, 'Expanded');
+  });
+
   testWidgets(
     'Repeat editor applies a finite cycle while keeping the task draft',
     (tester) async {
@@ -169,4 +192,53 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('Date range repeat preview accepts a reverse drag', (
+    tester,
+  ) async {
+    RepeatRule? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                selected = (await pickRepeatRule(
+                  context,
+                  DateTime(2026, 12, 9),
+                ))?.rule;
+              },
+              child: const Text('Repeat'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(Finder item) async {
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Repeat'));
+    await tap(find.text('Date range'));
+    Finder dayCell(String label) =>
+        find.descendant(of: find.byType(Table), matching: find.text(label));
+    final from = dayCell('12');
+    await tester.ensureVisible(from);
+    final mouse = await tester.startGesture(
+      tester.getCenter(from),
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveTo(tester.getCenter(dayCell('11')));
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(dayCell('10')));
+    await tester.pump();
+    await mouse.up();
+    await tester.pumpAndSettle();
+    await tap(find.widgetWithText(FilledButton, 'Apply'));
+    expect(selected?.start, DateTime(2026, 12, 10));
+    expect(selected?.end, DateTime(2026, 12, 12));
+    expect(selected?.total, 3);
+    expect(tester.takeException(), isNull);
+  });
 }

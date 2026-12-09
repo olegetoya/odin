@@ -79,7 +79,12 @@ void main() {
     'Android long press and tap create and undo independent tasks in place',
     (tester) async {
       final repo = await launch(tester, const Size(390, 844));
-      await tester.longPress(cell(12));
+      final initial = tester.getCenter(cell(12));
+      final finger = await tester.startGesture(initial);
+      await tester.pump(const Duration(milliseconds: 650));
+      expect(tester.getCenter(cell(12)), initial);
+      await finger.moveBy(const Offset(2, 0));
+      await finger.up();
       await tester.pumpAndSettle();
       await tap(tester, cell(14));
       expect(find.textContaining('3 days selected'), findsOneWidget);

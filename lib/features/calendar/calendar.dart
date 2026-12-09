@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:intl/intl.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,7 +51,8 @@ class CalendarPage extends StatefulWidget {
 
 class _CalendarPageState extends State<CalendarPage> {
   DateSpan? range;
-  DateTime? monthCursor, anchor, panStart;
+  ({DateTime first, DateTime last, bool pending})? dragSelection;
+  DateTime? monthCursor, anchor;
   bool awaitEnd = false;
   final cells = <DateTime, GlobalKey>{};
 
@@ -70,6 +70,7 @@ class _CalendarPageState extends State<CalendarPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.selected != oldWidget.selected) {
       range = null;
+      dragSelection = null;
       monthCursor = null;
       anchor = null;
       awaitEnd = false;
@@ -79,6 +80,7 @@ class _CalendarPageState extends State<CalendarPage> {
   void _clear() {
     setState(() {
       range = null;
+      dragSelection = null;
       monthCursor = null;
       anchor = null;
       awaitEnd = false;
@@ -115,18 +117,6 @@ class _CalendarPageState extends State<CalendarPage> {
     });
   }
 
-  DateTime? _dayAt(Offset position) {
-    for (final MapEntry(key: key, value: value) in cells.entries) {
-      final box = value.currentContext?.findRenderObject();
-      if (box is RenderBox &&
-          box.hasSize &&
-          (Offset.zero & box.size).contains(box.globalToLocal(position))) {
-        return key;
-      }
-    }
-    return null;
-  }
-
   Future<void> _selectRange() async {
     final result = await pickPlannerRange(
       context,
@@ -142,6 +132,11 @@ class _CalendarPageState extends State<CalendarPage> {
     final dates = DateFormat.MMMd(
       Localizations.localeOf(context).toLanguageTag(),
     );
+    final first = dates.format(span.start);
+    final interval = span.start == span.end
+        ? first
+        : '$first\u2013${dates.format(span.end)}';
+    final days = calendarDays(span);
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border.all(color: accent),
@@ -154,8 +149,7 @@ class _CalendarPageState extends State<CalendarPage> {
           children: [
             Expanded(
               child: Text(
-                '${dates.format(span.start)}–${dates.format(span.end)}'
-                ' · ${calendarDays(span)} days selected',
+                '$interval \u00b7 $days ${days == 1 ? 'day' : 'days'} selected',
                 style: TextStyle(color: accent, fontWeight: FontWeight.w600),
               ),
             ),
@@ -279,7 +273,7 @@ class _CalendarPageState extends State<CalendarPage> {
     final l = MaterialLocalizations.of(context);
     final accent = Theme.of(context).colorScheme.primary;
     final gridWidth = math.min(
-      392.0,
+      range != null && !OdinLayout.windows ? 310.0 : 392.0,
       panelWidth - 2 * (Panel.inset + Panel.outline),
     );
     final side = gridWidth / 7 - 4;
@@ -323,79 +317,55 @@ class _CalendarPageState extends State<CalendarPage> {
                   ),
                 ],
               ),
-              GestureDetector(
-                supportedDevices: const {PointerDeviceKind.mouse},
-                dragStartBehavior: DragStartBehavior.down,
-                onPanStart: (details) =>
-                    panStart = _dayAt(details.globalPosition),
-                onPanUpdate: (details) {
-                  final end = _dayAt(details.globalPosition);
-                  if (panStart != null && end != null) {
-                    _chooseRange(panStart!, end);
+              RangeGestureRegion(
+                cells: cells,
+                haptics: facts.history.preferences['habit_haptics'] != 0,
+                select: (start, end, pending) => setState(() {
+                  dragSelection = (first: start, last: end, pending: pending);
+                }),
+                finish: (cancelled) {
+                  final drag = dragSelection;
+                  if (drag == null) return;
+                  setState(() => dragSelection = null);
+                  if (!cancelled) {
+                    _chooseRange(drag.first, drag.last, pending: drag.pending);
                   }
                 },
-                onPanEnd: (_) => panStart = null,
-                onPanCancel: () => panStart = null,
-                child: GestureDetector(
-                  supportedDevices: const {
-                    PointerDeviceKind.touch,
-                    PointerDeviceKind.stylus,
-                  },
-                  onLongPressStart: (details) {
-                    final start = _dayAt(details.globalPosition);
-                    if (start == null) return;
-                    if (facts.history.preferences['habit_haptics'] != 0) {
-                      HapticFeedback.selectionClick();
-                    }
-                    panStart = start;
-                    _chooseRange(start, start, pending: true);
-                  },
-                  onLongPressMoveUpdate: (details) {
-                    final end = _dayAt(details.globalPosition);
-                    if (panStart != null &&
-                        end != null &&
-                        (end != panStart || !awaitEnd)) {
-                      _chooseRange(panStart!, end);
-                    }
-                  },
-                  onLongPressEnd: (_) => panStart = null,
-                  onLongPressCancel: () => panStart = null,
-                  child: Table(
-                    children: [
+                child: Table(
+                  children: [
+                    TableRow(
+                      children: [
+                        for (final s in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+                          Center(
+                            child: Text(
+                              s,
+                              style: const TextStyle(color: secondary),
+                            ),
+                          ),
+                      ],
+                    ),
+                    for (
+                      var row = 0;
+                      row < ((days + first.weekday - 1) / 7).ceil();
+                      row++
+                    )
                       TableRow(
                         children: [
-                          for (final s in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-                            Center(
-                              child: Text(
-                                s,
-                                style: const TextStyle(color: secondary),
+                          for (var col = 0; col < 7; col++)
+                            Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: _cell(
+                                context,
+                                first,
+                                row * 7 + col + 2 - first.weekday,
+                                days,
+                                accent,
+                                side,
                               ),
                             ),
                         ],
                       ),
-                      for (
-                        var row = 0;
-                        row < ((days + first.weekday - 1) / 7).ceil();
-                        row++
-                      )
-                        TableRow(
-                          children: [
-                            for (var col = 0; col < 7; col++)
-                              Padding(
-                                padding: const EdgeInsets.all(2),
-                                child: _cell(
-                                  context,
-                                  first,
-                                  row * 7 + col + 2 - first.weekday,
-                                  days,
-                                  accent,
-                                  side,
-                                ),
-                              ),
-                          ],
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
               Wrap(
@@ -437,6 +407,8 @@ class _CalendarPageState extends State<CalendarPage> {
         ],
       ),
       key: const ValueKey('Calendar month'),
+      trailingTitleAction: range != null,
+      headerGap: range != null ? 0 : 14,
     );
   }
 
@@ -624,7 +596,8 @@ class _CalendarPageState extends State<CalendarPage> {
     final day = DateTime(first.year, first.month, n);
     final completion = plan.completionOn(day);
     final conditions = trackerData.conditions(day);
-    final span = range;
+    final drag = dragSelection;
+    final span = drag == null ? range : orderedDays(drag.first, drag.last);
     final inRange =
         span != null && !day.isBefore(span.start) && !day.isAfter(span.end);
     final endpoint = span != null && (day == span.start || day == span.end);
@@ -668,7 +641,7 @@ class _CalendarPageState extends State<CalendarPage> {
                         ? accent.withValues(alpha: .2)
                         : null,
                     border: Border.all(
-                      color: highlighted || day == today
+                      color: (span == null && highlighted) || day == today
                           ? accent
                           : Colors.transparent,
                     ),

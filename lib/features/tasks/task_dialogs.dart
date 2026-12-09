@@ -165,12 +165,17 @@ class _TaskEditorState extends State<_TaskEditor> {
           }
           if (mounted) Navigator.pop(context);
           if (operation != null &&
-              widget.range != null &&
-              widget.series == null) {
+              (widget.series != null ||
+                  widget.range != null && repeat == null)) {
             await saveChange(
               messenger,
               () async => operation,
-              undo: (message: 'Tasks added', restore: widget.repository.undo),
+              undo: (
+                message: widget.series == null
+                    ? 'Tasks added'
+                    : 'Schedule updated',
+                restore: widget.repository.undo,
+              ),
             );
           }
           return;
@@ -491,7 +496,7 @@ class _TaskEditorState extends State<_TaskEditor> {
             widget.series != null || widget.task != null
                 ? 'Save'
                 : widget.range != null && repeat == null
-                ? 'Add $selectedDays tasks'
+                ? 'Add $selectedDays ${selectedDays == 1 ? 'task' : 'tasks'}'
                 : 'Add task',
           ),
         ),

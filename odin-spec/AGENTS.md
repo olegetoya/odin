@@ -6,9 +6,9 @@ Read `UX_REFINEMENT.md`, `SPECIFICATION.md`, `ARCHITECTURE.md`, and `DESIGN.md` 
 
 - English UI, Obsidian visual language, approved orbit logo, adjustable accent palette; splash has no stars. No overdesigned animations, RPG titles, constellations, or in-app sounds. Notifications Echo or Silent.
 - Android 13 POCO target and Windows 11; offline-first, local SQLite, encrypted GitHub data sync, no mandatory paid services. Do not represent an untested device behavior as working. Never store real tokens or keys in repo, test fixtures or logs.
-- Daily report ~5 minutes, no duplicate entry, quick check-in, drafts, undo, easy task actions and history. No categories/priority/subtasks, repeating tasks, monthly habit targets, fixed weekday habit schedules, custom units/steps/ranges, global history search, Inbox, correlation analysis, XP history screen or titles.
-- No plan is not 100%; missing measurements are not zero, and missing Boolean or habit marks are false without creating activity. Perfect day includes all scheduled tasks and required daily habits and completed full report, at least one task, no rest/freeze. Historical goals are versioned, transfers preserved, stats and XP deterministic and idempotent. Do not increment rewards merely on repeated button presses or re-sync.
-- Respect user selections about rest, illness, goal changes Monday, archive and per-habit XP. Do not implement unsettled edge cases silently.
+- Daily report ~5 minutes, no duplicate entry, quick check-in, drafts, undo, easy task actions and history. No categories/priority/subtasks, monthly habit targets, fixed weekday habit schedules, custom units/steps/ranges, global history search, Inbox, correlation analysis, XP history screen or titles.
+- No plan is not 100%; missing measurements are not zero, and missing Boolean or habit marks are false without creating activity. Perfect day includes all scheduled tasks and required daily habits and completed full report, and at least one task. Historical goals, legacy transfer facts and earlier schedule versions are preserved. Statistics and future XP are deterministic and idempotent. Do not increment rewards merely on repeated button presses or re-sync.
+- Respect user selections about Streak Freeze, goal changes Monday, archive and per-habit XP. Do not implement unsettled edge cases silently.
 
 ## Workflow
 

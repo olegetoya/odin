@@ -469,18 +469,43 @@ class TaskRepository {
           )) {
             return [];
           }
+          final restore = <(TaskSeries, TaskSeries)>[];
           for (final row in seriesRows) {
             final after = TaskSeries(
               _decode(row.read<String>('after_json'))!.data,
             );
             final before = _decode(row.readNullable<String>('before_json'));
-            versions.add((
+            restore.add((
               after,
               before == null
                   ? after.change({'deleted': 1})
                   : TaskSeries(before.data),
             ));
           }
+          if (restore.isNotEmpty) {
+            final laterEdits = await db
+                .customSelect(
+                  """SELECT DISTINCT tasks.day FROM tasks
+                JOIN task_events ON task_events.task_id = tasks.id
+                JOIN sync_outbox ON sync_outbox.id = task_events.operation_id
+                WHERE tasks.series_id = ?
+                  AND sync_outbox.rowid > (SELECT rowid FROM sync_outbox WHERE id = ?)""",
+                  variables: [
+                    Variable(restore.first.$1.id),
+                    Variable(operation),
+                  ],
+                )
+                .get();
+            for (final row in laterEdits) {
+              final day = DateTime.parse(row.read<String>('day'));
+              if (restore.any(
+                (pair) => pair.$1.covers(day) != pair.$2.covers(day),
+              )) {
+                return [];
+              }
+            }
+          }
+          versions.addAll(restore);
         }
         return [
           for (final row in rows)

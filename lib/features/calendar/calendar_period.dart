@@ -9,7 +9,8 @@ import '../tasks/schedule_conflicts.dart';
 import '../tasks/task.dart';
 import '../today/dashboard.dart';
 import '../trackers/tracker.dart';
-import '../trackers/tracker_icon_picker.dart';
+import '../trackers/tracker_card.dart';
+import 'calendar_day_status.dart';
 import '../trackers/tracker_value_input.dart';
 
 class CalendarPeriodOverview extends StatelessWidget {
@@ -23,6 +24,7 @@ class CalendarPeriodOverview extends StatelessWidget {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final startDate = DateFormat.MMMd(locale).format(span.start);
     final endDate = DateFormat.yMMMd(locale).format(span.end);
+    final days = calendarDays(span);
     final futureStart = later(span.start, localDay(stats.today, 1));
     final future = !futureStart.isAfter(span.end);
     final actual = span.start.isAfter(stats.today) ? null : stats.totals(span);
@@ -62,11 +64,11 @@ class CalendarPeriodOverview extends StatelessWidget {
         spacing: 9,
         children: [
           Text(
-            '$startDate\u2013$endDate',
+            days == 1 ? endDate : '$startDate\u2013$endDate',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           Text(
-            '${calendarDays(span)} days',
+            '$days ${days == 1 ? 'day' : 'days'}',
             style: const TextStyle(color: secondary),
           ),
           if (actual != null) ...[
@@ -78,16 +80,21 @@ class CalendarPeriodOverview extends StatelessWidget {
             ),
             _Metric('Habit adherence', percent(actual.adherence)),
             _Metric('Perfect days', '${actual.perfect}'),
-            if (inSpan(stats.today, span) && !stats.day(stats.today).completed)
+            if (inSpan(stats.today, span) &&
+                calendarDayStatus(
+                      stats.day(stats.today),
+                      stats.today,
+                      stats.facts.history.firstUse,
+                    ).label ==
+                    'In progress')
               const Text(
                 'Today in progress',
                 style: TextStyle(color: secondary),
               ),
           ],
           if (planned != null) ...[
-            if (actual != null) const Divider(height: 8),
+            const Divider(color: border, height: 8),
             if (actual != null) const Text('Upcoming plan'),
-            const Divider(height: 8),
             if (OdinLayout.windows) ...[
               _Metric('Planned tasks', '$count'),
               _scheduled(timed, count, minutes),
@@ -111,9 +118,10 @@ class CalendarPeriodOverview extends StatelessWidget {
   Widget _scheduled(int timed, int count, int minutes) => _Metric(
     'Scheduled time',
     timed == 0 ? 'N/A' : '${minutes ~/ 60}h ${minutes % 60}m',
-    timed == 0
+    count == 0
         ? null
-        : '$timed / $count tasks with duration. Overlaps count separately.',
+        : '$timed / $count tasks with duration.'
+              '${timed == 0 ? '' : ' Overlaps count separately.'}',
   );
 }
 
@@ -264,13 +272,14 @@ class _CalendarPeriodTrackersState extends State<CalendarPeriodTrackers> {
           _ => 'No measurements on upcoming dates',
         },
     ];
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: TrackerGlyph(tracker.icon),
-      title: Text(tracker.title),
-      subtitle: Text(lines.join('\n')),
-      trailing: const Icon(Icons.chevron_right, size: 18),
-      onTap: () => _history(context, data),
+    return TrackerCard(
+      tracker: tracker,
+      detail: Text(lines.join('\n'), style: const TextStyle(color: secondary)),
+      actions: IconButton(
+        tooltip: 'History for ${tracker.title}',
+        icon: const Icon(Icons.chevron_right, size: 18),
+        onPressed: () => _history(context, data),
+      ),
     );
   }
 

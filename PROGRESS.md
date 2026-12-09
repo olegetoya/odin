@@ -1,3 +1,11 @@
+# Task Planner · 4/4 · Интеграция и приёмка · 9 декабря 2026
+
+- Сверены Calendar, выбор диапазона, Add task, редактор Repeat и Streak Freeze с референсами. В Windows проверены компоновка и диалоги при ширине окна 1100, 1448 и 2100 px. На эмуляторе Android 13 проверены выделение удержанием, Back, единая прокрутка, итоги прошлого и будущего диапазонов и вывод исторических задач и трекеров. Физический телефон не проверялся.
+- Исправлен сдвиг сетки во время жеста. Date range в редакторе Repeat принимает перетаскивание и ручной выбор дат. Undo изменения серии проверяет последующие действия с затронутыми экземплярами.
+- `flutter analyze` без замечаний. `flutter test` — 107 проверок прошли, включая миграции, исторические события, закрепления Insights, защиту привычек, пересечения ночных интервалов, режимы повторения и Undo. SQLite v10 прошла проверку целостности в существующих Development-профилях Windows и Android.
+- Собраны и запущены Windows Development Debug и Android Development Debug. APK установлен через `adb install -r` поверх существующего `app.odin.odin.dev`. Файл — `C:/ODIN/build/app/outputs/flutter-apk/app-development-debug.apk`.
+- Коммит этого среза — `Verify task planner delivery on Windows and Android`. Три предыдущих среза — `3efabba`, `1b43525`, `efc787f`. Progression остаётся за пределами этого этапа.
+
 # Task Planner · 3/4 · Планирование диапазона Calendar
 
 - В Calendar работают mouse drag и Shift + click на Windows, long press и второй tap на Android, а также Select range с ручным вводом. Переход между месяцами сохраняет границы. Esc, Back и кнопка закрытия возвращают выбранный день.

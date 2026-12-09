@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
+import '../calendar/range_picker.dart';
 import 'task_series.dart';
 
 enum _End {
@@ -79,6 +81,24 @@ class _RepeatEditorState extends State<_RepeatEditor> {
   late int active = widget.initial?.active ?? 2;
   late int off = widget.initial?.off ?? 2;
   late int count = widget.initial?.count ?? 7;
+  DateTime? selectionAnchor;
+  final cells = <DateTime, GlobalKey>{};
+
+  void selectRange(DateTime first, DateTime last, bool pending) => setState(() {
+    final range = orderedDays(first, last);
+    start = range.start;
+    end = range.end;
+    selectionAnchor = pending ? first : null;
+  });
+
+  void selectDate(DateTime day) {
+    final anchor = selectionAnchor;
+    if (anchor != null || HardwareKeyboard.instance.isShiftPressed) {
+      selectRange(anchor ?? start, day, false);
+    } else {
+      selectRange(day, day, true);
+    }
+  }
 
   RepeatRule get rule => RepeatRule(
     widget.pattern,
@@ -107,6 +127,7 @@ class _RepeatEditorState extends State<_RepeatEditor> {
     );
     if (!mounted || day == null) return;
     setState(() {
+      selectionAnchor = null;
       if (first) {
         start = day;
         month = DateTime(day.year, day.month);
@@ -123,6 +144,10 @@ class _RepeatEditorState extends State<_RepeatEditor> {
         selected.valid &&
         (!selected.bounded || selected.total != null && selected.total! > 0);
     final dates = MaterialLocalizations.of(context);
+    final rangePattern = widget.pattern == RepeatPattern.range;
+    cells.removeWhere(
+      (day, _) => day.year != month.year || day.month != month.month,
+    );
     return AlertDialog(
       title: Text(widget.pattern.label),
       scrollable: true,
@@ -202,7 +227,7 @@ class _RepeatEditorState extends State<_RepeatEditor> {
               const Text(
                 'Select a valid schedule with at least one occurrence.',
               ),
-            if (valid) ...[
+            if (valid || rangePattern) ...[
               const Text('Schedule preview'),
               Row(
                 children: [
@@ -232,7 +257,19 @@ class _RepeatEditorState extends State<_RepeatEditor> {
                   ),
                 ],
               ),
-              _PreviewMonth(month, selected),
+              if (rangePattern)
+                RangeGestureRegion(
+                  cells: cells,
+                  select: selectRange,
+                  child: _PreviewMonth(
+                    month,
+                    selected,
+                    cells: cells,
+                    onSelect: selectDate,
+                  ),
+                )
+              else
+                _PreviewMonth(month, selected),
               Text(
                 '${selected.label}${selected.total == null ? '' : ' \u00b7 ${selected.total} scheduled'}',
                 style: TextStyle(color: Theme.of(context).colorScheme.primary),
@@ -256,9 +293,11 @@ class _RepeatEditorState extends State<_RepeatEditor> {
 }
 
 class _PreviewMonth extends StatelessWidget {
-  const _PreviewMonth(this.month, this.rule);
+  const _PreviewMonth(this.month, this.rule, {this.cells, this.onSelect});
   final DateTime month;
   final RepeatRule rule;
+  final Map<DateTime, GlobalKey>? cells;
+  final ValueChanged<DateTime>? onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -285,27 +324,53 @@ class _PreviewMonth extends StatelessWidget {
                     if (day < 1 || day > length) {
                       return const SizedBox(height: 32);
                     }
-                    final selected = rule.occurs(
-                      DateTime(month.year, month.month, day),
-                    );
-                    return Semantics(
+                    final date = DateTime(month.year, month.month, day);
+                    final selected = rule.occurs(date);
+                    final endpoint =
+                        onSelect != null &&
+                        (date == rule.start || date == rule.end);
+                    final cell = Semantics(
                       selected: selected,
                       child: Container(
+                        key: cells?.putIfAbsent(date, GlobalKey.new),
                         alignment: Alignment.center,
                         height: 32,
                         margin: const EdgeInsets.all(2),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(4),
-                          color: selected
+                          color: endpoint
+                              ? accent
+                              : selected
                               ? accent.withValues(alpha: .18)
                               : null,
                         ),
-                        child: Text(
-                          '$day',
-                          style: TextStyle(color: selected ? accent : null),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              '$day',
+                              style: TextStyle(
+                                color: endpoint
+                                    ? Theme.of(context).colorScheme.onPrimary
+                                    : selected
+                                    ? accent
+                                    : null,
+                              ),
+                            ),
+                            if (onSelect == null)
+                              SizedBox(
+                                height: 5,
+                                child: selected
+                                    ? Icon(Icons.circle, size: 4, color: accent)
+                                    : null,
+                              ),
+                          ],
                         ),
                       ),
                     );
+                    return onSelect == null
+                        ? cell
+                        : InkWell(onTap: () => onSelect!(date), child: cell);
                   },
                 ),
             ],
