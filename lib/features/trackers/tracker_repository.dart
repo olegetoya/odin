@@ -136,7 +136,8 @@ class TrackerRepository {
   );
 
   void _validate(TrackerDraft draft) {
-    if (draft.title.trim().isEmpty ||
+    if ((db.schemaVersion >= 11 && draft.kind.legacy) ||
+        draft.title.trim().isEmpty ||
         !draft.kind.units.contains(draft.unit) ||
         draft.start.year < 1 ||
         draft.start.year > 9999 ||
@@ -292,29 +293,35 @@ class TrackerRepository {
     return operation;
   }
 
-  Future<String?> increment(String id, DateTime day, int delta) =>
-      _updateEntry(id, day, (old) {
-        if (old == null && delta < 0) return null;
-        final value = old as num? ?? 0;
-        if (value is int && delta > 0 && value > 0x7fffffffffffffff - delta) {
-          return old;
-        }
-        final next = value + delta;
-        return next < 0 ? 0 : next;
-      }, adjusting: true);
+  Future<String?> increment(String id, DateTime day, int delta) => _updateEntry(
+    id,
+    day,
+    (old) {
+      final value = old as num? ?? 0;
+      if (value is int && delta > 0 && value > 0x7fffffffffffffff - delta) {
+        return old;
+      }
+      final next = value + delta;
+      return next < 0 ? 0 : next;
+    },
+    adjusting: true,
+    decreasing: delta < 0,
+  );
 
   Future<String?> _updateEntry(
     String id,
     DateTime day,
     Object? Function(Object?) change, {
     bool adjusting = false,
+    bool decreasing = false,
     bool checkable = false,
   }) => _commit('entry', (today) async {
     final row = await _trackerRow(id);
     if (row == null) return [];
     final tracker = _tracker(row);
     final date = localDay(day);
-    if (!tracker.covers(date) ||
+    if ((db.schemaVersion >= 11 && tracker.kind.legacy) ||
+        !tracker.covers(date) ||
         date.isAfter(today) ||
         (checkable && !tracker.kind.checkable) ||
         (adjusting &&
@@ -330,6 +337,9 @@ class TrackerRepository {
         ? prior['value_json'] as String?
         : null;
     final old = oldValue == null ? null : jsonDecode(oldValue);
+    if (decreasing && old == null && tracker.kind == TrackerKind.counter) {
+      return [];
+    }
     final value = switch (change(old)) {
       final String text when text.trim().isEmpty => null,
       final String text => text.trim(),
@@ -417,6 +427,16 @@ class TrackerRepository {
           final id = event.read<String>('record_id');
           final current = await _one(entity, 'id = ?', [Variable(id)]);
           if (current == null || current['revision'] != operation) return [];
+          if (db.schemaVersion >= 11) {
+            final tracker = switch (entity) {
+              _Entity.tracker => current,
+              _Entity.entry => await _trackerRow(
+                current['tracker_id'] as String,
+              ),
+              _ => null,
+            };
+            if (tracker?['kind'] == TrackerKind.boolean.name) return [];
+          }
           if (entity == _Entity.rest) return [];
           if (entity == _Entity.illness &&
               current['end_day'] != dayKey(localDay(today, 1)) &&

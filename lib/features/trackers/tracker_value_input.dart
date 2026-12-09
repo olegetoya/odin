@@ -141,18 +141,21 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     return (value: value, error: null);
   }
 
-  void _changed(String _) {
+  void _changed(String text) {
     _timer?.cancel();
     setState(() {
       _dirty = true;
       _error = null;
     });
-    _timer = Timer(const Duration(milliseconds: 350), _flush);
+    if (text.trim().isNotEmpty) {
+      _timer = Timer(const Duration(milliseconds: 350), _flush);
+    }
   }
 
   bool _flush({bool showError = true}) {
     _timer?.cancel();
     if (!_dirty) return true;
+    if (_composing) return false;
     final parsed = _parse();
     if (parsed.error != null) {
       if (showError) setState(() => _error = parsed.error);
@@ -217,20 +220,15 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         hint: 'h:mm',
         keyboard: TextInputType.datetime,
       ),
-      TrackerKind.rating => Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Text(selected == null ? '—' : '$selected / 10'),
+      TrackerKind.rating => TextButton(
+        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+        onPressed: () => _editRating(value as int?),
+        child: Text(selected == null ? '\u2014' : '$selected / 10'),
       ),
       TrackerKind.time => Align(
         alignment: Alignment.centerLeft,
         child: TextButton(
-          onPressed: () async {
-            final time = await showTimePicker(
-              context: context,
-              initialTime: value is int ? timeOfDay(value) : TimeOfDay.now(),
-            );
-            if (mounted && time != null) _replace(time.hour * 60 + time.minute);
-          },
+          onPressed: () => _editTime(value as int?),
           child: Text(
             value == null ? 'Set time' : trackerValue(context, tracker, value),
           ),
@@ -280,6 +278,81 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [editableValue, ?progress, ?error],
         );
+  }
+
+  Future<void> _editRating(int? value) async {
+    var rating = value ?? 5;
+    final result = await showDialog<({int? value})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Edit rating'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${tracker.title}  ?  $rating / 10'),
+              Slider(
+                value: rating.toDouble(),
+                min: 1,
+                max: 10,
+                divisions: 9,
+                label: '$rating / 10',
+                onChanged: (next) => update(() => rating = next.round()),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, (value: null)),
+                child: const Text('Reset'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, (value: rating)),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && result != null) _replace(result.value);
+  }
+
+  Future<void> _editTime(int? value) async {
+    final result = await showDialog<({int? value})>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit time'),
+        content: Text(trackerValue(context, tracker, value)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, (value: null)),
+            child: const Text('Reset'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final time = await showTimePicker(
+                context: context,
+                initialTime: value == null ? TimeOfDay.now() : timeOfDay(value),
+              );
+              if (context.mounted && time != null) {
+                Navigator.pop(context, (value: time.hour * 60 + time.minute));
+              }
+            },
+            child: const Text('Choose time'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && result != null) _replace(result.value);
   }
 
   void _resetTextViewport() {

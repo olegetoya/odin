@@ -25,7 +25,7 @@ void main() {
       final today = DateTime(2026, 12, 8);
       final yesterday = DateTime(2026, 12, 7);
       final repo = TrackerRepository(db, clock: () => today);
-      for (final kind in TrackerKind.values) {
+      for (final kind in TrackerKind.values.where((kind) => !kind.legacy)) {
         await repo.create(
           TrackerDraft(
             title: kind.name,
@@ -82,17 +82,18 @@ void main() {
         final finder = field(kind, index);
         await tester.ensureVisible(finder);
         await tester.enterText(finder, data);
+        if (data.isEmpty) FocusManager.instance.primaryFocus?.unfocus();
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pumpAndSettle();
       }
 
       expect(find.byType(TrackerValueInput), findsOneWidget);
       await tap(find.text('Show all trackers'));
-      expect(find.byType(TrackerValueInput), findsNWidgets(8));
+      expect(find.byType(TrackerValueInput), findsNWidgets(7));
       final cards = tester.widgetList<TrackerCard>(find.byType(TrackerCard));
       expect(
         cards.map((card) => card.tracker.kind).toSet(),
-        TrackerKind.values.toSet(),
+        TrackerKind.values.where((kind) => !kind.legacy).toSet(),
       );
       for (final card in cards) {
         expect(
@@ -106,11 +107,7 @@ void main() {
         );
       }
 
-      for (final kind in [
-        TrackerKind.boolean,
-        TrackerKind.daily,
-        TrackerKind.weekly,
-      ]) {
+      for (final kind in [TrackerKind.daily, TrackerKind.weekly]) {
         final check = inside(kind, find.byType(Checkbox));
         expect(tester.widget<Checkbox>(check).value, isFalse);
         await tap(check);
@@ -147,7 +144,11 @@ void main() {
       expect(find.byTooltip('Value actions for counter'), findsNothing);
       await tap(find.byType(NavigationDestination).at(2));
       await tap(find.byTooltip('Manage counter'));
-      await tap(find.text('Clear value'));
+      expect(find.text('Clear value'), findsNothing);
+      expect(find.text('History'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await type(TrackerKind.counter, '');
       expect(await value(TrackerKind.counter), isNull);
       expect(find.text('Value cleared'), findsOneWidget);
       await tap(find.text('Undo'));
@@ -168,6 +169,12 @@ void main() {
       await type(TrackerKind.duration, '24:05');
       expect(await value(TrackerKind.duration), 125);
       expect(find.text('Enter a duration from 0 to 24 hours.'), findsOneWidget);
+      await type(TrackerKind.duration, '0:00');
+      expect(await value(TrackerKind.duration), 0);
+      await type(TrackerKind.duration, '');
+      expect(await value(TrackerKind.duration), isNull);
+      await tap(find.text('Undo'));
+      expect(await value(TrackerKind.duration), 0);
       await type(TrackerKind.duration, '3:05');
       expect(await value(TrackerKind.duration), 185);
 
@@ -178,7 +185,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(await value(TrackerKind.rating), inInclusiveRange(6, 10));
 
-      await tap(inside(TrackerKind.time, find.byType(TextButton)));
+      final ratingButton = inside(TrackerKind.rating, find.byType(TextButton));
+      final score = await value(TrackerKind.rating);
+      await tap(ratingButton);
+      await tap(find.text('Reset'));
+      expect(await value(TrackerKind.rating), isNull);
+      await tap(find.text('Undo'));
+      expect(await value(TrackerKind.rating), score);
+
+      final timeButton = inside(TrackerKind.time, find.byType(TextButton));
+      final current = (await repo.read()).trackers.singleWhere(
+        (t) => t.kind == TrackerKind.time,
+      );
+      await repo.setValue(current.id, today, 0);
+      await tester.pumpAndSettle();
+      await tap(timeButton);
+      await tap(find.text('Cancel'));
+      expect(await value(TrackerKind.time), 0);
+      await tap(timeButton);
+      await tap(find.text('Reset'));
+      expect(await value(TrackerKind.time), isNull);
+      await tap(find.text('Undo'));
+      expect(await value(TrackerKind.time), 0);
+      await tap(timeButton);
+      await tap(find.text('Choose time'));
       await tap(find.text('OK'));
       expect(await value(TrackerKind.time), inInclusiveRange(0, 1439));
 
@@ -199,6 +229,8 @@ void main() {
       await type(TrackerKind.limit, '');
       expect(await value(TrackerKind.limit), isNull);
       expect(tester.getCenter(limitPlus).dx, limitX);
+      await tap(find.text('Undo'));
+      expect(await value(TrackerKind.limit), 0);
 
       final text = field(TrackerKind.text);
       await tester.ensureVisible(text);
@@ -253,6 +285,10 @@ void main() {
       await tester.tap(find.byType(NavigationDestination).at(2));
       await tester.pumpAndSettle();
       expect(await value(TrackerKind.text), 'Saved on navigation');
+      await type(TrackerKind.text, '');
+      expect(await value(TrackerKind.text), isNull);
+      await tap(find.text('Undo'));
+      expect(await value(TrackerKind.text), 'Saved on navigation');
       expect(
         tester.widget<TextField>(field(TrackerKind.text)).controller!.text,
         'Saved on navigation',
@@ -267,7 +303,7 @@ void main() {
         find.descendant(of: find.byType(Table), matching: find.text('7')),
       );
       await tap(find.text('Show all trackers'));
-      expect(find.byType(TrackerValueInput), findsNWidgets(8));
+      expect(find.byType(TrackerValueInput), findsNWidgets(7));
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
         '',

@@ -18,7 +18,7 @@ class OdinDatabase extends GeneratedDatabase {
 
   // Append one immutable SQL step per version. Fresh installs replay the same
   // steps as upgrades, in one transaction.
-  static const _steps = [
+  static final _steps = [
     [
       'CREATE TABLE local_preferences (name TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL)',
     ],
@@ -205,6 +205,22 @@ class OdinDatabase extends GeneratedDatabase {
         operation_id TEXT NOT NULL, version_id TEXT NOT NULL,
         before_json TEXT, after_json TEXT NOT NULL, PRIMARY KEY (operation_id, version_id)
       )""",
+    ],
+    [
+      """UPDATE trackers SET archived_day = MAX(start_day, date('now', 'localtime'),
+            COALESCE((SELECT MAX(day) FROM tracker_entries
+              WHERE tracker_id = trackers.id AND deleted = 0), start_day))
+         WHERE kind = 'boolean' AND archived_day IS NULL AND deleted = 0""",
+      for (final event in ['INSERT', 'UPDATE OF archived_day, kind, deleted'])
+        """CREATE TRIGGER archive_legacy_boolean_${event == 'INSERT' ? 'insert' : 'update'}
+          AFTER $event ON trackers
+          WHEN NEW.kind = 'boolean' AND NEW.archived_day IS NULL AND NEW.deleted = 0
+          BEGIN
+            UPDATE trackers SET archived_day = MAX(NEW.start_day, date('now', 'localtime'),
+              COALESCE((SELECT MAX(day) FROM tracker_entries
+                WHERE tracker_id = NEW.id AND deleted = 0), NEW.start_day))
+            WHERE id = NEW.id;
+          END""",
     ],
   ];
 

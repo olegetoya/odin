@@ -37,23 +37,13 @@ Future<void> tap(WidgetTester tester, Finder target) async {
 }
 
 void main() {
-  testWidgets('Add tracker starts fresh and legacy Boolean reopens as Yes/No', (
+  testWidgets('Add tracker starts fresh and omits the legacy Boolean type', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(390, 870));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final db = OdinDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    final repo = TrackerRepository(db, clock: () => today);
-    await repo.create(
-      TrackerDraft(
-        title: 'Legacy yes/no',
-        kind: TrackerKind.boolean,
-        icon: TrackerIcon.pets,
-        unit: TrackerUnit.unitless,
-        start: today,
-      ),
-    );
     await openApp(tester, db);
     await tap(tester, find.text('Trackers'));
     await tap(tester, find.text('Add tracker'));
@@ -79,19 +69,10 @@ void main() {
       1,
     );
     await tap(tester, find.byType(DropdownButton<TrackerKind>));
-    await tap(tester, find.text('Yes/No').hitTestable().last);
-    expect(find.text('XP per completion'), findsNothing);
+    expect(find.text('Yes/No'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tap(tester, find.text('Cancel'));
-    await tap(tester, find.text('Add tracker'));
-    expect(find.text('Daily habit'), findsOneWidget);
-    expect(find.text('Icon · Checkmark'), findsOneWidget);
-    await tap(tester, find.text('Cancel'));
-
-    await tap(tester, find.byTooltip('Manage Legacy yes/no'));
-    await tap(tester, find.text('Edit tracker'));
-    expect(find.textContaining('Yes/No ·'), findsOneWidget);
-    expect(find.text('Icon · Pets'), findsOneWidget);
-    expect((await repo.read()).trackers.single.kind, TrackerKind.boolean);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
@@ -424,7 +405,7 @@ void main() {
       expect(tester.getSize(card(0)).width, TrackerCard.maxDesktopWidth);
       await add(1, TrackerKind.counter);
       await add(2, TrackerKind.weekly);
-      await add(3, TrackerKind.boolean);
+      await add(3, TrackerKind.time);
       await add(4, TrackerKind.limit);
       await tester.binding.setSurfaceSize(const Size(2200, 1000));
       await tester.pumpAndSettle();

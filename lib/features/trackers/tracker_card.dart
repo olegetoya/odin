@@ -82,7 +82,11 @@ class TrackerCard extends StatelessWidget {
                     children: [
                       Text(
                         tracker.title,
-                        maxLines: tracker.kind == TrackerKind.counter ? 1 : 2,
+                        maxLines:
+                            tracker.kind == TrackerKind.counter ||
+                                tracker.kind == TrackerKind.limit
+                            ? 1
+                            : 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),

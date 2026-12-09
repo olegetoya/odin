@@ -143,7 +143,7 @@ void main() {
         await repo.create(
           TrackerDraft(
             title: 'Tracker $i',
-            kind: TrackerKind.boolean,
+            kind: TrackerKind.numeric,
             icon: TrackerIcon.water,
             unit: TrackerUnit.unitless,
             start: today,

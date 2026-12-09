@@ -330,8 +330,12 @@ class TrackerDetails extends StatelessWidget {
         children: [
           if (tracker.archived != null)
             Text('Archived ${dates.formatCompactDate(tracker.archived!)}'),
-          if (kind == TrackerKind.boolean) ...[
-            Text('${data.positive} Yes · ${data.eligible - data.positive} No'),
+          if (kind == TrackerKind.boolean && data.eligible == 0)
+            const Text('No data in this period')
+          else if (kind == TrackerKind.boolean) ...[
+            Text(
+              '${data.positive} Yes \u00b7 ${data.eligible - data.positive} No',
+            ),
             Text(
               'Positive marks ${percent(fraction(data.positive, data.eligible))}',
             ),

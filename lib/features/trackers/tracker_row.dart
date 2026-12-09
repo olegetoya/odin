@@ -45,7 +45,8 @@ class TrackerRow extends StatelessWidget {
   static const _inlineWithHandle = 192.0;
   static const minDesktopColumnWidth = _limitWidth + 174;
 
-  bool get editable => tracker.covers(day) && !day.isAfter(today);
+  bool get editable =>
+      !tracker.kind.legacy && tracker.covers(day) && !day.isAfter(today);
 
   @override
   Widget build(BuildContext context) {
@@ -55,22 +56,14 @@ class TrackerRow extends StatelessWidget {
     final displayValue = trackerValue(context, tracker, value, limit: limit);
     final warningColor = Theme.of(context).colorScheme.error;
     final messenger = ScaffoldMessenger.of(context);
-    Future<void> save(Object? next) =>
-        saveChange(messenger, () => repository.setValue(tracker.id, day, next));
-    final menu = [
-      ...actions,
-      if (editable &&
-          !tracker.kind.checkable &&
-          !(onToday && tracker.kind == TrackerKind.counter))
-        (
-          label: 'Clear value',
-          run: () => saveChange(
-            messenger,
-            () => repository.setValue(tracker.id, day, null),
-            undo: (message: 'Value cleared', restore: repository.undo),
-          ),
-        ),
-    ];
+    Future<void> save(Object? next) => saveChange(
+      messenger,
+      () => repository.setValue(tracker.id, day, next),
+      undo: next == null && !tracker.kind.checkable
+          ? (message: 'Value cleared', restore: repository.undo)
+          : null,
+    );
+    final menu = actions;
     final trailing = menu.isEmpty && handle == null
         ? null
         : Row(
@@ -78,16 +71,10 @@ class TrackerRow extends StatelessWidget {
             children: [
               if (menu.isNotEmpty)
                 PopupMenuButton<int>(
-                  tooltip: actions.isEmpty
-                      ? 'Value actions for ${tracker.title}'
-                      : 'Manage ${tracker.title}',
+                  tooltip: 'Manage ${tracker.title}',
                   itemBuilder: (_) => [
                     for (final (i, item) in menu.indexed)
-                      PopupMenuItem(
-                        value: i,
-                        enabled: item.label != 'Clear value' || value != null,
-                        child: Text(item.label),
-                      ),
+                      PopupMenuItem(value: i, child: Text(item.label)),
                   ],
                   onSelected: (index) => menu[index].run(),
                 ),
@@ -141,7 +128,7 @@ class TrackerRow extends StatelessWidget {
         TrackerKind.boolean => 44.0,
         TrackerKind.numeric => 124.0,
         TrackerKind.counter => _counterWidth,
-        TrackerKind.limit => _limitWidth,
+        TrackerKind.limit => OdinLayout.windows ? _limitWidth : 168.0,
         TrackerKind.time => 103.0,
         TrackerKind.rating => 58.0,
         TrackerKind.duration => 78.0,
@@ -152,6 +139,8 @@ class TrackerRow extends StatelessWidget {
       final reserve = switch (kind) {
         TrackerKind.counter when onToday =>
           70 + MediaQuery.textScalerOf(context).scale(56),
+        TrackerKind.limit when !OdinLayout.windows =>
+          handle == null ? 115.0 : 177.0,
         TrackerKind.limit when handle != null => 174.0,
         _ => handle == null ? 154.0 : _inlineWithHandle,
       };
@@ -159,13 +148,14 @@ class TrackerRow extends StatelessWidget {
       final hasProgress =
           kind == TrackerKind.rating || kind == TrackerKind.duration;
       final modal =
-          (kind == TrackerKind.counter && onToday && !fits) ||
-          (kind == TrackerKind.text && OdinLayout.windows && !fits) ||
-          (compact &&
-              !hasProgress &&
-              kind != TrackerKind.boolean &&
-              kind != TrackerKind.time &&
-              (kind == TrackerKind.text || !fits));
+          (OdinLayout.windows || kind != TrackerKind.limit) &&
+          ((kind == TrackerKind.counter && onToday && !fits) ||
+              (kind == TrackerKind.text && OdinLayout.windows && !fits) ||
+              (compact &&
+                  !hasProgress &&
+                  kind != TrackerKind.boolean &&
+                  kind != TrackerKind.time &&
+                  (kind == TrackerKind.text || !fits)));
       Widget openInput() => ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 105),
         child: TextButton(

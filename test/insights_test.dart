@@ -83,7 +83,7 @@ void main() {
   );
 
   test('Tracker coverage respects rest, freeze, archive, historical goal versions and explicit zero', () async {
-    final db = OdinDatabase(NativeDatabase.memory());
+    final db = _BeforeBooleanArchive(NativeDatabase.memory());
     addTearDown(db.close);
     var clock = monday;
     final repo = TrackerRepository(db, clock: () => clock);
@@ -721,4 +721,10 @@ void main() {
     expect(after.value, 2500);
     expect(source.value(revised, dates(3, 5), WidgetMeasure.total), isNull);
   });
+}
+
+class _BeforeBooleanArchive extends OdinDatabase {
+  _BeforeBooleanArchive(super.executor);
+  @override
+  int get schemaVersion => 10;
 }

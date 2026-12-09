@@ -242,7 +242,6 @@ void main() {
 
     test('All supported types accept their standard input and limit goals are historical', () async {
       final values = <TrackerKind, Object>{
-        TrackerKind.boolean: false,
         TrackerKind.daily: true,
         TrackerKind.weekly: true,
         TrackerKind.numeric: -1.5,
@@ -292,14 +291,14 @@ void main() {
           'Keep this task',
         );
         final trackerRepo = TrackerRepository(db, clock: () => monday);
-        await trackerRepo.create(draft(TrackerKind.boolean));
+        await trackerRepo.create(draft(TrackerKind.numeric));
         final tracker = (await trackerRepo.read()).trackers.single;
-        await trackerRepo.setValue(tracker.id, monday, false);
+        await trackerRepo.setValue(tracker.id, monday, 0);
         await db.close();
         db = OdinDatabase(NativeDatabase(file));
         final data = await TrackerRepository(db).read();
         expect(data.trackers.single.id, tracker.id);
-        expect(data.entry(tracker, monday)?.value, false);
+        expect(data.entry(tracker, monday)?.value, 0);
       } finally {
         await db.close();
       }

@@ -96,7 +96,14 @@ class ReviewFacts {
     return DayReviewSummary(
       day,
       tasks.on(day),
-      trackers.trackers.where((tracker) => tracker.covers(day)).toList(),
+      trackers.trackers
+          .where(
+            (tracker) =>
+                tracker.covers(day) &&
+                (!tracker.kind.legacy ||
+                    trackers.entry(tracker, day)?.value != null),
+          )
+          .toList(),
       trackers,
       history.daily[day],
       history.enabled(ReviewKind.daily, day),

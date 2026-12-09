@@ -45,7 +45,9 @@ class _TodayTrackersState extends State<TodayTrackers> {
     final listed = data.trackers
         .where(
           (tracker) =>
-              (!onToday || tracker.archived == null) && tracker.covers(day),
+              (!onToday || tracker.archived == null) &&
+              tracker.covers(day) &&
+              (!tracker.kind.legacy || data.entry(tracker, day)?.value != null),
         )
         .toList();
     final limit = OdinLayout.todayLimit;

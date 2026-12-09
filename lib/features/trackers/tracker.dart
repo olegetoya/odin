@@ -15,6 +15,8 @@ enum TrackerKind {
   const TrackerKind(this.label);
   final String label;
 
+  bool get legacy => this == boolean;
+
   bool get habit => this == daily || this == weekly;
   bool get checkable => this == boolean || habit;
 
