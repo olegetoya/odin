@@ -95,20 +95,25 @@ class Panel extends StatelessWidget {
     this.titleAction,
     this.expandContent = false,
     this.headerGap = 14,
+    this.trailingTitleAction = false,
+    this.titleStyle,
     super.key,
   });
   final String title;
   final String? detail;
   final Widget child;
   final Widget? titleAction;
-  final bool expandContent;
+  final bool expandContent, trailingTitleAction;
+  final TextStyle? titleStyle;
   final double headerGap;
 
   @override
   Widget build(BuildContext context) {
     final heading = Text(
       title,
-      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+      style:
+          titleStyle ??
+          const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
     );
     final action = titleAction;
     final content = Material(type: MaterialType.transparency, child: child);
@@ -132,9 +137,14 @@ class Panel extends StatelessWidget {
                 heading
               else
                 Row(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisSize: trailingTitleAction
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
                   children: [
-                    Flexible(child: heading),
+                    if (trailingTitleAction)
+                      Expanded(child: heading)
+                    else
+                      Flexible(child: heading),
                     action,
                   ],
                 ),

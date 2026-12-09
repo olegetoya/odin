@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../../core/persistence/database.dart';
 import '../../core/record_id.dart';
 import '../today/dashboard_layout.dart';
+import 'analytics_widget.dart';
 import 'charts.dart';
 import 'statistics.dart';
 
@@ -23,7 +24,25 @@ enum AnalyticsPanel {
   board('Activity board'),
   trend('Task trend'),
   goals('Habit progress'),
-  observations('Observations');
+  observations('Observations'),
+  completion('Task completion'),
+  completed('Completed tasks'),
+  adherence('Habit adherence'),
+  perfect('Perfect days'),
+  completedTrend('Completed tasks chart'),
+  performance('Habit performance'),
+  coverage('Data coverage'),
+  reports('Report consistency');
+
+  bool get compact => switch (this) {
+    completion ||
+    completed ||
+    adherence ||
+    perfect ||
+    coverage ||
+    reports => true,
+    _ => false,
+  };
 
   const AnalyticsPanel(this.label);
   final String label;
@@ -43,6 +62,8 @@ class ChartPin {
     this.asMetric = false,
     this.metric = PinMetric.tasks,
     this.unavailableChart,
+    this.definitionId,
+    this.platform,
   }) : id = id ?? newRecordId();
   final String id;
   final StatsPeriod period;
@@ -52,19 +73,27 @@ class ChartPin {
   final PanelWidth width;
   final bool hidden, asMetric;
   final PinMetric metric;
-  final String? unavailableChart;
+  final String? unavailableChart, definitionId, platform;
 
-  ChartPin copyWith({PanelWidth? width, bool? hidden}) => ChartPin(
+  ChartPin copyWith({
+    PanelWidth? width,
+    bool? hidden,
+    StatsPeriod? period,
+    DateSpan? range,
+    String? definitionId,
+  }) => ChartPin(
     id: id,
-    period: period,
+    period: period ?? this.period,
     chart: chart,
     trackerId: trackerId,
-    range: range,
+    range: range ?? this.range,
     width: width ?? this.width,
     hidden: hidden ?? this.hidden,
     asMetric: asMetric,
     metric: metric,
     unavailableChart: unavailableChart,
+    definitionId: definitionId ?? this.definitionId,
+    platform: platform,
   );
 
   Map<String, Object?> toJson() => {
@@ -78,6 +107,8 @@ class ChartPin {
     'hidden': hidden,
     'metric': asMetric,
     'metric_kind': metric.name,
+    if (definitionId != null) 'definition': definitionId,
+    if (platform != null) 'platform': platform,
   };
 
   static ChartPin? parse(Object? value) {
@@ -90,6 +121,8 @@ class ChartPin {
         .firstOrNull;
     return ChartPin(
       id: value['id'] as String,
+      definitionId: value['definition'] as String?,
+      platform: value['platform'] as String?,
       trackerId: value['tracker'] as String?,
       period:
           StatsPeriod.values
@@ -115,12 +148,95 @@ class ChartPin {
   }
 }
 
+class WidgetPlacement {
+  const WidgetPlacement({
+    required this.id,
+    required this.width,
+    this.hidden = false,
+    this.period,
+    this.range,
+  });
+
+  final String id;
+  final PanelWidth width;
+  final bool hidden;
+  final StatsPeriod? period;
+  final DateSpan? range;
+
+  factory WidgetPlacement.forDefinition(AnalyticsWidgetDefinition definition) =>
+      WidgetPlacement(
+        id: definition.id,
+        width: definition.view == WidgetView.metric
+            ? PanelWidth.single
+            : PanelWidth.full,
+      );
+
+  WidgetPlacement copyWith({PanelWidth? width, bool? hidden}) =>
+      WidgetPlacement(
+        id: id,
+        width: width ?? this.width,
+        hidden: hidden ?? this.hidden,
+        period: period,
+        range: range,
+      );
+
+  WidgetPlacement withPeriod(StatsPeriod? period, DateSpan? range) =>
+      WidgetPlacement(
+        id: id,
+        width: width,
+        hidden: hidden,
+        period: period,
+        range: range,
+      );
+
+  DateSpan resolve(
+    AnalyticsWidgetDefinition definition,
+    Statistics stats,
+    DateSpan follow,
+  ) =>
+      period?.span(stats.today, stats.first, stats.today, range) ??
+      definition.resolve(stats, follow);
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'width': width.name,
+    'hidden': hidden,
+    'period': period?.name,
+    'start': range?.start.toIso8601String(),
+    'end': range?.end.toIso8601String(),
+  };
+
+  static WidgetPlacement? parse(Object? raw) {
+    if (raw is! Map || raw['id'] is! String) return null;
+    final start = raw['start'], end = raw['end'];
+    final from = start is String ? DateTime.tryParse(start) : null;
+    final to = end is String ? DateTime.tryParse(end) : null;
+    final range = from == null || to == null || to.isBefore(from)
+        ? null
+        : (start: from, end: to);
+    final period = StatsPeriod.values
+        .where((item) => item.name == raw['period'])
+        .firstOrNull;
+    return WidgetPlacement(
+      id: raw['id'] as String,
+      width:
+          PanelWidth.values
+              .where((item) => item.name == raw['width'])
+              .firstOrNull ??
+          PanelWidth.full,
+      hidden: raw['hidden'] == true,
+      period: period == StatsPeriod.custom && range == null ? null : period,
+      range: range,
+    );
+  }
+}
+
 class AnalyticsConfig {
   const AnalyticsConfig(this.db);
   final OdinDatabase db;
 
   static List<AnalyticsTile> defaults() => [
-    for (final panel in AnalyticsPanel.values)
+    for (final panel in AnalyticsPanel.values.take(5))
       (
         panel: panel,
         width: panel == AnalyticsPanel.metrics
@@ -150,9 +266,54 @@ class AnalyticsConfig {
     [key, jsonEncode(values)],
   );
 
+  static List<AnalyticsTile> overviewDefaults() => [
+    for (final panel in [
+      AnalyticsPanel.completion,
+      AnalyticsPanel.completed,
+      AnalyticsPanel.adherence,
+      AnalyticsPanel.perfect,
+      AnalyticsPanel.completedTrend,
+      AnalyticsPanel.performance,
+    ])
+      (panel: panel, width: PanelWidth.single),
+  ];
+
   Future<List<AnalyticsTile>> layout() async {
     final raw = await _read('layout');
-    if (raw == null) return defaults();
+    return raw == null ? defaults() : _tiles(raw);
+  }
+
+  String _overviewKey(bool windows) =>
+      windows ? 'overview.windows.v1' : 'overview.android.v1';
+
+  Future<({List<AnalyticsTile> tiles, bool legacy})> overview(
+    bool windows,
+  ) async {
+    final current = await _read(_overviewKey(windows));
+    if (current != null) return (tiles: _tiles(current), legacy: false);
+    final old = await _read('layout');
+    return old == null
+        ? (tiles: overviewDefaults(), legacy: false)
+        : (tiles: _tiles(old), legacy: true);
+  }
+
+  Future<bool> hasLegacyOverview() async => await _read('layout') != null;
+
+  String _orderKey(bool windows) => 'overview.order.${platformName(windows)}';
+
+  Future<List<String>> overviewOrder(bool windows) async =>
+      (await _read(_orderKey(windows)) ?? []).whereType<String>().toList();
+
+  Future<void> saveOverviewOrder(bool windows, List<String> order) =>
+      _save(_orderKey(windows), order);
+
+  Future<void> saveOverview(bool windows, List<AnalyticsTile> layout) =>
+      _save(_overviewKey(windows), [
+        for (final tile in layout)
+          {'panel': tile.panel.name, 'width': tile.width.name},
+      ]);
+
+  List<AnalyticsTile> _tiles(List<Object?> raw) {
     final seen = <AnalyticsPanel>{};
     return [
       for (final item in raw.whereType<Map>())
@@ -175,6 +336,92 @@ class AnalyticsConfig {
     for (final tile in layout)
       {'panel': tile.panel.name, 'width': tile.width.name},
   ]);
+
+  static String platformName(bool windows) => windows ? 'windows' : 'android';
+
+  Future<List<ComputedSource>> computedSources() async => [
+    for (final item in await _read('computed.sources') ?? [])
+      if (ComputedSource.parse(item) case final ComputedSource source) source,
+  ];
+
+  Future<void> addComputedSource(ComputedSource source) =>
+      db.transaction(() async {
+        final prior = await _read('computed.sources') ?? [];
+        await _save('computed.sources', [
+          ...prior.whereType<Map>(),
+          source.toJson(),
+        ]);
+      });
+
+  Future<List<AnalyticsWidgetDefinition>> definitions() async => [
+    for (final item in await _read('widget.definitions') ?? [])
+      if (AnalyticsWidgetDefinition.parse(item)
+          case final AnalyticsWidgetDefinition definition)
+        definition,
+  ];
+
+  Future<void> putDefinition(AnalyticsWidgetDefinition definition) async {
+    final raw = await _read('widget.definitions') ?? [];
+    await _save('widget.definitions', [
+      for (final item in raw.whereType<Map>())
+        if (item['id'] != definition.id) item,
+      definition.toJson(),
+    ]);
+  }
+
+  String _placementsKey(bool windows) =>
+      'widget.placements.${platformName(windows)}';
+
+  Future<List<WidgetPlacement>> placements(bool windows) async => [
+    for (final item in await _read(_placementsKey(windows)) ?? [])
+      if (WidgetPlacement.parse(item) case final WidgetPlacement placement)
+        placement,
+  ];
+
+  Future<void> savePlacements(bool windows, List<WidgetPlacement> placements) =>
+      _save(_placementsKey(windows), [
+        for (final placement in placements) placement.toJson(),
+      ]);
+
+  Future<void> saveWidget(
+    AnalyticsWidgetDefinition definition, {
+    bool? placeOnWindows,
+    ChartPin? pin,
+  }) => db.transaction(() async {
+    await putDefinition(definition);
+    if (placeOnWindows != null) {
+      final current = await placements(placeOnWindows);
+      if (!current.any((placement) => placement.id == definition.id)) {
+        await savePlacements(placeOnWindows, [
+          ...current,
+          WidgetPlacement.forDefinition(definition),
+        ]);
+      }
+    }
+    if (pin != null) {
+      final current = await pins();
+      final index = current.indexWhere(
+        (item) =>
+            item.id == pin.id ||
+            (item.definitionId == pin.definitionId &&
+                item.platform == pin.platform),
+      );
+      if (index < 0) {
+        current.add(pin);
+      } else {
+        current[index] = pin;
+      }
+      await savePins(current);
+    }
+  });
+
+  Future<void> unpinWidget(String id, bool windows) => db.transaction(() async {
+    await savePins([
+      for (final pin in await pins())
+        if (pin.definitionId != id || pin.platform != platformName(windows))
+          pin,
+    ]);
+  });
 
   Future<List<ChartPin>> pins() async => [
     for (final item in await _read('pins') ?? [])

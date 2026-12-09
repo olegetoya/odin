@@ -38,6 +38,14 @@ Offer Undo for five seconds after task deletion or transfer, copying a day plan,
 
 The icon picker is a centered modal with a dimmed backdrop. Its preferred size on Windows is 440 × 520 logical pixels. On Android it uses 92% of the available width up to 420 logical pixels and 65% of the available height. Choose icon, Cancel and Select icon stay fixed around one vertically scrolling catalog. Its six category sections use 6–7 columns when space permits, with 44–48 logical pixel square cells and 24 logical pixel glyphs. All 100 outlines are from [Lucide 0.577.0](https://github.com/lucide-icons/lucide/tree/0.577.0), bundled with their ISC and Feather MIT notices. Each glyph uses the current accent. A selected cell adds an accent border and a translucent accent fill. Show empty, error and loading states.
 
+## Insights
+
+Overview uses a tab switch, a date navigation control and icon actions for customization and adding widgets. Windows uses four equal metric cards and a second row split roughly 2:1 between the Completed chart and Habit performance. Both panels take the height of the taller panel. Android uses two metric cards per row at regular width, then full-width panels in the page scroll. Habit previews show up to five entries on Windows and three on Android. Larger text scales and narrow layouts can reduce the column count.
+
+Explore places a 264-logical-pixel source list beside the details on Windows. The source detail has its own view with back navigation on narrow screens. The widget editor shows settings beside live preview on Windows, with preview first and fixed action buttons on Android. Use Obsidian panels, the current accent and bundled Lucide glyphs. Widget actions belong in context menus. Reordering and sizing appear in Customize.
+
+See the [Windows Overview reference](references/insights-overview-windows.png), [Android Overview reference](references/insights-overview-android.png) and [widget gallery](references/insights-widget-gallery.png).
+
 ## Motion and haptics
 
 No rings, starbursts, theatrical headings, full-screen modal for ordinary success. Checkmark reveal, subtle scale/opacity, counters interpolate if changed, small inline success message or toast, fade in/out. Typical transient feedback about 1–2s, nonblocking, skip/disable, reduced motion support. Daily review completion has a deliberate but understated animation and short pleasing vibration. Task and habit marks can use very subtle haptics; record/level/milestone get a modest distinct feedback pattern, not a barrage. Tune timings on actual POCO motor; fall back to platform haptic primitives. No vibration on every navigation tap. No in-app audio; notification audio exclusively Echo or Silent. Ambient effects optional, minimal and never on splash; do not use heavy animated backgrounds on normal screens. A restrained effect on Progress only if appropriate.

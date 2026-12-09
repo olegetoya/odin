@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
+import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../today/dashboard.dart';
 import '../today/dashboard_grid.dart';
@@ -8,6 +9,9 @@ import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
 import 'analytics_panels.dart';
+import 'analytics_widget.dart';
+import 'analytics_widget_card.dart';
+import 'analytics_widget_editor.dart';
 import 'charts.dart';
 import 'statistics.dart';
 
@@ -180,18 +184,45 @@ class PinnedStatistics extends StatefulWidget {
     this.statistics,
     this.config, {
     required this.editing,
+    required this.openDay,
     super.key,
   });
   final Statistics statistics;
   final AnalyticsConfig config;
   final bool editing;
+  final ValueChanged<DateTime> openDay;
 
   @override
   State<PinnedStatistics> createState() => _PinnedStatisticsState();
 }
 
 class _PinnedStatisticsState extends State<PinnedStatistics> {
-  late Future<List<ChartPin>> loading = widget.config.pins();
+  late Future<
+    ({
+      List<ChartPin> pins,
+      List<AnalyticsWidgetDefinition> definitions,
+      List<ComputedSource> computed,
+    })
+  >
+  loading = _load();
+
+  Future<
+    ({
+      List<ChartPin> pins,
+      List<AnalyticsWidgetDefinition> definitions,
+      List<ComputedSource> computed,
+    })
+  >
+  _load() async => (
+    pins: await widget.config.pins(),
+    definitions: await widget.config.definitions(),
+    computed: await widget.config.computedSources(),
+  );
+
+  bool _onPlatform(ChartPin pin) =>
+      pin.platform == null ||
+      pin.platform == AnalyticsConfig.platformName(OdinLayout.windows);
+
   bool busy = false;
 
   Future<void> _update(List<ChartPin> next) async {
@@ -199,7 +230,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     setState(() => busy = true);
     try {
       await widget.config.savePins(next);
-      if (mounted) setState(() => loading = Future.value(next));
+      if (mounted) setState(() => loading = _load());
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -215,24 +246,54 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
   Widget build(BuildContext context) => FutureBuilder(
     future: loading,
     builder: (context, snapshot) {
-      final pins = snapshot.data ?? const <ChartPin>[];
+      if (snapshot.hasError) {
+        return TextButton(
+          onPressed: () => setState(() => loading = _load()),
+          child: const Text('Could not load pinned widgets. Retry'),
+        );
+      }
+      final pins = snapshot.data?.pins ?? const <ChartPin>[];
+      final definitions =
+          snapshot.data?.definitions ?? const <AnalyticsWidgetDefinition>[];
       return DashboardGrid([
         for (final (index, pin) in pins.indexed)
-          if (widget.editing || !pin.hidden)
+          if (_onPlatform(pin) && (widget.editing || !pin.hidden))
             (
               id: ValueKey(pin.id),
-              width: pin.width,
+              width: _width(pin, definitions),
               child: _card(
                 context,
                 pin,
-                widget.editing ? _actions(pins, index) : null,
+                definitions,
+                snapshot.data?.computed ?? const [],
+                widget.editing ? _actions(pins, index, definitions) : null,
               ),
             ),
       ]);
     },
   );
 
-  Widget _card(BuildContext context, ChartPin pin, Widget? actions) {
+  AnalyticsWidgetDefinition? _definition(
+    ChartPin pin,
+    List<AnalyticsWidgetDefinition> definitions,
+  ) => definitions.where((item) => item.id == pin.definitionId).firstOrNull;
+
+  PanelWidth _width(ChartPin pin, List<AnalyticsWidgetDefinition> definitions) {
+    final definition = _definition(pin, definitions);
+    if (definition == null || definition.view == WidgetView.metric) {
+      return pin.width;
+    }
+    if (!OdinLayout.windows) return PanelWidth.full;
+    return pin.width == PanelWidth.single ? PanelWidth.wide : pin.width;
+  }
+
+  Widget _card(
+    BuildContext context,
+    ChartPin pin,
+    List<AnalyticsWidgetDefinition> definitions,
+    List<ComputedSource> computed,
+    Widget? actions,
+  ) {
     final stats = widget.statistics;
     final tracker = stats.facts.trackers.trackers
         .where((t) => t.id == pin.trackerId)
@@ -243,6 +304,35 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       stats.today,
       pin.range,
     );
+    if (pin.definitionId != null) {
+      final definition = _definition(pin, definitions);
+      if (definition == null) {
+        return Panel(
+          'Widget unavailable',
+          const Text('Use Customize dashboard to unpin this widget.'),
+          titleAction: actions,
+        );
+      }
+      if (pin.hidden) {
+        return Panel(
+          definition.title.isEmpty
+              ? resolveWidgetSource(stats, definition.sourceId)?.title ??
+                    'Analytics widget'
+              : definition.title,
+          const Text('Hidden'),
+          titleAction: actions,
+        );
+      }
+      return AnalyticsWidgetCard(
+        definition,
+        stats,
+        span,
+        pin.period,
+        actions: actions,
+        openDay: widget.openDay,
+        computed: computed,
+      );
+    }
     final title =
         tracker?.title ??
         (pin.trackerId == null ? pin.metric.label : 'Tracker unavailable');
@@ -300,26 +390,114 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     return Panel(title, child, detail: pin.period.label, titleAction: actions);
   }
 
-  Widget _actions(List<ChartPin> pins, int index) {
+  Future<void> _editLegacyPin(ChartPin pin) async {
+    final stats = widget.statistics;
+    final range = pin.period.span(
+      stats.today,
+      stats.first,
+      stats.today,
+      pin.range,
+    );
+    final general = switch (pin.metric) {
+      PinMetric.tasks =>
+        pin.asMetric ? GeneralSource.taskRate : GeneralSource.tasks,
+      PinMetric.habits => GeneralSource.habitRate,
+      PinMetric.perfect => GeneralSource.perfect,
+      PinMetric.reports => GeneralSource.reports,
+    };
+    final source = pin.trackerId == null
+        ? general.id
+        : 'tracker:${pin.trackerId}';
+    final view = pin.asMetric || pin.unavailableChart != null
+        ? WidgetView.metric
+        : switch (pin.chart) {
+            ChartKind.line => WidgetView.line,
+            ChartKind.bar => WidgetView.bar,
+            ChartKind.cumulative => WidgetView.cumulative,
+            ChartKind.histogram => WidgetView.distribution,
+          };
+    final resolved = resolveWidgetSource(stats, source);
+    final supported = resolved?.views.contains(view) == true
+        ? view
+        : WidgetView.metric;
+    final edit = await editAnalyticsWidget(
+      context,
+      stats,
+      range,
+      pin.period,
+      existing: AnalyticsWidgetDefinition(
+        sourceId: source,
+        view: supported,
+        measure: resolved?.measures(supported).first ?? WidgetMeasure.total,
+        period: pin.period,
+        range: pin.range,
+      ),
+    );
+    if (!mounted || edit == null) return;
+    final definition = edit.definition;
+    setState(() => busy = true);
+    try {
+      await widget.config.saveWidget(
+        definition,
+        pin: pin.copyWith(
+          definitionId: definition.id,
+          period: definition.period,
+          range: definition.range,
+        ),
+      );
+      if (mounted) setState(() => loading = _load());
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not update pinned widget.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget _actions(
+    List<ChartPin> pins,
+    int index,
+    List<AnalyticsWidgetDefinition> definitions,
+  ) {
     final pin = pins[index];
+    final definition = _definition(pin, definitions);
+    final earlier = pins.take(index).toList().lastIndexWhere(_onPlatform);
+    final later = pins.indexWhere(_onPlatform, index + 1);
+
     return PopupMenuButton<String>(
       tooltip: 'Customize pinned panel',
       enabled: !busy,
       itemBuilder: (_) => [
-        for (final width in PanelWidth.values)
-          CheckedPopupMenuItem(
-            checked: pin.width == width,
-            value: width.name,
-            child: Text(width.label),
+        if (definition != null)
+          const PopupMenuItem(
+            value: 'placement',
+            child: Text('Edit Today placement'),
           ),
+        if (definition == null)
+          const PopupMenuItem(
+            value: 'repair',
+            child: Text('Edit pinned widget'),
+          ),
+        for (final width in PanelWidth.values)
+          if (definition == null ||
+              definition.view == WidgetView.metric ||
+              width != PanelWidth.single)
+            CheckedPopupMenuItem(
+              checked: pin.width == width,
+              value: width.name,
+              child: Text(width.label),
+            ),
         PopupMenuItem(
           value: 'earlier',
-          enabled: index > 0,
+          enabled: earlier >= 0,
           child: const Text('Move earlier'),
         ),
         PopupMenuItem(
           value: 'later',
-          enabled: index + 1 < pins.length,
+          enabled: later >= 0,
           child: const Text('Move later'),
         ),
         PopupMenuItem(
@@ -328,13 +506,30 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
         ),
         const PopupMenuItem(value: 'remove', child: Text('Unpin')),
       ],
-      onSelected: (action) {
+      onSelected: (action) async {
         final next = [...pins];
         switch (action) {
           case 'earlier':
-            next.insert(index - 1, next.removeAt(index));
+            next[earlier] = pin;
+            next[index] = pins[earlier];
           case 'later':
-            next.insert(index + 1, next.removeAt(index));
+            next[later] = pin;
+            next[index] = pins[later];
+          case 'repair':
+            await _editLegacyPin(pin);
+            return;
+          case 'placement':
+            final stats = widget.statistics;
+            final selected = await chooseWidgetPin(
+              context,
+              definition!,
+              stats,
+              pin.period,
+              pin.period.span(stats.today, stats.first, stats.today, pin.range),
+              existing: pin,
+            );
+            if (!mounted || selected == null) return;
+            next[index] = selected;
           case 'visibility':
             next[index] = pin.copyWith(hidden: !pin.hidden);
           case 'remove':

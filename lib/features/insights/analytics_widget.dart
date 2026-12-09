@@ -1,0 +1,873 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import '../../core/record_id.dart';
+import '../trackers/tracker.dart';
+import 'statistics.dart';
+
+enum WidgetView {
+  metric('Metric'),
+  line('Line'),
+  bar('Bar'),
+  cumulative('Cumulative'),
+  distribution('Distribution'),
+  comparison('Comparison'),
+  goal('Goal progress'),
+  history('History table'),
+  journal('Journal'),
+  board('Activity Board'),
+  heatmap('Calendar heatmap');
+
+  const WidgetView(this.label);
+  final String label;
+  bool get trend => this == line || this == bar || this == cumulative;
+}
+
+enum WidgetMeasure {
+  total('Total'),
+  average('Average'),
+  minimum('Minimum'),
+  maximum('Maximum'),
+  latest('Latest'),
+  count('Record count'),
+  positive('Completions'),
+  rate('Completion rate'),
+  currentStreak('Current streak'),
+  bestStreak('Best streak'),
+  limitRate('Within limit'),
+  violations('Limit violations');
+
+  const WidgetMeasure(this.label);
+  final String label;
+  bool get percentage => this == rate || this == limitRate;
+}
+
+enum WidgetGrouping {
+  auto('Auto'),
+  day('Day'),
+  week('Week'),
+  month('Month'),
+  year('Year');
+
+  const WidgetGrouping(this.label);
+  final String label;
+}
+
+enum GeneralSource {
+  taskRate('Task completion'),
+  tasks('Completed tasks'),
+  habitRate('Habit adherence'),
+  perfect('Perfect days'),
+  coverage('Data coverage'),
+  reports('Report consistency');
+
+  const GeneralSource(this.label);
+  final String label;
+  String get id => 'general:$name';
+}
+
+enum ComputedOperation {
+  sum('Sum'),
+  difference('Difference'),
+  mean('Average');
+
+  const ComputedOperation(this.label);
+  final String label;
+}
+
+class ComputedSource {
+  ComputedSource({
+    String? id,
+    required this.title,
+    required this.leftId,
+    required this.rightId,
+    required this.operation,
+  }) : id = id ?? newRecordId();
+
+  final String id, title, leftId, rightId;
+  final ComputedOperation operation;
+  String get sourceId => 'computed:$id';
+
+  static bool operandAllowed(Tracker item) => [
+    TrackerKind.duration,
+    TrackerKind.counter,
+    TrackerKind.limit,
+  ].contains(item.kind);
+
+  static (String, double) _unit(TrackerUnit unit) => switch (unit) {
+    TrackerUnit.milligrams => ('mass', .001),
+    TrackerUnit.grams => ('mass', 1),
+    TrackerUnit.kilograms => ('mass', 1000),
+    TrackerUnit.milliliters => ('volume', 1),
+    TrackerUnit.liters => ('volume', 1000),
+    _ => (unit.name, 1),
+  };
+
+  static bool compatible(Tracker a, Tracker b) =>
+      a.id != b.id &&
+      a.kind == b.kind &&
+      operandAllowed(a) &&
+      _unit(a.unit).$1 == _unit(b.unit).$1;
+
+  (Tracker, Tracker)? operands(Statistics stats) {
+    final trackers = stats.facts.trackers.trackers;
+    final left = trackers.where((item) => item.id == leftId).firstOrNull;
+    final right = trackers.where((item) => item.id == rightId).firstOrNull;
+    return left != null && right != null && compatible(left, right)
+        ? (left, right)
+        : null;
+  }
+
+  List<PointValue> series(Statistics stats, DateSpan range) {
+    final pair = operands(stats);
+    if (pair == null) return [];
+    final (left, right) = pair;
+    final factor = _unit(right.unit).$2 / _unit(left.unit).$2;
+    final rightValues = {
+      for (final item in stats.tracker(right, range).numbers)
+        item.day: item.value * factor,
+    };
+    return [
+      for (final item in stats.tracker(left, range).numbers)
+        if (rightValues[item.day] case final double other)
+          (
+            day: item.day,
+            value: switch (operation) {
+              ComputedOperation.sum => item.value + other,
+              ComputedOperation.difference => item.value - other,
+              ComputedOperation.mean => (item.value + other) / 2,
+            },
+          ),
+    ];
+  }
+
+  Map<String, Object> toJson() => {
+    'version': 1,
+    'id': id,
+    'title': title,
+    'left': leftId,
+    'right': rightId,
+    'operation': operation.name,
+  };
+
+  static ComputedSource? parse(Object? raw) {
+    if (raw is! Map || raw['version'] != 1) return null;
+    final id = raw['id'],
+        title = raw['title'],
+        left = raw['left'],
+        right = raw['right'];
+    final op = ComputedOperation.values
+        .where((op) => op.name == raw['operation'])
+        .firstOrNull;
+    if (id is! String ||
+        title is! String ||
+        left is! String ||
+        right is! String ||
+        left == right ||
+        op == null) {
+      return null;
+    }
+    return ComputedSource(
+      id: id,
+      title: title,
+      leftId: left,
+      rightId: right,
+      operation: op,
+    );
+  }
+}
+
+class WidgetSource {
+  const WidgetSource.general(GeneralSource source)
+    : general = source,
+      tracker = null,
+      computed = null,
+      computedUnit = null;
+  const WidgetSource.tracker(Tracker source)
+    : tracker = source,
+      general = null,
+      computed = null,
+      computedUnit = null;
+  const WidgetSource.fromComputed(this.computed, this.computedUnit)
+    : general = null,
+      tracker = null;
+
+  final GeneralSource? general;
+  final Tracker? tracker;
+  final ComputedSource? computed;
+  final TrackerUnit? computedUnit;
+  String get id =>
+      general?.id ?? computed?.sourceId ?? 'tracker:${tracker!.id}';
+  String get title => general?.label ?? computed?.title ?? tracker!.title;
+
+  List<WidgetView> get views {
+    if (computed != null) {
+      return [
+        WidgetView.metric,
+        WidgetView.line,
+        WidgetView.bar,
+        WidgetView.cumulative,
+        WidgetView.comparison,
+        WidgetView.goal,
+      ];
+    }
+    final kind = tracker?.kind;
+    return [
+      WidgetView.metric,
+      if (general == GeneralSource.tasks ||
+          general == GeneralSource.taskRate ||
+          general == GeneralSource.perfect ||
+          kind != null && kind != TrackerKind.time) ...[
+        WidgetView.board,
+        WidgetView.heatmap,
+      ],
+      if (general == GeneralSource.tasks ||
+          general == GeneralSource.taskRate ||
+          kind != null &&
+              kind != TrackerKind.text &&
+              kind != TrackerKind.weekly) ...[
+        WidgetView.line,
+        WidgetView.bar,
+        if (additive) WidgetView.cumulative,
+      ],
+      if (kind != null &&
+          !kind.checkable &&
+          kind != TrackerKind.text &&
+          kind != TrackerKind.time)
+        WidgetView.distribution,
+      if (kind != TrackerKind.time) WidgetView.comparison,
+      if (general == GeneralSource.tasks ||
+          general == GeneralSource.perfect ||
+          kind != null &&
+              !kind.checkable &&
+              kind != TrackerKind.time &&
+              kind != TrackerKind.text)
+        WidgetView.goal,
+      if (kind != null)
+        kind == TrackerKind.text ? WidgetView.journal : WidgetView.history,
+    ];
+  }
+
+  bool get additive => switch (tracker?.kind) {
+    TrackerKind.counter || TrackerKind.duration || TrackerKind.limit => true,
+    null => general == GeneralSource.tasks,
+    _ => false,
+  };
+
+  List<WidgetMeasure> measures(WidgetView view) {
+    if (view == WidgetView.cumulative) {
+      return [WidgetMeasure.total];
+    }
+    if (computed != null) {
+      return [
+        WidgetMeasure.total,
+        WidgetMeasure.average,
+        WidgetMeasure.minimum,
+        WidgetMeasure.maximum,
+        WidgetMeasure.latest,
+        if (view != WidgetView.goal) WidgetMeasure.count,
+      ];
+    }
+    final kind = tracker?.kind;
+    return switch (kind) {
+      null => [
+        if (general == GeneralSource.taskRate ||
+            general == GeneralSource.habitRate ||
+            general == GeneralSource.reports)
+          WidgetMeasure.rate
+        else
+          WidgetMeasure.total,
+      ],
+      TrackerKind.text => [WidgetMeasure.count],
+      TrackerKind.time => [
+        WidgetMeasure.latest,
+        WidgetMeasure.average,
+        if (!view.trend) WidgetMeasure.count,
+      ],
+      TrackerKind.daily || TrackerKind.weekly || TrackerKind.boolean => [
+        WidgetMeasure.rate,
+        WidgetMeasure.positive,
+        WidgetMeasure.count,
+        if (!view.trend && kind.habit) ...[
+          WidgetMeasure.currentStreak,
+          WidgetMeasure.bestStreak,
+        ],
+      ],
+      _ => [
+        if (additive) WidgetMeasure.total,
+        WidgetMeasure.average,
+        WidgetMeasure.minimum,
+        WidgetMeasure.maximum,
+        WidgetMeasure.latest,
+        if (view != WidgetView.goal) WidgetMeasure.count,
+        if (kind == TrackerKind.limit) ...[
+          if (view != WidgetView.goal) WidgetMeasure.limitRate,
+          WidgetMeasure.violations,
+        ],
+      ],
+    };
+  }
+
+  bool compatibleSeries(Tracker other) {
+    final item = tracker;
+    return item != null &&
+        item.id != other.id &&
+        item.kind == other.kind &&
+        item.unit == other.unit &&
+        !item.kind.checkable &&
+        item.kind != TrackerKind.text;
+  }
+
+  String unit(WidgetMeasure measure) {
+    if (measure.percentage) return '%';
+    if (measure == WidgetMeasure.count) return 'records';
+    if (measure == WidgetMeasure.violations) return 'violations';
+    if (computedUnit != null) return computedUnit!.label;
+    final kind = tracker?.kind;
+    if (measure == WidgetMeasure.currentStreak ||
+        measure == WidgetMeasure.bestStreak) {
+      return kind == TrackerKind.weekly ? 'weeks' : 'days';
+    }
+    if (kind == TrackerKind.weekly) return 'goals';
+    if (kind?.checkable == true) return 'marks';
+    return tracker?.unit.label ??
+        (general == GeneralSource.tasks ? 'tasks' : 'days');
+  }
+
+  double? value(Statistics stats, DateSpan span, WidgetMeasure measure) {
+    if (computed case final source?) {
+      final values = source
+          .series(stats, span)
+          .map((item) => item.value!)
+          .toList();
+      if (values.isEmpty) return null;
+      final sum = values.fold(0.0, (a, b) => a + b);
+      return switch (measure) {
+        WidgetMeasure.total => sum,
+        WidgetMeasure.average => sum / values.length,
+        WidgetMeasure.minimum => values.reduce(math.min),
+        WidgetMeasure.maximum => values.reduce(math.max),
+        WidgetMeasure.latest => values.last,
+        WidgetMeasure.count => values.length.toDouble(),
+        _ => null,
+      };
+    }
+    final item = tracker;
+    if (item == null) {
+      if (general == GeneralSource.tasks) {
+        final tasks = stats.taskCounts(span);
+        return tasks.planned == 0 ? null : tasks.completed.toDouble();
+      }
+      if (general == GeneralSource.taskRate) {
+        final tasks = stats.taskCounts(span);
+        return _percent(fraction(tasks.completed, tasks.planned));
+      }
+      final data = stats.totals(span);
+      return switch (general!) {
+        GeneralSource.taskRate => null,
+        GeneralSource.habitRate => _percent(data.adherence),
+        GeneralSource.perfect => data.perfect.toDouble(),
+        GeneralSource.coverage => data.covered.toDouble(),
+        GeneralSource.reports => _percent(data.reportCoverage),
+        GeneralSource.tasks => null,
+      };
+    }
+    final data = stats.tracker(
+      item,
+      span,
+      includeProgress:
+          measure == WidgetMeasure.currentStreak ||
+          measure == WidgetMeasure.bestStreak,
+    );
+    switch (measure) {
+      case WidgetMeasure.total:
+        return data.numbers.isEmpty ? null : data.sum;
+      case WidgetMeasure.average:
+        return item.kind == TrackerKind.time
+            ? circularTime(data.numbers.map((entry) => entry.value))
+            : data.average;
+      case WidgetMeasure.minimum:
+        return data.minimum;
+      case WidgetMeasure.maximum:
+        return data.maximum;
+      case WidgetMeasure.latest:
+        return data.numbers.lastOrNull?.value;
+      case WidgetMeasure.count:
+        return data.eligible == 0 ? null : data.entries.length.toDouble();
+      case WidgetMeasure.currentStreak:
+        return data.progress?.current.toDouble();
+      case WidgetMeasure.bestStreak:
+        return data.progress?.best.toDouble();
+      case WidgetMeasure.rate:
+      case WidgetMeasure.positive:
+        final weeks = data.weeks.where((week) => week.eligible);
+        final (done, due) = item.kind == TrackerKind.weekly
+            ? (weeks.where((w) => w.count >= w.target).length, weeks.length)
+            : (data.positive, data.eligible);
+        return measure == WidgetMeasure.positive
+            ? (due == 0 ? null : done.toDouble())
+            : _percent(fraction(done, due));
+      case WidgetMeasure.violations:
+      case WidgetMeasure.limitRate:
+        var evaluated = 0, exceeded = 0;
+        for (final entry in data.numbers) {
+          final limit = stats.facts.trackers.goal(item, entry.day)?.limit;
+          if (limit == null) continue;
+          evaluated++;
+          if (entry.value > limit) exceeded++;
+        }
+        if (evaluated == 0) return null;
+        return measure == WidgetMeasure.violations
+            ? exceeded.toDouble()
+            : _percent(fraction(evaluated - exceeded, evaluated));
+    }
+  }
+
+  static double? _percent(double? rate) => rate == null ? null : rate * 100;
+}
+
+WidgetSource? resolveWidgetSource(
+  Statistics stats,
+  String id, [
+  List<ComputedSource> computed = const [],
+]) {
+  for (final item in computed) {
+    if (item.operands(stats) case (final left, _) when item.sourceId == id) {
+      return WidgetSource.fromComputed(item, left.unit);
+    }
+  }
+  for (final source in GeneralSource.values) {
+    if (source.id == id) return WidgetSource.general(source);
+  }
+  for (final tracker in stats.facts.trackers.trackers) {
+    if ('tracker:${tracker.id}' == id) return WidgetSource.tracker(tracker);
+  }
+  return null;
+}
+
+typedef ComparisonMetric = ({String sourceId, WidgetMeasure measure});
+
+typedef SnapshotSeries = ({String label, List<double?> values});
+typedef SnapshotComparison = ({
+  String label,
+  String unit,
+  double? current,
+  double? previous,
+});
+
+class AnalyticsWidgetDefinition {
+  AnalyticsWidgetDefinition({
+    String? id,
+    required this.sourceId,
+    required this.view,
+    required this.measure,
+    this.title = '',
+    this.period,
+    this.range,
+    this.grouping = WidgetGrouping.auto,
+    this.rolling,
+    this.goal,
+    this.upperLimit = false,
+    this.compareTrackerId,
+    this.showLimit = false,
+    this.ring = false,
+    this.metricComparison = false,
+    this.bins,
+    this.comparisonMetrics = const [],
+    this.percentChange = false,
+    this.historyRows = 5,
+  }) : id = id ?? newRecordId();
+
+  final String id, sourceId, title;
+  final WidgetView view;
+  final WidgetMeasure measure;
+  final StatsPeriod? period;
+  final DateSpan? range;
+  final WidgetGrouping grouping;
+  final int? rolling;
+  final double? goal;
+  final bool upperLimit, showLimit, ring, metricComparison;
+  final String? compareTrackerId;
+  final int? bins;
+  final List<ComparisonMetric> comparisonMetrics;
+  final bool percentChange;
+  final int historyRows;
+
+  AnalyticsWidgetDefinition duplicate() =>
+      parse({...toJson(), 'id': newRecordId()})!;
+
+  DateSpan resolve(Statistics stats, DateSpan follow) =>
+      period?.span(stats.today, stats.first, stats.today, range) ?? follow;
+
+  Map<String, Object?> toJson() => {
+    'version': 1,
+    'id': id,
+    'source': sourceId,
+    'view': view.name,
+    'measure': measure.name,
+    'title': title,
+    'period': period?.name,
+    'start': range?.start.toIso8601String(),
+    'end': range?.end.toIso8601String(),
+    'grouping': grouping.name,
+    'rolling': rolling,
+    'goal': goal,
+    'upperLimit': upperLimit,
+    'compareTracker': compareTrackerId,
+    'showLimit': showLimit,
+    'ring': ring,
+    'metricComparison': metricComparison,
+    'bins': bins,
+    'comparisonMetrics': [
+      for (final item in comparisonMetrics)
+        {'source': item.sourceId, 'measure': item.measure.name},
+    ],
+    'percentChange': percentChange,
+    'historyRows': historyRows,
+  };
+
+  static AnalyticsWidgetDefinition? parse(Object? json) {
+    if (json is! Map || json['version'] != 1) return null;
+    final id = json['id'], source = json['source'];
+    final view = WidgetView.values
+        .where((v) => v.name == json['view'])
+        .firstOrNull;
+    final measure = WidgetMeasure.values
+        .where((m) => m.name == json['measure'])
+        .firstOrNull;
+    final period = StatsPeriod.values
+        .where((p) => p.name == json['period'])
+        .firstOrNull;
+    final start = json['start'], end = json['end'];
+    final from = start is String ? DateTime.tryParse(start) : null;
+    final to = end is String ? DateTime.tryParse(end) : null;
+    final goal = json['goal'];
+    if (id is! String ||
+        source is! String ||
+        view == null ||
+        measure == null ||
+        (json['period'] != null && period == null) ||
+        (period == StatsPeriod.custom &&
+            (from == null || to == null || to.isBefore(from))) ||
+        (view == WidgetView.goal &&
+            (goal is! num || !goal.isFinite || goal <= 0))) {
+      return null;
+    }
+    return AnalyticsWidgetDefinition(
+      id: id,
+      sourceId: source,
+      view: view,
+      measure: measure,
+      period: period,
+      title: json['title'] is String ? json['title'] as String : '',
+      range: from == null || to == null ? null : (start: from, end: to),
+      grouping:
+          WidgetGrouping.values
+              .where((g) => g.name == json['grouping'])
+              .firstOrNull ??
+          WidgetGrouping.auto,
+      rolling: [7, 30, 90].contains(json['rolling'])
+          ? json['rolling'] as int
+          : null,
+      goal: goal is num ? goal.toDouble() : null,
+      upperLimit: json['upperLimit'] == true,
+      compareTrackerId: json['compareTracker'] is String
+          ? json['compareTracker'] as String
+          : null,
+      showLimit: json['showLimit'] == true,
+      ring: json['ring'] == true,
+      metricComparison: json['metricComparison'] == true,
+      bins: [4, 8, 12, 16].contains(json['bins']) ? json['bins'] as int : null,
+      comparisonMetrics: [
+        if (json['comparisonMetrics'] case final List rows)
+          for (final row in rows.whereType<Map>())
+            if (row['source'] case final String id)
+              if (WidgetMeasure.values
+                      .where((m) => m.name == row['measure'])
+                      .firstOrNull
+                  case final WidgetMeasure measure)
+                (sourceId: id, measure: measure),
+      ],
+      percentChange: json['percentChange'] == true,
+      historyRows: [3, 5, 10].contains(json['historyRows'])
+          ? json['historyRows'] as int
+          : 5,
+    );
+  }
+}
+
+class AnalyticsSnapshot {
+  const AnalyticsSnapshot({
+    required this.range,
+    required this.asOf,
+    required this.unit,
+    required this.value,
+    required this.points,
+    this.goal,
+    this.previous,
+    this.previousRange,
+    this.comparedRange,
+    this.series = const [],
+    this.comparisonRows = const [],
+  });
+
+  final DateSpan range;
+  final DateTime asOf;
+  final String unit;
+  final double? value, goal, previous;
+  final DateSpan? previousRange, comparedRange;
+  final List<({DateSpan range, double? value})> points;
+  final List<SnapshotSeries> series;
+  final List<SnapshotComparison> comparisonRows;
+
+  Map<String, Object?> toJson() => {
+    'version': 1,
+    'range': _rangeJson(range),
+    'asOf': asOf.toIso8601String(),
+    'unit': unit,
+    'value': value,
+    'goal': goal,
+    'previous': previous,
+    'previousRange': previousRange == null ? null : _rangeJson(previousRange!),
+    'comparedRange': comparedRange == null ? null : _rangeJson(comparedRange!),
+    'noData':
+        value == null &&
+        series.every((row) => row.values.every((value) => value == null)) &&
+        comparisonRows.every(
+          (row) => row.current == null && row.previous == null,
+        ),
+    'series': [
+      for (final row in series) {'label': row.label, 'values': row.values},
+    ],
+    'comparisonRows': [
+      for (final row in comparisonRows)
+        {
+          'label': row.label,
+          'unit': row.unit,
+          'current': row.current,
+          'previous': row.previous,
+        },
+    ],
+    'points': [
+      for (final point in points)
+        {..._rangeJson(point.range), 'value': point.value},
+    ],
+  };
+
+  static Map<String, Object?> _rangeJson(DateSpan span) => {
+    'start': span.start.toIso8601String(),
+    'end': span.end.toIso8601String(),
+  };
+}
+
+final _snapshots =
+    Expando<Map<(String, DateSpan, StatsPeriod), AnalyticsSnapshot>>();
+
+AnalyticsSnapshot widgetSnapshot(
+  AnalyticsWidgetDefinition definition,
+  WidgetSource source,
+  Statistics stats,
+  DateSpan range,
+  StatsPeriod effectivePeriod, {
+  List<ComputedSource> computed = const [],
+}) {
+  final cache = _snapshots[stats] ??= {};
+  final key = (jsonEncode(definition.toJson()), range, effectivePeriod);
+  if (cache[key] case final cached?) return cached;
+  if (cache.length >= 128) cache.remove(cache.keys.first);
+  return cache[key] = _calculateSnapshot(
+    definition,
+    source,
+    stats,
+    range,
+    effectivePeriod,
+    computed,
+  );
+}
+
+AnalyticsSnapshot _calculateSnapshot(
+  AnalyticsWidgetDefinition definition,
+  WidgetSource source,
+  Statistics stats,
+  DateSpan range,
+  StatsPeriod effectivePeriod,
+  List<ComputedSource> computed,
+) {
+  final view = definition.view;
+  final measure = definition.measure;
+  final elapsed = stats.elapsed(range);
+  final comparison =
+      (view == WidgetView.comparison || definition.metricComparison)
+      ? effectivePeriod.comparison(range, stats.today)
+      : null;
+  final current = comparison?.current ?? elapsed;
+  final groups = view.trend
+      ? widgetBuckets(elapsed, definition.grouping)
+      : <DateSpan>[];
+  List<double?> values(WidgetSource item) {
+    var running = 0.0;
+    return [
+      for (final group in groups)
+        switch (item.value(stats, group, measure)) {
+          final double n when view == WidgetView.cumulative => running += n,
+          final n => n,
+        },
+    ];
+  }
+
+  final primary = values(source);
+  final compatible = stats.facts.trackers.trackers
+      .where(
+        (tracker) =>
+            tracker.id == definition.compareTrackerId &&
+            source.compatibleSeries(tracker),
+      )
+      .firstOrNull;
+  final tracker = source.tracker;
+  final moving = definition.rolling;
+  final series = <SnapshotSeries>[
+    if (view.trend) (label: source.title, values: primary),
+    if (view.trend && compatible != null)
+      (
+        label: compatible.title,
+        values: values(WidgetSource.tracker(compatible)),
+      ),
+    if (view.trend &&
+        definition.showLimit &&
+        tracker?.kind == TrackerKind.limit)
+      (
+        label: 'Limit',
+        values: [
+          for (final group in groups)
+            tracker!.covers(group.end)
+                ? stats.facts.trackers
+                      .goal(tracker, group.end)
+                      ?.limit
+                      ?.toDouble()
+                : null,
+        ],
+      ),
+    if (view == WidgetView.line && moving != null && tracker != null)
+      (
+        label: '$moving-day average',
+        values: _rollingBuckets(
+          stats.rolling(tracker, elapsed, moving),
+          groups,
+        ),
+      ),
+  ];
+  double? previous(WidgetSource item, WidgetMeasure measure) =>
+      comparison == null || comparison.previous.end.isBefore(stats.first)
+      ? null
+      : item.value(stats, comparison.previous, measure);
+  final value = calendarDays(current) == 0
+      ? null
+      : source.value(stats, current, measure);
+  final prior = previous(source, measure);
+  final rows = <SnapshotComparison>[
+    if (view == WidgetView.comparison && comparison != null) ...[
+      (
+        label: source.title,
+        unit: source.unit(measure),
+        current: value,
+        previous: prior,
+      ),
+      for (final metric in definition.comparisonMetrics)
+        if (resolveWidgetSource(stats, metric.sourceId, computed)
+            case final item?
+            when item.views.contains(WidgetView.comparison) &&
+                item.measures(WidgetView.comparison).contains(metric.measure))
+          (
+            label: '${item.title} · ${metric.measure.label}',
+            unit: item.unit(metric.measure),
+            current: item.value(stats, current, metric.measure),
+            previous: previous(item, metric.measure),
+          )
+        else
+          (
+            label: 'Source unavailable',
+            unit: '',
+            current: null,
+            previous: null,
+          ),
+    ],
+  ];
+  return AnalyticsSnapshot(
+    range: elapsed,
+    asOf: stats.asOf,
+    unit: source.unit(measure),
+    value: value,
+    goal: definition.goal,
+    previous: prior,
+    previousRange: comparison?.previous,
+    comparedRange: comparison?.current,
+    points: [
+      for (final (index, group) in groups.indexed)
+        (range: group, value: primary[index]),
+    ],
+    series: series,
+    comparisonRows: rows,
+  );
+}
+
+List<double?> _rollingBuckets(List<PointValue> points, List<DateSpan> groups) {
+  var index = 0;
+  return [
+    for (final group in groups)
+      (() {
+        var sum = 0.0, count = 0;
+        while (index < points.length && !points[index].day.isAfter(group.end)) {
+          sum += points[index++].value!;
+          count++;
+        }
+        return count == 0 ? null : sum / count;
+      })(),
+  ];
+}
+
+List<WidgetGrouping> groupingChoices(DateSpan range) {
+  final days = calendarDays(range);
+  final months =
+      (range.end.year - range.start.year) * 12 +
+      range.end.month -
+      range.start.month +
+      1;
+  return [
+    WidgetGrouping.auto,
+    if (days > 1 && days <= 120) WidgetGrouping.day,
+    if (days > 7 && days <= 120 * 7) WidgetGrouping.week,
+    if (months > 1 && months <= 120) WidgetGrouping.month,
+    if (range.end.year > range.start.year) WidgetGrouping.year,
+  ];
+}
+
+List<DateSpan> widgetBuckets(DateSpan range, WidgetGrouping requested) {
+  final days = calendarDays(range);
+  final auto = days <= 45
+      ? WidgetGrouping.day
+      : days <= 308
+      ? WidgetGrouping.week
+      : days <= 1350
+      ? WidgetGrouping.month
+      : WidgetGrouping.year;
+  final group =
+      requested != WidgetGrouping.auto &&
+          groupingChoices(range).contains(requested)
+      ? requested
+      : auto;
+  final period = StatsPeriod.values.byName(group.name);
+  return [
+    for (
+      var start = range.start;
+      !start.isAfter(range.end);
+      start = period.shift(start, 1)
+    )
+      (
+        start: start,
+        end: earlier(
+          range.end,
+          StatsPeriod.day.shift(period.shift(start, 1), -1),
+        ),
+      ),
+  ];
+}

@@ -22,24 +22,36 @@ class MetricCard extends StatelessWidget {
     this.value, {
     this.detail,
     this.titleAction,
+    this.compact = false,
     super.key,
   });
   final String label, value;
   final String? detail;
+  final bool compact;
   final Widget? titleAction;
 
   @override
   Widget build(BuildContext context) => Panel(
     label,
     titleAction: titleAction,
+    headerGap: compact ? 4 : 14,
+    titleStyle: compact
+        ? const TextStyle(color: secondary, fontSize: 14)
+        : null,
     Column(
       spacing: 4,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           value,
-          style: Theme.of(context).textTheme.headlineSmall
-              ?.copyWith(color: Theme.of(context).colorScheme.primary),
+          style:
+              (compact
+                      ? Theme.of(context).textTheme.headlineMedium
+                      : Theme.of(context).textTheme.headlineSmall)
+                  ?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: compact ? FontWeight.w600 : null,
+                  ),
         ),
         if (detail != null)
           Text(detail!, style: const TextStyle(color: secondary)),
@@ -55,6 +67,8 @@ class DataChart extends StatefulWidget {
     this.kind = ChartKind.line,
     this.unit = '',
     this.format,
+    this.compact = false,
+    this.integralScale = false,
     super.key,
   });
 
@@ -63,6 +77,7 @@ class DataChart extends StatefulWidget {
   final ChartKind kind;
   final String unit;
   final String Function(double)? format;
+  final bool compact, integralScale;
 
   @override
   State<DataChart> createState() => _DataChartState();
@@ -92,25 +107,37 @@ class _DataChartState extends State<DataChart> {
       return const Text('No recorded values for this period.');
     }
     final accent = Theme.of(context).colorScheme.primary;
-    final colors = [accent, const Color(0xffaebfdf), const Color(0xffe6ad49)];
+    final colors = [
+      accent,
+      const Color(0xffaebfdf),
+      const Color(0xffe6ad49),
+      const Color(0xffdb9bc1),
+    ];
     final low = values.reduce(math.min);
     final high = values.reduce(math.max);
     final bars =
         widget.kind == ChartKind.bar || widget.kind == ChartKind.histogram;
-    final min = bars
+    var min = bars
         ? math.min(0.0, low)
         : low == high
         ? low - .5
         : low;
     final ceiling = bars ? math.max(0.0, high) : high;
-    final max = ceiling == min ? min + 1 : ceiling;
+    var max = ceiling == min ? min + 1 : ceiling;
+    var steps = 4;
+    if (widget.integralScale || widget.kind == ChartKind.histogram) {
+      final stride = math.max(1, ((max - min) / steps).ceil());
+      min = (min / stride).floorToDouble() * stride;
+      max = math.max(min + stride, (max / stride).ceilToDouble() * stride);
+      steps = ((max - min) / stride).round();
+    }
     final display = widget.format ?? shortNumber;
     final point = selected ?? widget.labels.length - 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        if (widget.unit.isNotEmpty)
+        if (!widget.compact && widget.unit.isNotEmpty)
           Text(widget.unit, style: const TextStyle(color: secondary)),
         LayoutBuilder(
           builder: (context, box) {
@@ -129,8 +156,10 @@ class _DataChartState extends State<DataChart> {
             }
 
             return Semantics(
-              label:
-                  'Chart, ${widget.labels.length} points. Use previous and next point to inspect values.',
+              label: 'Chart, ${widget.labels.length} points',
+              onTap: widget.compact
+                  ? () => setState(() => selected ??= point)
+                  : null,
               child: MouseRegion(
                 onHover: (event) => select(event.localPosition),
                 child: GestureDetector(
@@ -146,6 +175,7 @@ class _DataChartState extends State<DataChart> {
                       bars,
                       selected,
                       display,
+                      steps,
                     ),
                   ),
                 ),
@@ -171,47 +201,49 @@ class _DataChartState extends State<DataChart> {
               ),
           ],
         ),
-        Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          children: [
-            for (final (i, series) in widget.series.indexed)
-              Text(
-                '● ${series.name}',
-                style: TextStyle(
-                  color: colors[i % colors.length],
-                  fontSize: 12,
+        if (!widget.compact || widget.series.length > 1)
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              for (final (i, series) in widget.series.indexed)
+                Text(
+                  '● ${series.name}',
+                  style: TextStyle(
+                    color: colors[i % colors.length],
+                    fontSize: 12,
+                  ),
+                ),
+            ],
+          ),
+        if (!widget.compact || selected != null)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${widget.labels[point]} · ${widget.series.map((s) {
+                    final value = s.values[point];
+                    return '${s.name} ${value == null ? '—' : display(value)}';
+                  }).join(' · ')}',
+                  style: const TextStyle(fontSize: 12),
                 ),
               ),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '${widget.labels[point]} · ${widget.series.map((s) {
-                  final value = s.values[point];
-                  return '${s.name} ${value == null ? '—' : display(value)}';
-                }).join(' · ')}',
-                style: const TextStyle(fontSize: 12),
+              IconButton(
+                tooltip: 'Previous point',
+                icon: const Icon(Icons.chevron_left, size: 18),
+                onPressed: point == 0
+                    ? null
+                    : () => setState(() => selected = point - 1),
               ),
-            ),
-            IconButton(
-              tooltip: 'Previous point',
-              icon: const Icon(Icons.chevron_left, size: 18),
-              onPressed: point == 0
-                  ? null
-                  : () => setState(() => selected = point - 1),
-            ),
-            IconButton(
-              tooltip: 'Next point',
-              icon: const Icon(Icons.chevron_right, size: 18),
-              onPressed: point == widget.labels.length - 1
-                  ? null
-                  : () => setState(() => selected = point + 1),
-            ),
-          ],
-        ),
+              IconButton(
+                tooltip: 'Next point',
+                icon: const Icon(Icons.chevron_right, size: 18),
+                onPressed: point == widget.labels.length - 1
+                    ? null
+                    : () => setState(() => selected = point + 1),
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -226,11 +258,13 @@ class _ChartPaint extends CustomPainter {
     this.bars,
     this.selected,
     this.format,
+    this.steps,
   );
   final List<ChartSeries> series;
   final double min, max;
   final List<Color> colors;
   final bool bars;
+  final int steps;
   final int? selected;
   final String Function(double) format;
 
@@ -252,8 +286,8 @@ class _ChartPaint extends CustomPainter {
             spacing;
     double y(double value) => top + (max - value) * height / (max - min);
     final grid = Paint()..color = border;
-    for (var i = 0; i <= 4; i++) {
-      final level = min + (max - min) * i / 4;
+    for (var i = 0; i <= steps; i++) {
+      final level = min + (max - min) * i / steps;
       canvas.drawLine(
         Offset(left, y(level)),
         Offset(left + width, y(level)),

@@ -3,11 +3,16 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:odin/app/layout.dart';
+import 'package:odin/app/obsidian.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/insights/analytics_config.dart';
 import 'package:odin/features/insights/analytics_panels.dart';
+import 'package:odin/features/insights/analytics_widget.dart';
+import 'package:odin/features/insights/analytics_widget_card.dart';
+import 'package:odin/features/insights/insights.dart';
 import 'package:odin/features/insights/charts.dart';
 import 'package:odin/features/insights/pin_editor.dart';
 import 'package:odin/features/insights/statistics.dart';
@@ -254,27 +259,458 @@ void main() {
       }
 
       await tap(find.text('Insights'));
-      await tap(find.text('Customize Insights'));
-      await tap(find.byTooltip('Customize Observations'));
-      await tap(find.text('Hide panel'));
+      await tap(find.byTooltip('Customize Insights'));
+      await tap(find.text('Reset to default'));
       await tap(find.text('Done'));
       expect(
-        (await AnalyticsConfig(
-          db,
-        ).layout()).any((tile) => tile.panel == AnalyticsPanel.observations),
-        isFalse,
+        (await AnalyticsConfig(db).overview(false)).tiles,
+        AnalyticsConfig.overviewDefaults(),
       );
-      await tap(find.byTooltip('Pin to dashboard'));
+
+      await tap(find.byTooltip('Completed tasks chart options'));
       await tap(find.text('Pin to Today'));
+      await tap(find.widgetWithText(FilledButton, 'Pin to Today'));
+      await tap(find.widgetWithText(FilledButton, 'Pin'));
       await tap(find.text('Today').first);
       expect(
         find.descendant(
           of: find.byType(PinnedStatistics),
-          matching: find.text('Task completion'),
+          matching: find.text('Completed tasks'),
         ),
         findsOneWidget,
       );
-      expect((await AnalyticsConfig(db).pins()).single.chart, ChartKind.bar);
+      final config = AnalyticsConfig(db);
+      final pin = (await config.pins()).single;
+      final definition = (await config.definitions()).single;
+      expect(pin.definitionId, definition.id);
+      expect(pin.period, StatsPeriod.last30);
+      expect(definition.view, WidgetView.bar);
+      expect(await config.placements(false), isEmpty);
     },
   );
+
+  testWidgets(
+    'Overview adapts its metrics, charts and habit limit',
+    (tester) async {
+      final desktop = OdinLayout.windows;
+      await tester.binding.setSurfaceSize(
+        desktop ? const Size(1250, 1000) : const Size(390, 844),
+      );
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final tasks = TaskRepository(db);
+      final trackers = TrackerRepository(db, clock: () => monday);
+      final workspace = ReviewWorkspace(tasks, trackers, ReviewRepository(db));
+      await tasks.add(monday, [const TaskDraft('Recorded task')]);
+      for (var i = 1; i <= 6; i++) {
+        await trackers.create(
+          TrackerDraft(
+            title: 'Habit $i',
+            kind: TrackerKind.daily,
+            icon: TrackerIcon.check,
+            unit: TrackerUnit.unitless,
+            start: monday,
+          ),
+        );
+      }
+      final facts = await workspace.read();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: OdinWorkspace(
+                child: InsightsPage(facts, day(2), (_) {}, db),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final first = tester.getRect(
+        find.widgetWithText(MetricCard, 'Task completion'),
+      );
+      final fourth = tester.getRect(
+        find.widgetWithText(MetricCard, 'Perfect days'),
+      );
+      expect(first.width, fourth.width);
+      final trend = tester.getRect(
+        find
+            .ancestor(of: find.byType(DataChart), matching: find.byType(Panel))
+            .first,
+      );
+      final habits = tester.getRect(
+        find.widgetWithText(Panel, 'Habit performance'),
+      );
+      if (desktop) {
+        expect(first.top, fourth.top);
+        expect(trend.top, habits.top);
+        expect(trend.height, habits.height);
+        expect(trend.width, closeTo(2 * habits.width, .01));
+      } else {
+        expect(fourth.top, greaterThan(first.top));
+        expect(habits.top, greaterThan(trend.top));
+        expect(trend.width, habits.width);
+      }
+      expect(find.text('Habit ${desktop ? 5 : 3}'), findsOneWidget);
+      expect(find.text('Habit ${desktop ? 6 : 4}'), findsNothing);
+      final showAll = find.text('Show all');
+      await tester.ensureVisible(showAll);
+      await tester.tap(showAll);
+      await tester.pumpAndSettle();
+      expect(find.text('Habit 6'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  test('Overview and Today keep definitions, placements and legacy values independently', () async {
+    final dir = await Directory.systemTemp.createTemp('odin-widgets-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/test.sqlite');
+    final db = OdinDatabase(NativeDatabase(file));
+    final config = AnalyticsConfig(db);
+    final legacy = [
+      (panel: AnalyticsPanel.observations, width: PanelWidth.full),
+    ];
+    await config.saveLayout(legacy);
+    final oldPin = ChartPin(
+      id: 'legacy',
+      period: StatsPeriod.custom,
+      chart: ChartKind.line,
+      trackerId: 'old-tracker',
+      range: dates(0, 1),
+      hidden: true,
+      width: PanelWidth.wide,
+    );
+    await config.addPin(oldPin);
+    final previous = await config.overview(true);
+    expect(previous.tiles, legacy);
+    expect(previous.legacy, isTrue);
+    expect((await config.overview(false)).legacy, isTrue);
+    await config.saveOverview(true, AnalyticsConfig.overviewDefaults());
+
+    final definition = AnalyticsWidgetDefinition(
+      id: 'study',
+      sourceId: 'tracker:duration',
+      view: WidgetView.line,
+      measure: WidgetMeasure.total,
+      title: 'Время учёбы',
+    );
+    final pin = ChartPin(
+      id: 'placement',
+      definitionId: definition.id,
+      platform: 'windows',
+      period: StatsPeriod.custom,
+      range: dates(0, 1),
+      chart: ChartKind.line,
+      width: PanelWidth.full,
+    );
+    await config.saveWidget(definition, placeOnWindows: true, pin: pin);
+    final duplicate = definition.duplicate();
+    await config.saveWidget(duplicate, placeOnWindows: false);
+    await config.savePlacements(true, [
+      WidgetPlacement(
+        id: definition.id,
+        width: PanelWidth.wide,
+        hidden: true,
+        period: StatsPeriod.custom,
+        range: dates(1, 2),
+      ),
+    ]);
+    expect((await config.placements(true)).single.range, dates(1, 2));
+    await config.saveOverviewOrder(true, ['widget:study', 'panel:completion']);
+    await config.savePlacements(true, []);
+    await db.close();
+
+    final reopened = OdinDatabase(NativeDatabase(file));
+    addTearDown(reopened.close);
+    final saved = AnalyticsConfig(reopened);
+    expect(
+      (await saved.overview(true)).tiles,
+      AnalyticsConfig.overviewDefaults(),
+    );
+    expect((await saved.overview(false)).tiles, legacy);
+    expect(await saved.layout(), legacy);
+    expect(await saved.placements(true), isEmpty);
+    expect(await saved.overviewOrder(true), [
+      'widget:study',
+      'panel:completion',
+    ]);
+    expect(await saved.overviewOrder(false), isEmpty);
+    expect((await saved.placements(false)).single.id, duplicate.id);
+    expect(
+      (await saved.definitions()).map((item) => item.title),
+      everyElement(definition.title),
+    );
+    expect((await saved.pins()).map((pin) => pin.toJson()), [
+      oldPin.toJson(),
+      pin.toJson(),
+    ]);
+    await saved.unpinWidget(definition.id, false);
+    expect(await saved.pins(), hasLength(2));
+    await saved.unpinWidget(definition.id, true);
+    expect((await saved.pins()).single.toJson(), oldPin.toJson());
+  });
+
+  testWidgets(
+    'Explore creates, edits and duplicates a widget and can restore it after Reset',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final tasks = TaskRepository(db);
+      final trackers = TrackerRepository(db);
+      final workspace = ReviewWorkspace(tasks, trackers, ReviewRepository(db));
+      await tasks.add(monday, [const TaskDraft('Recorded task')]);
+      final facts = await workspace.read();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: InsightsPage(facts, day(2), (_) {}, db),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Explore'));
+      await tap(find.widgetWithText(ListTile, 'Tasks'));
+      await tap(find.widgetWithText(OutlinedButton, 'Create widget'));
+      final title = find.widgetWithText(TextField, 'Widget title (optional)');
+      await tester.ensureVisible(title);
+      await tester.enterText(title, 'My tasks');
+      await tap(find.widgetWithText(FilledButton, 'Create widget'));
+      await tap(find.text('Overview'));
+      await tap(find.byTooltip('My tasks options'));
+      await tap(find.text('Edit widget'));
+      await tester.ensureVisible(title);
+      await tester.enterText(title, 'Edited task count');
+      await tap(find.widgetWithText(FilledButton, 'Save'));
+      await tap(find.byTooltip('Edited task count options'));
+      await tap(find.text('Duplicate'));
+
+      final config = AnalyticsConfig(db);
+      expect(await config.definitions(), hasLength(2));
+      expect(await config.placements(false), hasLength(2));
+      await tap(find.byTooltip('Customize Insights'));
+      await tap(find.text('Reset to default'));
+      await tap(find.text('Done'));
+      expect(await config.placements(false), isEmpty);
+      expect(await config.definitions(), hasLength(2));
+      await tap(find.byTooltip('Add widget'));
+      await tap(find.text('Edited task count').first);
+      expect(await config.placements(false), hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Every visualization renders real values and goal widgets leave tracker facts intact',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TrackerRepository(db, clock: () => day(4));
+      final tasks = TaskRepository(db);
+      final workspace = ReviewWorkspace(tasks, repo, ReviewRepository(db));
+      await repo.create(draft(TrackerKind.duration));
+      await repo.create(draft(TrackerKind.text));
+      final [duration, journal] = (await repo.read()).trackers;
+      await repo.setValue(duration.id, day(0), 0);
+      await repo.setValue(duration.id, day(1), 23);
+      await repo.setValue(duration.id, day(2), 47);
+      await repo.setValue(journal.id, day(2), 'Journal text');
+      await tasks.add(day(1), [const TaskDraft('Planning record')]);
+      await tasks.complete((await tasks.read()).on(day(1)).single, true);
+      final facts = await workspace.read();
+      final stats = Statistics(facts, day(3));
+      final time = WidgetSource.tracker(duration),
+          text = WidgetSource.tracker(journal);
+      expect(text.views, isNot(contains(WidgetView.line)));
+      expect(text.measures(WidgetView.metric), [WidgetMeasure.count]);
+      expect(time.views, contains(WidgetView.cumulative));
+      final selected = dates(1, 3);
+
+      for (final view in WidgetView.values) {
+        final source = view == WidgetView.journal ? text : time;
+        final definition = AnalyticsWidgetDefinition(
+          sourceId: source.id,
+          view: view,
+          measure: source.measures(view).first,
+          goal: view == WidgetView.goal ? 30 : null,
+          upperLimit: view == WidgetView.goal,
+          ring: view == WidgetView.goal,
+          comparisonMetrics: view == WidgetView.comparison
+              ? [
+                  (
+                    sourceId: GeneralSource.taskRate.id,
+                    measure: WidgetMeasure.rate,
+                  ),
+                ]
+              : [],
+        );
+        expect(source.views, contains(view));
+        expect(
+          AnalyticsWidgetDefinition.parse(definition.toJson())!.toJson(),
+          definition.toJson(),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AnalyticsWidgetCard(
+                  definition,
+                  stats,
+                  selected,
+                  StatsPeriod.day,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: view.name);
+        if (view == WidgetView.goal) {
+          expect(find.byType(CircularProgressIndicator), findsOneWidget);
+          expect(find.text('40 min over limit'), findsOneWidget);
+        }
+        if (view == WidgetView.comparison) {
+          final results = widgetSnapshot(
+            definition,
+            time,
+            stats,
+            selected,
+            StatsPeriod.day,
+          );
+          expect(results.comparisonRows.map((row) => row.unit), ['min', '%']);
+          expect(results.comparisonRows.last.current, 100);
+          expect(results.comparisonRows.last.previous, isNull);
+        }
+      }
+      expect(
+        (await repo.read()).entries[duration.id]!.values.map(
+          (entry) => entry.value,
+        ),
+        containsAll([0, 23, 47]),
+      );
+      expect((await workspace.read()).on(day(1)).completeTasks, 1);
+    },
+  );
+
+  test(
+    'Rolling calendar presets use 30 dates and compare adjacent equal windows',
+    () {
+      final now = DateTime(2026, 12, 9);
+      final period = StatsPeriod.last30;
+      final span = period.span(now, monday, now);
+      expect(span, (start: DateTime(2026, 11, 10), end: now));
+      expect(period.shift(now, -1), DateTime(2026, 11, 9));
+      final previous = period.comparison(span, now)!.previous;
+      expect(calendarDays(previous), 30);
+      expect(previous.end, DateTime(2026, 11, 9));
+      expect(widgetBuckets(span, WidgetGrouping.auto), hasLength(30));
+      expect(
+        widgetBuckets(span, WidgetGrouping.week).first.end.weekday,
+        DateTime.sunday,
+      );
+    },
+  );
+
+  test('Computed values normalize units, retain zeros, and recalculate after edits', () async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = TrackerRepository(db, clock: () => day(5));
+    final workspace = ReviewWorkspace(
+      TaskRepository(db),
+      repo,
+      ReviewRepository(db),
+    );
+    TrackerDraft limit(String title, TrackerUnit unit) => TrackerDraft(
+      title: title,
+      kind: TrackerKind.limit,
+      icon: TrackerIcon.check,
+      unit: unit,
+      start: monday,
+      limit: 500,
+    );
+    await repo.create(limit('Water A', TrackerUnit.milliliters));
+    await repo.create(limit('Water B', TrackerUnit.liters));
+    await repo.create(draft(TrackerKind.numeric));
+    final [left, right, weight] = (await repo.read()).trackers;
+    expect(ComputedSource.compatible(left, weight), isFalse);
+    expect(ComputedSource.compatible(left, left), isFalse);
+    await repo.setValue(left.id, day(0), 0);
+    await repo.setValue(right.id, day(0), 0);
+    await repo.setValue(left.id, day(1), 200);
+    await repo.setValue(left.id, day(2), 500);
+    await repo.setValue(right.id, day(2), 1);
+
+    final initial = Statistics(await workspace.read(), day(4));
+    for (final (operation, expected) in [
+      (ComputedOperation.sum, 1500),
+      (ComputedOperation.difference, -500),
+      (ComputedOperation.mean, 750),
+    ]) {
+      final item = ComputedSource(
+        title: 'Combined',
+        leftId: left.id,
+        rightId: right.id,
+        operation: operation,
+      );
+      final parsed = ComputedSource.parse(item.toJson())!;
+      expect(parsed.series(initial, dates(0, 3)), [
+        (day: day(0), value: 0.0),
+        (day: day(2), value: expected.toDouble()),
+      ]);
+    }
+    final computed = ComputedSource(
+      title: 'Combined',
+      leftId: left.id,
+      rightId: right.id,
+      operation: ComputedOperation.sum,
+    );
+    final source = WidgetSource.fromComputed(computed, left.unit);
+    final definition = AnalyticsWidgetDefinition(
+      sourceId: computed.sourceId,
+      view: WidgetView.line,
+      measure: WidgetMeasure.total,
+    );
+    final before = widgetSnapshot(
+      definition,
+      source,
+      initial,
+      dates(0, 3),
+      StatsPeriod.last30,
+    );
+    expect(before.points.map((point) => point.value), [0, null, 1500, null]);
+    expect(before.toJson()['unit'], 'mL');
+    expect(before.toJson()['noData'], false);
+    expect(
+      AnalyticsWidgetDefinition.parse(definition.toJson())?.toJson(),
+      definition.toJson(),
+    );
+    await repo.setValue(right.id, day(2), 2);
+    final revised = Statistics(await workspace.read(), day(4));
+    final after = widgetSnapshot(
+      definition,
+      source,
+      revised,
+      dates(0, 3),
+      StatsPeriod.last30,
+    );
+    expect(after.value, 2500);
+    expect(source.value(revised, dates(3, 5), WidgetMeasure.total), isNull);
+  });
 }

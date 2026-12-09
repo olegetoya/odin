@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/day_picker.dart';
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
@@ -13,16 +12,20 @@ import '../today/dashboard.dart';
 import '../today/dashboard_grid.dart';
 import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
+import '../trackers/tracker_icon_picker.dart';
 import 'analytics_config.dart';
 import 'analytics_panels.dart';
+import 'analytics_widget.dart';
+import 'analytics_widget_card.dart';
+import 'analytics_widget_editor.dart';
 import 'charts.dart';
+import 'computed_source_editor.dart';
 import 'pin_editor.dart';
 import 'statistics.dart';
 
 enum _Tab {
   overview('Overview'),
-  tasks('Tasks'),
-  trackers('Trackers');
+  explore('Explore');
 
   const _Tab(this.label);
   final String label;
@@ -58,10 +61,53 @@ class InsightsPage extends StatefulWidget {
 
 class _InsightsPageState extends State<InsightsPage> {
   late final config = AnalyticsConfig(widget.db);
-  late Future<List<AnalyticsTile>> loading = config.layout();
+  late Future<({List<AnalyticsTile> tiles, bool legacy})> loading = config
+      .overview(OdinLayout.windows);
   List<AnalyticsTile>? saved, draft;
-  StatsPeriod period = StatsPeriod.week;
-  late DateTime anchor = localDay(widget.today);
+  List<WidgetPlacement>? draftPlacements;
+  List<String> order = [];
+  List<String>? draftOrder;
+  bool hasLegacy = false;
+  List<WidgetPlacement> placements = [];
+  List<AnalyticsWidgetDefinition> definitions = [];
+  List<ChartPin> pins = [];
+  List<ComputedSource> computed = [];
+  late Future<void> widgetLoading = _loadWidgets();
+
+  Future<void> _loadWidgets() async {
+    final windows = OdinLayout.windows;
+    final (
+      storedPlacements,
+      storedDefinitions,
+      storedPins,
+      storedComputed,
+      storedOrder,
+      legacy,
+    ) = await (
+      config.placements(windows),
+      config.definitions(),
+      config.pins(),
+      config.computedSources(),
+      config.overviewOrder(windows),
+      config.hasLegacyOverview(),
+    ).wait;
+    if (!mounted) return;
+    setState(() {
+      placements = storedPlacements;
+      definitions = storedDefinitions;
+      pins = storedPins;
+      computed = storedComputed;
+      order = storedOrder;
+      hasLegacy = legacy;
+    });
+  }
+
+  StatsPeriod period = StatsPeriod.last30;
+  DateTime? selectedAnchor;
+  DateTime get anchor => selectedAnchor ?? stats.today;
+  String? source;
+  String search = '';
+  bool allHabits = false;
   DateSpan? custom;
   _Tab tab = _Tab.overview;
   _Heat metric = _Heat.completion;
@@ -79,82 +125,208 @@ class _InsightsPageState extends State<InsightsPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Load shared definitions even when Explore is opened first.
+    final widgetData = widgetLoading;
     final range = span;
     final data = stats.totals(range);
-    return Column(
-      spacing: OdinLayout.gap,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = OdinLayout.windows && box.maxWidth >= 770;
+        final tabs = Wrap(
+          spacing: 12,
           children: [
             for (final item in _Tab.values)
-              ChoiceChip(
-                label: Text(item.label),
+              Semantics(
                 selected: tab == item,
-                onSelected: (_) => setState(() {
-                  tab = item;
-                  draft = null;
-                }),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: tab == item
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.transparent,
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                  child: TextButton(
+                    onPressed: saving
+                        ? null
+                        : () => setState(() {
+                            tab = item;
+                            draft = null;
+                            draftPlacements = null;
+                            draftOrder = null;
+                          }),
+                    child: Text(
+                      item.label,
+                      style: TextStyle(color: tab == item ? null : secondary),
+                    ),
+                  ),
+                ),
               ),
           ],
-        ),
-        Column(
-          spacing: 5,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        );
+        final actions = tab == _Tab.overview && draft == null
+            ? [
+                IconButton(
+                  tooltip: 'Customize Insights',
+                  icon: const Icon(Icons.tune),
+                  onPressed: saving ? null : _customize,
+                ),
+                IconButton(
+                  tooltip: 'Add widget',
+                  icon: const Icon(Icons.add),
+                  onPressed: saving ? null : _addWidget,
+                ),
+              ]
+            : <Widget>[];
+        return Column(
+          spacing: OdinLayout.gap,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Wrap(
-              spacing: 8,
-              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                for (final item in StatsPeriod.values)
-                  ChoiceChip(
-                    label: Text(item.label),
-                    selected: period == item,
-                    onSelected: (_) => _period(item),
-                  ),
+                tabs,
+                Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (wide)
+                      SizedBox(width: 248, child: _periodControl(range)),
+                    ...actions,
+                  ],
+                ),
               ],
             ),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              children: [
-                if (period != StatsPeriod.all && period != StatsPeriod.custom)
-                  IconButton(
-                    tooltip: 'Previous period',
-                    icon: const Icon(Icons.chevron_left),
-                    onPressed: period.shift(anchor, -1).year < 1
-                        ? null
-                        : () =>
-                              setState(() => anchor = period.shift(anchor, -1)),
-                  ),
-                Text(spanLabel(context, range)),
-                if (period != StatsPeriod.all &&
-                    period != StatsPeriod.custom) ...[
-                  IconButton(
-                    tooltip: 'Next period',
-                    icon: const Icon(Icons.chevron_right),
-                    onPressed: period.shift(anchor, 1).isAfter(stats.today)
-                        ? null
-                        : () =>
-                              setState(() => anchor = period.shift(anchor, 1)),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() => anchor = stats.today),
+            if (!wide && tab == _Tab.overview) _periodControl(range),
+            if (tab == _Tab.overview)
+              _overview(data)
+            else
+              FutureBuilder(
+                future: widgetData,
+                builder: (context, result) => _explore(data, wide),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _customize() async {
+    if (saving) return;
+    try {
+      final current = saved ?? (await loading).tiles;
+      await widgetLoading;
+      if (mounted && tab == _Tab.overview) {
+        setState(() {
+          draft = [...current];
+          draftPlacements = [...placements];
+          draftOrder = _orderedIds(current, placements);
+        });
+      }
+    } catch (_) {
+      _error('Could not load layout.');
+    }
+  }
+
+  Widget _periodControl(DateSpan range) {
+    final navigable = period != StatsPeriod.all && period != StatsPeriod.custom;
+    final previous = period.shift(anchor, -1);
+    final next = period.shift(anchor, 1);
+    final label = selectedAnchor == null
+        ? switch (period) {
+            StatsPeriod.week => 'This week',
+            StatsPeriod.month => 'This month',
+            StatsPeriod.year => 'This year',
+            _ => period.label,
+          }
+        : period.label;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: surface,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Previous period',
+            icon: const Icon(Icons.chevron_left),
+            onPressed:
+                navigable &&
+                    period
+                            .span(previous, stats.first, stats.today)
+                            .start
+                            .year >=
+                        1
+                ? () => setState(() => selectedAnchor = previous)
+                : null,
+          ),
+          Expanded(
+            child: PopupMenuButton<StatsPeriod>(
+              tooltip: 'Choose period',
+              onSelected: _period,
+              itemBuilder: (_) => [
+                if (selectedAnchor != null)
+                  PopupMenuItem(
+                    value: period,
                     child: const Text('Current period'),
                   ),
-                ],
+                for (final item in StatsPeriod.values)
+                  CheckedPopupMenuItem(
+                    value: item,
+                    checked: period == item,
+                    child: Text(item.label),
+                  ),
               ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Column(
+                  children: [
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      spanLabel(context, range),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: secondary, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ],
-        ),
-        switch (tab) {
-          _Tab.overview => _overview(data),
-          _Tab.tasks => _tasks(data),
-          _Tab.trackers => _trackers(),
-        },
-      ],
+          ),
+          IconButton(
+            tooltip: 'Next period',
+            icon: const Icon(Icons.chevron_right),
+            onPressed:
+                navigable &&
+                    selectedAnchor != null &&
+                    period
+                            .span(next, stats.first, stats.today)
+                            .start
+                            .compareTo(
+                              period
+                                  .span(stats.today, stats.first, stats.today)
+                                  .start,
+                            ) <=
+                        0
+                ? () => setState(
+                    () => selectedAnchor =
+                        period.shift(next, 0) == period.shift(stats.today, 0)
+                        ? null
+                        : next,
+                  )
+                : null,
+          ),
+        ],
+      ),
     );
   }
 
@@ -162,119 +334,660 @@ class _InsightsPageState extends State<InsightsPage> {
     if (next != StatsPeriod.custom) {
       setState(() {
         period = next;
-        anchor = stats.today;
+        selectedAnchor = null;
       });
       return;
     }
-    final start = await pickDay(
-      context,
-      custom?.start ?? span.start,
-      'Range start',
-    );
-    if (!mounted || start == null) return;
-    final end = await pickDay(context, custom?.end ?? stats.today, 'Range end');
-    if (!mounted || end == null) return;
+    final picked = await pickAnalyticsRange(context, custom ?? span);
+    if (!mounted || picked == null) return;
     setState(() {
       period = next;
-      custom = (start: earlier(start, end), end: later(start, end));
+      selectedAnchor = null;
+      custom = picked;
     });
   }
 
   Widget _overview(PeriodStatistics data) => FutureBuilder(
     future: loading,
     builder: (context, result) {
-      final current = saved ?? result.data;
+      final current = saved ?? result.data?.tiles;
       if (current == null) {
         return result.hasError
             ? TextButton(
-                onPressed: () => setState(() => loading = config.layout()),
+                onPressed: () => setState(
+                  () => loading = config.overview(OdinLayout.windows),
+                ),
                 child: const Text('Could not load layout. Retry'),
               )
             : const Center(child: CircularProgressIndicator());
       }
       final tiles = draft ?? current;
-      final hidden = AnalyticsPanel.values.where(
-        (item) => !tiles.any((t) => t.panel == item),
-      );
       return Column(
         spacing: OdinLayout.gap,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (draft == null)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () => setState(() => draft = [...current]),
-                icon: const Icon(Icons.tune),
-                label: const Text('Customize Insights'),
-              ),
+          if (draft != null)
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: saving ? null : _addWidget,
+                  child: const Text('Add widget'),
+                ),
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () => setState(() {
+                          draft = AnalyticsConfig.overviewDefaults();
+                          draftPlacements = [];
+                          draftOrder = [];
+                        }),
+                  child: const Text('Reset to default'),
+                ),
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () => setState(() {
+                          draft = null;
+                          draftPlacements = null;
+                          draftOrder = null;
+                        }),
+                  child: const Text('Cancel'),
+                ),
+                if (hasLegacy && result.data?.legacy != true)
+                  TextButton(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            try {
+                              final previous = await config.layout();
+                              if (!mounted || draft == null) return;
+                              setState(() {
+                                draft = previous;
+                                draftOrder = [
+                                  for (final tile in previous)
+                                    _panelId(tile.panel),
+                                  for (final placement in draftPlacements!)
+                                    _widgetId(placement.id),
+                                ];
+                              });
+                            } catch (_) {
+                              _error('Could not load previous layout.');
+                            }
+                          },
+                    child: const Text('Restore previous layout'),
+                  ),
+                FilledButton(
+                  onPressed: saving ? null : _saveLayout,
+                  child: const Text('Done'),
+                ),
+              ],
             )
-          else
-            Panel(
-              'Customize Insights',
-              Wrap(
-                spacing: 8,
-                children: [
-                  if (hidden.isNotEmpty)
-                    PopupMenuButton<AnalyticsPanel>(
-                      tooltip: 'Add panel',
-                      itemBuilder: (_) => [
-                        for (final item in hidden)
-                          PopupMenuItem(value: item, child: Text(item.label)),
-                      ],
-                      onSelected: (panel) => setState(
-                        () => draft!.add((
-                          panel: panel,
-                          width: PanelWidth.single,
-                        )),
-                      ),
-                      child: const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text('Add panel'),
-                      ),
-                    ),
-                  TextButton(
-                    onPressed: saving
-                        ? null
-                        : () => setState(
-                            () => draft = AnalyticsConfig.defaults(),
-                          ),
-                    child: const Text('Reset to default'),
-                  ),
-                  TextButton(
-                    onPressed: saving
-                        ? null
-                        : () => setState(() => draft = null),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: saving ? null : _saveLayout,
-                    child: const Text('Done'),
-                  ),
-                ],
-              ),
+          else if (saved == null && result.data?.legacy == true)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Using your previous Insights layout.'),
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () {
+                          setState(
+                            () => draft = AnalyticsConfig.overviewDefaults(),
+                          );
+                          _saveLayout();
+                        },
+                  child: const Text('Use new Overview'),
+                ),
+              ],
             ),
-          if (tiles.isEmpty) const Text('No panels on this dashboard.'),
-          DashboardGrid([
-            for (final (index, tile) in tiles.indexed)
-              (
-                id: ValueKey(tile.panel),
-                width: tile.width,
-                child: draft == null
-                    ? _panel(tile.panel, data)
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _panelControls(index, tile),
-                          IgnorePointer(child: _panel(tile.panel, data)),
-                        ],
-                      ),
+          _overviewGrid(tiles, data),
+          if (draft == null)
+            OutlinedButton.icon(
+              onPressed: saving ? null : _addWidget,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-          ]),
+              icon: const Icon(Icons.add),
+              label: const Text('Add widget'),
+            ),
         ],
       );
     },
   );
+
+  bool _isStandard(List<AnalyticsTile> tiles) {
+    final defaults = AnalyticsConfig.overviewDefaults();
+    return tiles.length == defaults.length &&
+        tiles.indexed.every((entry) => entry.$2 == defaults[entry.$1]);
+  }
+
+  Widget _standardOverview(PeriodStatistics data) => LayoutBuilder(
+    builder: (context, box) {
+      final defaults = AnalyticsConfig.overviewDefaults();
+      final scale = MediaQuery.textScalerOf(context).scale(1);
+      final desktop = OdinLayout.windows && box.maxWidth >= 760 * scale;
+      final columns = desktop
+          ? 4
+          : box.maxWidth >= 310 * scale
+          ? 2
+          : 1;
+      final chart = _panel(defaults[4].panel, data);
+      final habits = _panel(defaults[5].panel, data);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: OdinLayout.gap,
+        children: [
+          ..._metricRows([
+            for (final tile in defaults.take(4)) _panel(tile.panel, data),
+          ], columns),
+          if (desktop)
+            EqualHeightPanels(
+              first: chart,
+              second: habits,
+              secondWidth: (box.maxWidth - OdinLayout.gap) / 3,
+            )
+          else ...[
+            chart,
+            habits,
+          ],
+        ],
+      );
+    },
+  );
+
+  Iterable<Widget> _metricRows(List<Widget> cards, int columns) sync* {
+    for (var index = 0; index < cards.length; index += columns) {
+      final row = cards.skip(index).take(columns);
+      yield IntrinsicHeight(
+        child: Row(
+          spacing: OdinLayout.gap,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final card in row) Expanded(child: card),
+            for (var unused = row.length; unused < columns; unused++)
+              const Spacer(),
+          ],
+        ),
+      );
+    }
+  }
+
+  Future<void> _addWidget() async {
+    if (saving) return;
+    try {
+      final current = saved ?? (await loading).tiles;
+      await widgetLoading;
+      if (!mounted) return;
+      final choices = AnalyticsPanel.values.where(
+        (panel) =>
+            !(draft ?? current).any((tile) => tile.panel == panel) &&
+            (panel != AnalyticsPanel.reports ||
+                _hasReports(stats.totals(span))),
+      );
+      final stored = definitions.where(
+        (definition) => !(draftPlacements ?? placements).any(
+          (p) => p.id == definition.id && !p.hidden,
+        ),
+      );
+      final result = await showDialog<Object>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Add widget'),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'create'),
+              child: const Text('Create widget'),
+            ),
+            if (stored.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(24, 12, 24, 4),
+                child: Text('Saved widgets'),
+              ),
+            for (final definition in stored)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, definition),
+                child: Text(_definitionTitle(definition)),
+              ),
+            if (choices.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(24, 12, 24, 4),
+                child: Text('Ready to add'),
+              ),
+            for (final panel in choices)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, panel),
+                child: Text(panel.label),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || result == null) return;
+      if (result == 'create') {
+        await _editWidget();
+      } else if (result is AnalyticsWidgetDefinition) {
+        final next = [...(draftPlacements ?? placements)];
+        final index = next.indexWhere((p) => p.id == result.id);
+        if (index >= 0) {
+          next[index] = next[index].copyWith(hidden: false);
+        } else {
+          next.add(WidgetPlacement.forDefinition(result));
+        }
+        await _changePlacements(next);
+      } else if (result is AnalyticsPanel) {
+        final editing = draft != null;
+        setState(
+          () => draft = [
+            ...(draft ?? current),
+            (panel: result, width: PanelWidth.single),
+          ],
+        );
+        if (!editing) await _saveLayout();
+      }
+    } catch (_) {
+      _error('Could not open widget gallery.');
+    }
+  }
+
+  String _definitionTitle(AnalyticsWidgetDefinition definition) =>
+      definition.title.isEmpty
+      ? resolveWidgetSource(stats, definition.sourceId, computed)?.title ??
+            'Source unavailable'
+      : definition.title;
+
+  Future<void> _editWidget({
+    String? sourceId,
+    ChartKind? chart,
+    AnalyticsWidgetDefinition? existing,
+    bool directPin = false,
+  }) async {
+    if (saving) return;
+    final edit = await editAnalyticsWidget(
+      context,
+      stats,
+      span,
+      period,
+      sourceId: sourceId,
+      chart: chart,
+      existing: existing,
+      directPin: directPin,
+      computed: computed,
+    );
+    if (!mounted || edit == null) return;
+    final definition = edit.definition;
+    final pin = edit.alsoPin || directPin
+        ? await chooseWidgetPin(context, definition, stats, period, span)
+        : null;
+    if (!mounted || ((edit.alsoPin || directPin) && pin == null)) return;
+    await _writeWidgets(() async {
+      final place = existing == null && !directPin;
+      await config.saveWidget(
+        definition,
+        placeOnWindows: place && draftPlacements == null
+            ? OdinLayout.windows
+            : null,
+        pin: pin,
+      );
+      if (place && draftPlacements != null) {
+        draftPlacements!.add(WidgetPlacement.forDefinition(definition));
+      }
+    });
+  }
+
+  Future<void> _writeWidgets(Future<void> Function() write) async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      await write();
+      if (mounted) await (widgetLoading = _loadWidgets());
+    } catch (_) {
+      _error('Could not save widget changes.');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  void _error(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _changePlacements(List<WidgetPlacement> next) async {
+    if (draftPlacements != null) {
+      setState(() => draftPlacements = next);
+    } else {
+      await _writeWidgets(
+        () => config.savePlacements(OdinLayout.windows, next),
+      );
+    }
+  }
+
+  String _panelId(AnalyticsPanel panel) => 'panel:${panel.name}';
+  String _widgetId(String id) => 'widget:$id';
+
+  List<String> _orderedIds(
+    List<AnalyticsTile> tiles,
+    List<WidgetPlacement> current,
+  ) {
+    final remaining = {
+      for (final tile in tiles) _panelId(tile.panel),
+      for (final placement in current) _widgetId(placement.id),
+    };
+    return [
+      for (final id in draftOrder ?? order)
+        if (remaining.remove(id)) id,
+      ...remaining,
+    ];
+  }
+
+  void _moveOverview(String id, int offset) => setState(() {
+    final current = _orderedIds(draft!, draftPlacements!);
+    final index = current.indexOf(id);
+    current.insert(index + offset, current.removeAt(index));
+    draftOrder = current;
+  });
+
+  List<PopupMenuEntry<String>> _moveMenu(String id) {
+    final current = _orderedIds(draft!, draftPlacements!);
+    final index = current.indexOf(id);
+    return [
+      PopupMenuItem(
+        value: 'earlier',
+        enabled: index > 0,
+        child: const Text('Move earlier'),
+      ),
+      PopupMenuItem(
+        value: 'later',
+        enabled: index + 1 < current.length,
+        child: const Text('Move later'),
+      ),
+    ];
+  }
+
+  List<PanelWidth> _widths(bool metric) => [
+    if (metric) PanelWidth.single,
+    if (OdinLayout.windows) PanelWidth.wide,
+    PanelWidth.full,
+  ];
+
+  Widget _overviewGrid(List<AnalyticsTile> tiles, PeriodStatistics data) =>
+      FutureBuilder(
+        future: widgetLoading,
+        builder: (context, result) {
+          final current = draftPlacements ?? placements;
+          final ids = _orderedIds(tiles, current);
+          final standard =
+              draft == null &&
+              _isStandard(tiles) &&
+              tiles.indexed.every(
+                (entry) => ids[entry.$1] == _panelId(entry.$2.panel),
+              );
+          final cards =
+              <String, ({Widget child, PanelWidth width, bool compact})>{
+                if (!standard)
+                  for (final (index, tile) in tiles.indexed)
+                    _panelId(tile.panel): (
+                      width: tile.width,
+                      compact: tile.panel.compact,
+                      child: draft == null
+                          ? _panel(tile.panel, data)
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _panelControls(index, tile),
+                                IgnorePointer(child: _panel(tile.panel, data)),
+                              ],
+                            ),
+                    ),
+                for (final (index, placement) in current.indexed)
+                  if (!placement.hidden || draftPlacements != null)
+                    _widgetId(placement.id): _overviewCard(current, index),
+              };
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: OdinLayout.gap,
+            children: [
+              if (standard) _standardOverview(data),
+              if (result.hasError)
+                TextButton(
+                  onPressed: () =>
+                      setState(() => widgetLoading = _loadWidgets()),
+                  child: const Text('Could not load saved widgets. Retry'),
+                ),
+              if (cards.isNotEmpty)
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final scale = MediaQuery.textScalerOf(context).scale(1);
+                    final columns =
+                        OdinLayout.windows && box.maxWidth >= 760 * scale
+                        ? 4
+                        : box.maxWidth >= 310 * scale
+                        ? 2
+                        : 1;
+                    return Wrap(
+                      spacing: OdinLayout.gap,
+                      runSpacing: OdinLayout.gap,
+                      children: [
+                        for (final id in ids)
+                          if (cards[id] case final card?)
+                            SizedBox(
+                              key: ValueKey(id),
+                              width: _cardWidth(
+                                box.maxWidth,
+                                columns,
+                                card.width,
+                                card.compact,
+                              ),
+                              child: card.child,
+                            ),
+                      ],
+                    );
+                  },
+                ),
+            ],
+          );
+        },
+      );
+
+  ({Widget child, PanelWidth width, bool compact}) _overviewCard(
+    List<WidgetPlacement> current,
+    int index,
+  ) {
+    final placement = current[index];
+    final definition = definitions
+        .where((item) => item.id == placement.id)
+        .firstOrNull;
+    final menu = definition == null
+        ? null
+        : _savedMenu(definition, current, index);
+    final card = definition == null
+        ? Panel(
+            'Widget unavailable',
+            TextButton(
+              onPressed: () => _changePlacements([...current]..removeAt(index)),
+              child: const Text('Remove from Overview'),
+            ),
+          )
+        : placement.hidden
+        ? Panel(
+            _definitionTitle(definition),
+            const Text('Hidden'),
+            titleAction: menu,
+          )
+        : AnalyticsWidgetCard(
+            definition,
+            stats,
+            placement.resolve(definition, stats, span),
+            placement.period ?? definition.period ?? period,
+            computed: computed,
+            actions: menu,
+            openDay: widget.openDay,
+          );
+    return (
+      child: card,
+      width: placement.width,
+      compact: definition?.view == WidgetView.metric,
+    );
+  }
+
+  double _cardWidth(
+    double available,
+    int columns,
+    PanelWidth width,
+    bool compact,
+  ) {
+    if (width == PanelWidth.full || columns == 1 || columns == 2 && !compact) {
+      return available;
+    }
+    final units = width == PanelWidth.single && compact ? 1 : 2;
+    return (available + OdinLayout.gap) * units / columns - OdinLayout.gap;
+  }
+
+  Widget _savedMenu(
+    AnalyticsWidgetDefinition definition,
+    List<WidgetPlacement> current,
+    int index,
+  ) {
+    final placement = current[index];
+    final id = _widgetId(placement.id);
+    final editing = draftPlacements != null;
+    final pin = pins
+        .where(
+          (pin) =>
+              pin.definitionId == definition.id &&
+              pin.platform == AnalyticsConfig.platformName(OdinLayout.windows),
+        )
+        .firstOrNull;
+    return PopupMenuButton<String>(
+      tooltip: '${_definitionTitle(definition)} options',
+      enabled: !saving,
+      itemBuilder: (_) => [
+        if (!editing) ...[
+          const PopupMenuItem(value: 'edit', child: Text('Edit widget')),
+          const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+          const PopupMenuItem(value: 'expand', child: Text('Expand')),
+          if (pin == null)
+            const PopupMenuItem(value: 'pin', child: Text('Pin to Today'))
+          else ...[
+            const PopupMenuItem(
+              value: 'pin',
+              child: Text('Edit Today placement'),
+            ),
+            const PopupMenuItem(
+              value: 'unpin',
+              child: Text('Unpin from Today'),
+            ),
+          ],
+        ] else ...[
+          for (final width in _widths(definition.view == WidgetView.metric))
+            CheckedPopupMenuItem(
+              value: width.name,
+              checked: placement.width == width,
+              child: Text(width.label),
+            ),
+          const PopupMenuItem(
+            value: 'period',
+            child: Text('Set placement period'),
+          ),
+          ..._moveMenu(id),
+        ],
+        PopupMenuItem(
+          value: 'hide',
+          child: Text(placement.hidden ? 'Show widget' : 'Hide widget'),
+        ),
+        const PopupMenuItem(
+          value: 'remove',
+          child: Text('Remove from Overview'),
+        ),
+      ],
+      onSelected: (action) async {
+        switch (action) {
+          case 'edit':
+            await _editWidget(existing: definition);
+          case 'duplicate':
+            await _writeWidgets(
+              () => config.saveWidget(
+                definition.duplicate(),
+                placeOnWindows: OdinLayout.windows,
+              ),
+            );
+          case 'pin':
+            final selected = await chooseWidgetPin(
+              context,
+              definition,
+              stats,
+              period,
+              span,
+              existing: pin,
+            );
+            if (mounted && selected != null) {
+              await _writeWidgets(
+                () => config.saveWidget(definition, pin: selected),
+              );
+            }
+          case 'unpin':
+            await _writeWidgets(
+              () => config.unpinWidget(definition.id, OdinLayout.windows),
+            );
+          case 'expand':
+            await showDialog<void>(
+              context: context,
+              builder: (context) => AnalyticsDialog(
+                title: _definitionTitle(definition),
+                width: 720,
+                content: AnalyticsWidgetCard(
+                  definition,
+                  stats,
+                  placement.resolve(definition, stats, span),
+                  placement.period ?? definition.period ?? period,
+                  computed: computed,
+                  openDay: (date) {
+                    Navigator.pop(context);
+                    widget.openDay(date);
+                  },
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            );
+          case 'period':
+            final result = await chooseOverviewPeriod(
+              context,
+              placement,
+              placement.resolve(definition, stats, span),
+            );
+            if (!mounted || result == null || draftPlacements == null) return;
+            final next = [...current]..[index] = result;
+            await _changePlacements(next);
+          case 'earlier':
+          case 'later':
+            _moveOverview(id, action == 'earlier' ? -1 : 1);
+          default:
+            final next = [...current];
+            switch (action) {
+              case 'hide':
+                next[index] = placement.copyWith(hidden: !placement.hidden);
+              case 'remove':
+                next.removeAt(index);
+              default:
+                next[index] = placement.copyWith(
+                  width: PanelWidth.values.byName(action),
+                );
+            }
+            await _changePlacements(next);
+        }
+      },
+    );
+  }
 
   Widget _panelControls(int index, AnalyticsTile tile) => Material(
     color: raised,
@@ -288,39 +1001,31 @@ class _InsightsPageState extends State<InsightsPage> {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        IconButton(
-          tooltip: 'Move ${tile.panel.label} earlier',
-          icon: const Icon(Icons.arrow_upward, size: 18),
-          onPressed: saving || index == 0
-              ? null
-              : () => setState(
-                  () => draft!.insert(index - 1, draft!.removeAt(index)),
-                ),
-        ),
-        IconButton(
-          tooltip: 'Move ${tile.panel.label} later',
-          icon: const Icon(Icons.arrow_downward, size: 18),
-          onPressed: saving || index == draft!.length - 1
-              ? null
-              : () => setState(
-                  () => draft!.insert(index + 1, draft!.removeAt(index)),
-                ),
-        ),
         PopupMenuButton<String>(
           tooltip: 'Customize ${tile.panel.label}',
           enabled: !saving,
-          onSelected: (width) => setState(() {
-            if (width == 'hide') {
-              draft!.removeAt(index);
-            } else {
-              draft![index] = (
-                panel: tile.panel,
-                width: PanelWidth.values.byName(width),
-              );
+          onSelected: (action) {
+            switch (action) {
+              case 'earlier':
+              case 'later':
+                _moveOverview(
+                  _panelId(tile.panel),
+                  action == 'earlier' ? -1 : 1,
+                );
+              case 'hide':
+                setState(() => draft!.removeAt(index));
+              default:
+                setState(
+                  () => draft![index] = (
+                    panel: tile.panel,
+                    width: PanelWidth.values.byName(action),
+                  ),
+                );
             }
-          }),
+          },
           itemBuilder: (_) => [
-            for (final width in PanelWidth.values)
+            ..._moveMenu(_panelId(tile.panel)),
+            for (final width in _widths(tile.panel.compact))
               CheckedPopupMenuItem(
                 value: width.name,
                 checked: width == tile.width,
@@ -334,14 +1039,29 @@ class _InsightsPageState extends State<InsightsPage> {
   );
 
   Future<void> _saveLayout() async {
+    if (saving || draft == null) return;
     final layout = [...draft!];
+    final nextPlacements = draftPlacements;
+    final nextOrder = draftOrder == null
+        ? null
+        : _orderedIds(layout, nextPlacements!);
     setState(() => saving = true);
     try {
-      await config.saveLayout(layout);
+      await config.db.transaction(() async {
+        await config.saveOverview(OdinLayout.windows, layout);
+        if (nextPlacements case final next?) {
+          await config.savePlacements(OdinLayout.windows, next);
+          await config.saveOverviewOrder(OdinLayout.windows, nextOrder ?? []);
+        }
+      });
       if (mounted) {
         setState(() {
           saved = layout;
           draft = null;
+          placements = nextPlacements ?? placements;
+          if (nextOrder != null) order = nextOrder;
+          draftPlacements = null;
+          draftOrder = null;
         });
       }
     } catch (_) {
@@ -356,6 +1076,48 @@ class _InsightsPageState extends State<InsightsPage> {
   }
 
   Widget _panel(AnalyticsPanel panel, PeriodStatistics data) => switch (panel) {
+    AnalyticsPanel.completion => MetricCard(
+      'Task completion',
+      percent(data.completion),
+      compact: true,
+      detail: '${data.tasks.completed} / ${data.tasks.planned} tasks',
+    ),
+    AnalyticsPanel.completed => _completedMetric(data),
+    AnalyticsPanel.adherence => MetricCard(
+      'Habit adherence',
+      percent(data.adherence),
+      compact: true,
+      detail:
+          '${data.dailyDone + data.weeklyMet} / ${data.dailyDue + data.weeklyDue} daily marks + weekly goals',
+    ),
+    AnalyticsPanel.perfect => MetricCard(
+      'Perfect days',
+      '${data.perfect}',
+      compact: true,
+      detail: 'of ${data.days} elapsed days',
+    ),
+    AnalyticsPanel.completedTrend => Panel(
+      'Completed tasks',
+      taskTrend(context, stats, span, ChartKind.bar, compact: true),
+      titleAction: _widgetMenu(AnalyticsPanel.completedTrend),
+      trailingTitleAction: true,
+      headerGap: 6,
+    ),
+    AnalyticsPanel.performance => _performance(),
+    AnalyticsPanel.coverage => MetricCard(
+      'Data coverage',
+      '${data.covered} / ${data.days}',
+      detail: 'Days with recorded facts',
+    ),
+    AnalyticsPanel.reports =>
+      _hasReports(data)
+          ? MetricCard(
+              'Report consistency',
+              percent(data.reportCoverage),
+              detail:
+                  '${data.requiredReports} / ${data.expectedReports} scheduled reports',
+            )
+          : const SizedBox.shrink(),
     AnalyticsPanel.metrics => _metrics(data),
     AnalyticsPanel.board => _board(data),
     AnalyticsPanel.trend => Panel(
@@ -366,6 +1128,139 @@ class _InsightsPageState extends State<InsightsPage> {
     AnalyticsPanel.goals => _goals(data),
     AnalyticsPanel.observations => _observations(data),
   };
+
+  bool _hasReports(PeriodStatistics data) =>
+      data.expectedReports > 0 || data.reports > 0;
+
+  Widget _completedMetric(PeriodStatistics data) {
+    final comparison = period.comparison(span, stats.today);
+    String? detail;
+    if (comparison != null && !comparison.previous.end.isBefore(stats.first)) {
+      final previous = stats.taskCounts(comparison.previous);
+      final current = stats.taskCounts(comparison.current);
+      final delta = current.completed - previous.completed;
+      detail = '${delta > 0 ? '+' : ''}$delta vs previous period';
+      if (comparison.current != stats.elapsed(span)) {
+        detail +=
+            '\n${spanLabel(context, comparison.current)} vs ${spanLabel(context, comparison.previous)}';
+      }
+    }
+    return MetricCard(
+      'Completed tasks',
+      '${data.tasks.completed}',
+      detail: detail,
+      compact: true,
+    );
+  }
+
+  Widget _widgetMenu(AnalyticsPanel panel) => PopupMenuButton<String>(
+    tooltip: '${panel.label} options',
+    itemBuilder: (_) => [
+      const PopupMenuItem(value: 'expand', child: Text('Expand')),
+      if (panel == AnalyticsPanel.completedTrend)
+        const PopupMenuItem(value: 'pin', child: Text('Pin to Today')),
+      const PopupMenuItem(value: 'hide', child: Text('Hide widget')),
+    ],
+    onSelected: (action) async {
+      switch (action) {
+        case 'pin':
+          await _editWidget(
+            sourceId: GeneralSource.tasks.id,
+            chart: ChartKind.bar,
+            directPin: true,
+          );
+        case 'expand':
+          await showDialog<void>(
+            context: context,
+            builder: (context) => AnalyticsDialog(
+              title: panel.label,
+              width: 660,
+              content: panel == AnalyticsPanel.performance
+                  ? _habitRows(
+                      OdinLayout.todayLimit,
+                      expanded: true,
+                      canToggle: false,
+                    )
+                  : taskTrend(context, stats, span, ChartKind.bar),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          );
+        case 'hide':
+          final current = saved ?? (await loading).tiles;
+          if (!mounted) return;
+          setState(
+            () => draft = current.where((tile) => tile.panel != panel).toList(),
+          );
+          await _saveLayout();
+      }
+    },
+  );
+
+  Widget _performance({bool showMenu = true}) => Panel(
+    'Habit performance',
+    _habitRows(OdinLayout.todayLimit, expanded: allHabits),
+    titleAction: showMenu ? _widgetMenu(AnalyticsPanel.performance) : null,
+    trailingTitleAction: true,
+    headerGap: 6,
+  );
+
+  Widget _habitRows(
+    int limit, {
+    required bool expanded,
+    bool canToggle = true,
+  }) {
+    final habits = [
+      for (final habit in trackers.where((t) => t.kind.habit))
+        if (stats.tracker(habit, span) case final value when value.eligible > 0)
+          value,
+    ];
+    if (habits.isEmpty) return const Text('No habits in this period.');
+    return Column(
+      spacing: 12,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final habit in habits.take(expanded ? habits.length : limit))
+          Builder(
+            builder: (context) {
+              final weeks = habit.weeks.where((week) => week.eligible);
+              final rate = habit.tracker.kind == TrackerKind.weekly
+                  ? fraction(
+                      weeks.where((w) => w.count >= w.target).length,
+                      weeks.length,
+                    )
+                  : fraction(habit.positive, habit.eligible);
+              final accent = Theme.of(context).colorScheme.primary;
+              return Column(
+                spacing: 6,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(habit.tracker.title)),
+                      const SizedBox(width: 8),
+                      Text(percent(rate), style: TextStyle(color: accent)),
+                    ],
+                  ),
+                  if (rate != null)
+                    LinearProgressIndicator(value: rate, minHeight: 5),
+                ],
+              );
+            },
+          ),
+        if (habits.length > limit && canToggle)
+          Center(
+            child: TextButton(
+              onPressed: () => setState(() => allHabits = !allHabits),
+              child: Text(expanded ? 'Show less' : 'Show all'),
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _metrics(
     PeriodStatistics data, {
@@ -739,7 +1634,10 @@ class _InsightsPageState extends State<InsightsPage> {
               ],
             ),
           ),
-        _panel(AnalyticsPanel.trend, data),
+        Panel(
+          'Completed tasks',
+          taskTrend(context, stats, span, ChartKind.bar),
+        ),
       ],
     );
   }
@@ -767,6 +1665,252 @@ class _InsightsPageState extends State<InsightsPage> {
     }),
   );
 
+  Widget _explore(PeriodStatistics data, bool wide) {
+    final selected = source ?? (wide ? 'tasks' : null);
+    final query = search.trim().toLowerCase();
+    final groups = [
+      (
+        'General statistics',
+        [
+          ('tasks', 'Tasks', TrackerIcon.check, null as Tracker?),
+          ('habits', 'Habits', TrackerIcon.target, null),
+          ('daily', 'Daily performance', TrackerIcon.calendar, null),
+        ],
+      ),
+      (
+        'Your trackers',
+        [
+          for (final archived in [false, true])
+            for (final item in trackers.where(
+              (item) => (item.archived != null) == archived,
+            ))
+              ('tracker:${item.id}', item.title, item.icon, item),
+        ],
+      ),
+      (
+        'Saved computed sources',
+        [
+          for (final item in computed)
+            (item.sourceId, item.title, TrackerIcon.sigma, null),
+        ],
+      ),
+    ];
+    final sources = groups.expand((group) => group.$2);
+    final list = Panel(
+      'Sources',
+      Column(
+        spacing: 8,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            initialValue: search,
+            decoration: const InputDecoration(hintText: 'Search sources'),
+            onChanged: (value) => setState(() => search = value),
+          ),
+          for (final (group, entries) in groups)
+            if (entries.any(
+              (entry) => entry.$2.toLowerCase().contains(query),
+            )) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(group, style: const TextStyle(color: secondary)),
+              ),
+              for (final (id, name, icon, item) in entries)
+                if (name.toLowerCase().contains(query))
+                  ListTile(
+                    selected: wide && selected == id,
+                    selectedTileColor: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: .1),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    leading: TrackerGlyph(icon, size: 20),
+                    title: Text(name),
+                    subtitle: item == null
+                        ? null
+                        : Text(
+                            '${item.kind.label}${item.archived == null ? '' : ' · Archived'}',
+                          ),
+                    trailing: wide ? null : const Icon(Icons.chevron_right),
+                    onTap: () => setState(() {
+                      source = id;
+                      trackerId = item?.id;
+                      chartKind = null;
+                      compareId = null;
+                      rolling = null;
+                    }),
+                  ),
+            ],
+          TextButton.icon(
+            onPressed: saving
+                ? null
+                : () async {
+                    final result = await createComputedSource(
+                      context,
+                      stats,
+                      span,
+                    );
+                    if (!mounted || result == null) return;
+                    await _writeWidgets(() => config.addComputedSource(result));
+                    if (mounted &&
+                        computed.any((item) => item.id == result.id)) {
+                      setState(() {
+                        source = result.sourceId;
+                        chartKind = null;
+                      });
+                    }
+                  },
+            icon: const Icon(Icons.add),
+            label: const Text('Create computed source'),
+          ),
+          if (!sources.any((entry) => entry.$2.toLowerCase().contains(query)))
+            const Text('No matching sources.'),
+        ],
+      ),
+    );
+    if (selected == null) return list;
+    final label =
+        sources.where((entry) => entry.$1 == selected).firstOrNull?.$2 ??
+        'Source unavailable';
+    final editorSource = switch (selected) {
+      'tasks' => GeneralSource.tasks.id,
+      'habits' => GeneralSource.habitRate.id,
+      'daily' => GeneralSource.perfect.id,
+      _ => selected,
+    };
+    final editorChart =
+        chartKind ??
+        switch (selected) {
+          'tasks' => ChartKind.bar,
+          'habits' || 'daily' => null,
+          _ when selected.startsWith('computed:') => ChartKind.line,
+          _ =>
+            tracker?.kind == TrackerKind.weekly
+                ? null
+                : tracker == null
+                ? null
+                : trackerCharts(tracker!).firstOrNull,
+        };
+    final detail = Column(
+      spacing: OdinLayout.gap,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (!wide)
+              IconButton(
+                tooltip: 'Back to sources',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => setState(() => source = null),
+              ),
+            Text(label, style: Theme.of(context).textTheme.headlineSmall),
+          ],
+        ),
+        if (!wide) _periodControl(span),
+        Wrap(
+          spacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: saving
+                  ? null
+                  : () =>
+                        _editWidget(sourceId: editorSource, chart: editorChart),
+              icon: const Icon(Icons.add),
+              label: const Text('Create widget'),
+            ),
+            TextButton.icon(
+              onPressed: saving
+                  ? null
+                  : () => _editWidget(
+                      sourceId: editorSource,
+                      chart: editorChart,
+                      directPin: true,
+                    ),
+              icon: const Icon(Icons.push_pin_outlined),
+              label: const Text('Pin to Today'),
+            ),
+          ],
+        ),
+        switch (selected) {
+          'tasks' => _tasks(data),
+          'habits' => Column(
+            spacing: OdinLayout.gap,
+            children: [
+              _panel(AnalyticsPanel.adherence, data),
+              _performance(showMenu: false),
+              _goals(data),
+            ],
+          ),
+          'daily' => Column(
+            spacing: OdinLayout.gap,
+            children: [
+              _panel(AnalyticsPanel.perfect, data),
+              _panel(AnalyticsPanel.coverage, data),
+              if (_hasReports(data)) _panel(AnalyticsPanel.reports, data),
+              _board(data),
+              _observations(data),
+            ],
+          ),
+          _ when selected.startsWith('computed:') => _computedDetail(selected),
+          _ =>
+            trackerId != null && trackers.any((t) => t.id == trackerId)
+                ? _trackers()
+                : const Text('This source is unavailable.'),
+        },
+      ],
+    );
+    if (!wide) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && source != null) setState(() => source = null);
+        },
+        child: detail,
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: OdinLayout.gap,
+      children: [
+        SizedBox(width: 264, child: list),
+        Expanded(child: detail),
+      ],
+    );
+  }
+
+  Widget _computedDetail(String id) {
+    final definition = computed
+        .where((item) => item.sourceId == id)
+        .firstOrNull;
+    final operands = definition?.operands(stats);
+    if (definition == null || operands == null) {
+      return const Text('One or more source trackers are unavailable.');
+    }
+    final (left, right) = operands;
+    final count = definition.series(stats, span).length;
+    return Column(
+      spacing: OdinLayout.gap,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('${definition.operation.label} · ${left.title}, ${right.title}'),
+        Text(
+          '$count / ${calendarDays(stats.elapsed(span))} days with both values',
+        ),
+        AnalyticsWidgetCard(
+          AnalyticsWidgetDefinition(
+            id: 'preview',
+            sourceId: id,
+            view: WidgetView.line,
+            measure: WidgetMeasure.total,
+          ),
+          stats,
+          span,
+          period,
+          computed: computed,
+        ),
+      ],
+    );
+  }
+
   Widget _trackers() {
     final item = tracker;
     if (item == null) {
@@ -791,81 +1935,140 @@ class _InsightsPageState extends State<InsightsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: OdinLayout.gap,
       children: [
-        _trackerPicker(),
-        if (selected == null)
-          TrackerDetails(stats, item, span, key: ValueKey((item.id, span)))
-        else
-          PanelPair(
-            Panel(
-              'Tracker chart',
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
+        _trackerMetrics(item),
+        if (selected != null)
+          Panel(
+            'Tracker chart',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                Wrap(
+                  spacing: 7,
+                  runSpacing: 4,
+                  children: [
+                    for (final kind in allowed)
+                      ChoiceChip(
+                        label: Text(kind.label),
+                        selected: kind == selected,
+                        onSelected: (_) => setState(() => chartKind = kind),
+                      ),
+                  ],
+                ),
+                if (rollingAvailable && selected == ChartKind.line)
                   Wrap(
                     spacing: 7,
                     runSpacing: 4,
                     children: [
-                      for (final kind in allowed)
-                        ChoiceChip(
-                          label: Text(kind.label),
-                          selected: kind == selected,
-                          onSelected: (_) => setState(() => chartKind = kind),
+                      for (final days in [7, 30, 90])
+                        FilterChip(
+                          label: Text('$days-day average'),
+                          selected: rolling == days,
+                          onSelected: (checked) =>
+                              setState(() => rolling = checked ? days : null),
                         ),
                     ],
                   ),
-                  if (rollingAvailable && selected == ChartKind.line)
-                    Wrap(
-                      spacing: 7,
-                      runSpacing: 4,
-                      children: [
-                        for (final days in [7, 30, 90])
-                          FilterChip(
-                            label: Text('$days-day average'),
-                            selected: rolling == days,
-                            onSelected: (checked) =>
-                                setState(() => rolling = checked ? days : null),
-                          ),
-                      ],
+                if (rollingAvailable &&
+                    compatible.isNotEmpty &&
+                    selected != ChartKind.histogram)
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(compareId),
+                    initialValue: compareId ?? '',
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Combine with',
                     ),
-                  if (rollingAvailable &&
-                      compatible.isNotEmpty &&
-                      selected != ChartKind.histogram)
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(compareId),
-                      initialValue: compareId ?? '',
-                      decoration: const InputDecoration(
-                        labelText: 'Combine with',
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('One series'),
                       ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text('One series'),
+                      for (final t in compatible)
+                        DropdownMenuItem(
+                          value: t.id,
+                          child: Text(t.title, overflow: TextOverflow.ellipsis),
                         ),
-                        for (final t in compatible)
-                          DropdownMenuItem(value: t.id, child: Text(t.title)),
-                      ],
-                      onChanged: (value) => setState(() => compareId = value),
-                    ),
-                  trackerChart(
-                    context,
-                    stats,
-                    item,
-                    span,
-                    selected,
-                    compare: compatible
-                        .where((t) => t.id == compareId)
-                        .firstOrNull,
-                    movingDays: selected == ChartKind.line ? rolling : null,
+                    ],
+                    onChanged: (value) => setState(() => compareId = value),
                   ),
-                ],
-              ),
-              titleAction: _pinAction(item, selected),
+                trackerChart(
+                  context,
+                  stats,
+                  item,
+                  span,
+                  selected,
+                  compare: compatible
+                      .where((t) => t.id == compareId)
+                      .firstOrNull,
+                  movingDays: selected == ChartKind.line ? rolling : null,
+                ),
+              ],
             ),
-            TrackerDetails(stats, item, span, key: ValueKey((item.id, span))),
+            titleAction: item.kind == TrackerKind.weekly
+                ? _pinAction(item, selected)
+                : null,
           ),
+        TrackerDetails(stats, item, span, key: ValueKey((item.id, span))),
       ],
     );
+  }
+
+  Widget _trackerMetrics(Tracker item) {
+    final source = WidgetSource.tracker(item);
+    final measures = switch (item.kind) {
+      TrackerKind.counter || TrackerKind.duration => [
+        WidgetMeasure.total,
+        WidgetMeasure.average,
+        WidgetMeasure.maximum,
+      ],
+      TrackerKind.numeric || TrackerKind.rating => [
+        WidgetMeasure.latest,
+        WidgetMeasure.average,
+        WidgetMeasure.maximum,
+      ],
+      TrackerKind.limit => [WidgetMeasure.limitRate, WidgetMeasure.violations],
+      TrackerKind.daily || TrackerKind.weekly => [
+        WidgetMeasure.rate,
+        WidgetMeasure.currentStreak,
+        WidgetMeasure.bestStreak,
+      ],
+      TrackerKind.boolean => [WidgetMeasure.rate, WidgetMeasure.positive],
+      TrackerKind.time => [WidgetMeasure.latest, WidgetMeasure.average],
+      TrackerKind.text => [WidgetMeasure.count],
+    };
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        final columns = box.maxWidth >= 630 * scale && measures.length >= 3
+            ? 3
+            : box.maxWidth >= 310 * scale && measures.length >= 2
+            ? 2
+            : 1;
+        return Column(
+          spacing: OdinLayout.gap,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: _metricRows([
+            for (final measure in measures)
+              MetricCard(
+                measure.label,
+                _trackerValue(source, measure),
+                compact: true,
+              ),
+          ], columns).toList(),
+        );
+      },
+    );
+  }
+
+  String _trackerValue(WidgetSource source, WidgetMeasure measure) {
+    final value = source.value(stats, span, measure);
+    if (value == null) return 'N/A';
+    if (source.tracker?.kind == TrackerKind.time) {
+      return timeOfDay(value.round() % 1440).format(context);
+    }
+    final unit = source.unit(measure);
+    return '${shortNumber(value)}${unit == '%' || unit.isEmpty ? unit : ' $unit'}';
   }
 
   Widget _pinAction([Tracker? tracker, ChartKind? chart]) => IconButton(

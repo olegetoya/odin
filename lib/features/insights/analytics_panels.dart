@@ -34,8 +34,9 @@ Widget taskTrend(
   BuildContext context,
   Statistics stats,
   DateSpan span,
-  ChartKind kind,
-) {
+  ChartKind kind, {
+  bool compact = false,
+}) {
   final windows = buckets(stats.elapsed(span));
   final values = windows.map(stats.taskCounts).toList();
   if (kind == ChartKind.histogram) {
@@ -65,25 +66,45 @@ Widget taskTrend(
     ],
     kind: kind,
     unit: 'Tasks',
+    compact: compact,
+    integralScale: true,
   );
 }
 
-Widget histogram(List<double> values, String unit) {
+Widget histogram(List<double> values, String unit, {int? bins}) {
   if (values.isEmpty) return const Text('No recorded values for this period.');
   final start = values.reduce(math.min);
   final end = values.reduce(math.max);
-  final length = start == end ? 1 : math.min(8, math.max(2, values.length));
-  final step = start == end ? 1.0 : (end - start) / length;
+  final scale = (end - start).isFinite ? 1.0 : math.max(start.abs(), end.abs());
+  final low = start / scale;
+  final high = end / scale;
+  final desired = bins ?? math.min(8, math.max(2, values.length));
+  final extent = high - low;
+  final length = extent == 0 || extent / desired == 0 ? 1 : desired;
   final counts = List.filled(length, 0.0);
   for (final item in values) {
-    counts[((item - start) / step).floor().clamp(0, length - 1)]++;
+    final bin = length == 1
+        ? 0
+        : (((item / scale - low) / extent) * length).floor().clamp(
+            0,
+            length - 1,
+          );
+    counts[bin]++;
   }
+  String boundary(int index) {
+    final ratio = index / length;
+    final value = start * (1 - ratio) + end * ratio;
+    return value.abs() >= 1e9 || extent / length < .01
+        ? value.toStringAsPrecision(12)
+        : shortNumber(value);
+  }
+
   return DataChart(
     [
       for (var index = 0; index < length; index++)
         length == 1
             ? shortNumber(start)
-            : '${shortNumber(start + step * index)}–${shortNumber(start + step * (index + 1))}',
+            : '[${boundary(index)}, ${boundary(index + 1)}${index + 1 == length ? ']' : ')'}',
     ],
     [(name: 'Observations', values: counts)],
     unit: unit,

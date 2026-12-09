@@ -6,6 +6,7 @@ import 'package:odin/app/layout.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task_repository.dart';
+import 'package:odin/features/insights/statistics.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 import 'package:odin/features/today/dashboard.dart';
 
@@ -74,17 +75,25 @@ void main() {
           await showWorkspace(tester, size, comfortable: comfortable);
           for (final name in destinations) {
             if (name != 'Today') {
-              final button =
-                  name == 'Settings' &&
-                      size.width < OdinLayout.sidebarBreakpoint
+              final desktop = size.width >= OdinLayout.sidebarBreakpoint;
+              final button = desktop
+                  ? find.widgetWithText(ListTile, name)
+                  : name == 'Settings'
                   ? find.byTooltip('Settings')
-                  : find.text(name).last;
+                  : find.byWidgetPredicate(
+                      (widget) =>
+                          widget is NavigationDestination &&
+                          widget.label == name,
+                    );
               await tester.tap(button);
               await tester.pumpAndSettle();
             }
             expect(find.text(name), findsWidgets);
-            if (name == 'Today' || name == 'Insights') {
+            if (name == 'Today') {
               checkBoard(tester, comfortable);
+            } else if (name == 'Insights') {
+              expect(find.text('Last 30 days'), findsOneWidget);
+              expect(find.byType(ActivityBoard), findsNothing);
             }
             for (final state in tester.stateList<ScrollableState>(
               find.byType(Scrollable),
@@ -116,16 +125,17 @@ void main() {
       await showWorkspace(tester, const Size(1280, 720), dpr: dpr);
       await tester.tap(find.text('Insights'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Year'));
+      await tester.tap(find.byTooltip('Choose period'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<StatsPeriod>, 'Year'),
+      );
       await tester.pumpAndSettle();
       for (final width in [1024.0, 761.0, 759.0, 393.0, 760.0, 1280.0]) {
         tester.view.physicalSize = Size(width, 720) * dpr;
         await tester.pumpAndSettle();
-        final chip = tester.widget<ChoiceChip>(
-          find.widgetWithText(ChoiceChip, 'Year'),
-        );
-        expect(chip.selected, isTrue);
-        checkBoard(tester, false);
+        expect(find.text('This year'), findsOneWidget);
+        expect(find.byTooltip('Choose period'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
     });

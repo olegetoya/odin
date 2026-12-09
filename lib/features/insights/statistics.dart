@@ -27,6 +27,7 @@ bool inSpan(DateTime day, DateSpan span) =>
     !day.isBefore(span.start) && !day.isAfter(span.end);
 
 enum StatsPeriod {
+  last30('Last 30 days'),
   day('Day'),
   week('Week'),
   month('Month'),
@@ -38,6 +39,7 @@ enum StatsPeriod {
   final String label;
 
   DateTime shift(DateTime date, int offset) => switch (this) {
+    last30 => localDay(date, offset * 30),
     day => localDay(date, offset),
     week => localDay(weekStart(date), offset * 7),
     month => DateTime(date.year, date.month + offset),
@@ -51,6 +53,7 @@ enum StatsPeriod {
     DateTime today, [
     DateSpan? customRange,
   ]) {
+    if (this == last30) return (start: localDay(anchor, -29), end: anchor);
     if (this == all) return (start: first, end: today);
     if (this == custom) return customRange ?? (start: today, end: today);
     final start = shift(anchor, 0);
@@ -88,13 +91,14 @@ enum StatsPeriod {
 }
 
 class Statistics {
-  Statistics(this.facts, DateTime now) : today = localDay(now);
+  Statistics(this.facts, DateTime now) : today = localDay(now), asOf = now;
   final ReviewFacts facts;
-  final DateTime today;
+  final DateTime today, asOf;
   final _days = <DateTime, DayReviewSummary>{};
   final _taskCounts = <DateSpan, TaskCounts>{};
   final _totals = <DateSpan, PeriodStatistics>{};
-  final _trackers = <(String, DateSpan), TrackerStatistics>{};
+  final _trackers = <(String, DateSpan, bool), TrackerStatistics>{};
+  final _orderedEntries = <String, List<MapEntry<DateTime, TrackerEntry>>>{};
 
   static final _snapshots = Expando<Statistics>();
   factory Statistics.cached(ReviewFacts facts, DateTime now) {
@@ -119,11 +123,20 @@ class Statistics {
 
   TaskCounts taskCounts(DateSpan range) => _taskCounts.putIfAbsent(range, () {
     var planned = 0, completed = 0, moved = 0;
-    for (final entry in facts.tasks.days.entries) {
-      if (!inSpan(entry.key, elapsed(range))) continue;
-      planned += entry.value.length;
-      completed += entry.value.where((task) => task.done).length;
-      moved += entry.value.where((task) => task.movedTo != null).length;
+    final span = elapsed(range);
+    final dates = facts.tasks.days;
+    final length = calendarDays(span);
+    final selected = length < dates.length
+        ? Iterable<DateTime>.generate(
+            length,
+            (offset) => localDay(span.start, offset),
+          )
+        : dates.keys.where((date) => inSpan(date, span));
+    for (final date in selected) {
+      final entries = facts.tasks.on(date);
+      planned += entries.length;
+      completed += entries.where((task) => task.done).length;
+      moved += entries.where((task) => task.movedTo != null).length;
     }
     return (planned: planned, completed: completed, moved: moved);
   });
@@ -188,7 +201,8 @@ class Statistics {
     }
     final weekly = [
       for (final item in facts.trackers.trackers)
-        if (item.kind == TrackerKind.weekly) ...tracker(item, span).weeks,
+        if (item.kind == TrackerKind.weekly)
+          ...tracker(item, span, includeProgress: false).weeks,
     ].where((week) => week.eligible).toList();
     return PeriodStatistics(
       tasks: (planned: planned, completed: completed, moved: moved),
@@ -209,19 +223,29 @@ class Statistics {
 
   TrackerStatistics tracker(
     Tracker tracker,
-    DateSpan range,
-  ) => _trackers.putIfAbsent((tracker.id, range), () {
+    DateSpan range, {
+    bool includeProgress = true,
+  }) => _trackers.putIfAbsent((tracker.id, range, includeProgress), () {
     final span = (
       start: later(range.start, tracker.start),
       end: earlier(earlier(today, range.end), tracker.archived ?? today),
     );
     final raw =
         facts.trackers.entries[tracker.id] ?? const <DateTime, TrackerEntry>{};
+    final ordered = _orderedEntries.putIfAbsent(
+      tracker.id,
+      () =>
+          raw.entries.where((row) => row.value.value != null).toList()
+            ..sort((a, b) => a.key.compareTo(b.key)),
+    );
     final entries = [
-      for (final row in raw.entries)
-        if (inSpan(row.key, span) && row.value.value != null)
-          (day: row.key, value: row.value.value!),
-    ]..sort((a, b) => a.day.compareTo(b.day));
+      for (
+        var i = _lowerBound(ordered, span.start);
+        i < ordered.length && !ordered[i].key.isAfter(span.end);
+        i++
+      )
+        (day: ordered[i].key, value: ordered[i].value.value!),
+    ];
     var eligible = calendarDays(span);
     var positive = entries.where((e) => e.value == true).length;
     if (tracker.kind == TrackerKind.daily) {
@@ -273,7 +297,10 @@ class Statistics {
       for (final e in entries)
         if (e.value is num) (day: e.day, value: (e.value as num).toDouble()),
     ];
-    final hasProgress = tracker.kind.habit && !span.end.isBefore(tracker.start);
+    final hasProgress =
+        includeProgress &&
+        tracker.kind.habit &&
+        !span.end.isBefore(tracker.start);
     return TrackerStatistics(
       tracker: tracker,
       span: span,
@@ -295,6 +322,19 @@ class Statistics {
     )).numbers;
     return rollingMean(series, days).where((p) => inSpan(p.day, span)).toList();
   }
+}
+
+int _lowerBound(List<MapEntry<DateTime, TrackerEntry>> entries, DateTime day) {
+  var start = 0, end = entries.length;
+  while (start < end) {
+    final middle = (start + end) ~/ 2;
+    if (entries[middle].key.isBefore(day)) {
+      start = middle + 1;
+    } else {
+      end = middle;
+    }
+  }
+  return start;
 }
 
 class PeriodStatistics {

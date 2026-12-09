@@ -271,6 +271,7 @@ class _TodayPageState extends State<TodayPage> {
             Statistics.cached(facts, now),
             AnalyticsConfig(workspace.tasks.db),
             editing: editing,
+            openDay: openDay,
           ),
         ],
       );
