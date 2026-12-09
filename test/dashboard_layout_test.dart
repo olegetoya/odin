@@ -321,22 +321,16 @@ void main() {
       await tap(tester, find.text('Show less'));
       expect(find.text('Habit 5'), findsNothing);
 
-      await tap(tester, find.byTooltip('Task actions'));
-      expect(find.text('Select tasks'), findsNothing);
-      expect(find.text('Copy plan'), findsNothing);
-      expect(find.text('Quick add'), findsOneWidget);
-      await tap(tester, find.text('Add task'));
+      await tap(tester, find.byTooltip('Add task'));
       expect(find.byType(TextFormField), findsOneWidget);
+      expect(find.text('Quick add'), findsNothing);
       await tap(tester, find.text('Cancel'));
-      await tap(tester, find.byTooltip('Task actions'));
-      await tap(tester, find.text('Open in Calendar'));
+      await tap(tester, find.widgetWithText(ListTile, 'Calendar'));
       expect(find.text('Open item 5'), findsNothing);
-      expect(find.text('Add task'), findsOneWidget);
+      expect(find.byTooltip('Add task'), findsOneWidget);
       await tap(tester, find.text('Show all tasks'));
       expect(find.text('Open item 5'), findsOneWidget);
-      await tap(tester, find.byTooltip('Task actions'));
-      expect(find.text('Copy plan'), findsOneWidget);
-      expect(find.text('Select tasks'), findsOneWidget);
+      expect(find.byTooltip('Select tasks'), findsOneWidget);
     },
   );
 

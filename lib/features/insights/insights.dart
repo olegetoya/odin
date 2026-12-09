@@ -1392,7 +1392,7 @@ class _InsightsPageState extends State<InsightsPage> {
           end: end,
           visibleWeeks: weeks,
           legend:
-              '· Future   — No plan   ◦ No data   R Rest   F Frozen\n'
+              '· Future   — No plan   ◦ No data   F Frozen\n'
               '$scale · Hold a cell for details',
           detailFor: (date) => _cell(selected, date, maxCount, boardSpan),
         ),
@@ -1486,15 +1486,12 @@ class _InsightsPageState extends State<InsightsPage> {
     }
     final marker = condition.frozen
         ? 'F'
-        : condition.rest != null
-        ? 'R'
         : intensity != null
         ? ''
         : status == 'No plan'
         ? '—'
         : '◦';
     if (condition.frozen) status = 'Frozen · $status';
-    if (condition.rest != null) status = 'Rest · $status';
     return (status: status, intensity: intensity, marker: marker);
   }
 
@@ -1607,7 +1604,6 @@ class _InsightsPageState extends State<InsightsPage> {
               Text('Planned ${data.tasks.planned}'),
               Text('Completed ${data.tasks.completed}'),
               Text('Incomplete ${data.tasks.planned - data.tasks.completed}'),
-              Text('Moved ${data.tasks.moved}'),
               Text(
                 'Daily load ${data.days == 0 ? 'N/A' : shortNumber(data.tasks.planned / data.days)}',
               ),

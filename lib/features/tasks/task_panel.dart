@@ -1,12 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/day_picker.dart';
 import '../../app/layout.dart';
 
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
-import '../../core/day.dart';
 import 'task.dart';
 import 'task_dialogs.dart';
 import 'task_repository.dart';
@@ -26,22 +24,6 @@ class TaskActions {
         ? null
         : (message: undoMessage, restore: repository.undo),
   );
-
-  Future<void> move(BuildContext context, DateTime day, Set<String> ids) async {
-    final target = await pickDay(
-      context,
-      localDay(day, 1),
-      'Move tasks to',
-      exclude: day,
-      shortcutsFrom: repository.today,
-    );
-    if (!context.mounted || target == null || target == day) return;
-    await run(
-      context,
-      () => repository.move(day, target, ids),
-      undoMessage: ids.length == 1 ? 'Task moved' : 'Tasks moved',
-    );
-  }
 }
 
 class TaskPanel extends StatefulWidget {
@@ -49,12 +31,10 @@ class TaskPanel extends StatefulWidget {
     this.day,
     this.items,
     this.actions, {
-    this.openCalendar,
     this.preview = false,
     super.key,
   });
 
-  final VoidCallback? openCalendar;
   final bool preview;
 
   final DateTime day;
@@ -67,51 +47,14 @@ class TaskPanel extends StatefulWidget {
 
 class _TaskPanelState extends State<TaskPanel> {
   bool expanded = false;
-  bool get compact => widget.openCalendar != null;
   bool selecting = false;
   final selected = <String>{};
 
   TaskRepository get repo => widget.actions.repository;
   DateTime get day => widget.day;
 
-  Future<void> saveTask([Task? task]) async {
-    final draft = await editTask(context, task);
-    if (!mounted || draft == null) return;
-    await widget.actions.run(
-      context,
-      () => task == null ? repo.add(day, [draft]) : repo.edit(task, draft),
-    );
-  }
-
-  Future<void> quickAdd() async {
-    final drafts = await quickAddTasks(context);
-    if (mounted && drafts != null) {
-      await widget.actions.run(
-        context,
-        () => repo.add(day, drafts),
-        undoMessage: drafts.length > 1 ? 'Tasks added' : null,
-      );
-    }
-  }
-
-  Future<void> copyPlan() async {
-    final source = await pickDay(
-      context,
-      localDay(day, -1),
-      'Copy plan from',
-      exclude: day,
-    );
-    if (!mounted || source == null) return;
-    await widget.actions.run(context, () async {
-      final result = await repo.copy(source, day);
-      if (mounted && result == null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('No tasks on that date.')));
-      }
-      return result;
-    }, undoMessage: 'Plan copied');
-  }
+  Future<void> saveTask([Task? task]) =>
+      showTaskEditor(context, repo, day, task: task);
 
   void endSelection() => setState(() {
     selecting = false;
@@ -121,56 +64,17 @@ class _TaskPanelState extends State<TaskPanel> {
   @override
   Widget build(BuildContext context) {
     final items = displayTasks(widget.items);
-    final active = items.where((task) => task.movedTo == null).toList();
-    final complete = active.where((task) => task.done).toList();
+    final complete = items.where((task) => task.done).length;
     final limit = OdinLayout.todayLimit;
     if (items.length <= limit) expanded = false;
-    final visible = items.take(
-      (!compact && !widget.preview) || expanded || selecting
-          ? items.length
-          : limit,
-    );
-    final ordered = visible.where((task) => task.movedTo == null).toList();
-    final moved = visible.where((task) => task.movedTo != null);
+    final ordered = items
+        .take(!widget.preview || expanded || selecting ? items.length : limit)
+        .toList();
     final disclosure = TextButton(
       onPressed: () => setState(() => expanded = !expanded),
       child: Text(expanded ? 'Show less' : 'Show all tasks'),
     );
-    if (compact) {
-      return Panel(
-        'Tasks',
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (items.isEmpty) const Text('No tasks planned.'),
-            for (final task in visible)
-              if (task.movedTo == null) _row(task, 0) else _moved(task),
-            if (items.length > limit) disclosure,
-          ],
-        ),
-        detail: '${complete.length} / ${items.length}',
-        titleAction: PopupMenuButton<String>(
-          tooltip: 'Task actions',
-          icon: const Icon(Icons.more_horiz),
-          onSelected: (action) {
-            switch (action) {
-              case 'add':
-                saveTask();
-              case 'quick':
-                quickAdd();
-              case 'calendar':
-                widget.openCalendar!();
-            }
-          },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'add', child: Text('Add task')),
-            PopupMenuItem(value: 'quick', child: Text('Quick add')),
-            PopupMenuItem(value: 'calendar', child: Text('Open in Calendar')),
-          ],
-        ),
-      );
-    }
-    final picked = active.where((task) => selected.contains(task.id)).toList();
+    final picked = items.where((task) => selected.contains(task.id)).toList();
     final pickedIds = picked.map((task) => task.id).toSet();
     return Panel(
       'Tasks',
@@ -182,18 +86,9 @@ class _TaskPanelState extends State<TaskPanel> {
               children: [
                 TextButton(
                   onPressed: () => setState(
-                    () => selected.addAll(active.map((task) => task.id)),
+                    () => selected.addAll(items.map((task) => task.id)),
                   ),
                   child: const Text('Select all'),
-                ),
-                TextButton(
-                  onPressed: picked.isEmpty || picked.any((task) => task.done)
-                      ? null
-                      : () async {
-                          await widget.actions.move(context, day, pickedIds);
-                          if (mounted) endSelection();
-                        },
-                  child: const Text('Move selected'),
                 ),
                 TextButton(
                   onPressed: picked.isEmpty
@@ -213,45 +108,6 @@ class _TaskPanelState extends State<TaskPanel> {
                   child: const Text('Cancel'),
                 ),
               ],
-            )
-          else
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                TextButton.icon(
-                  onPressed: saveTask,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add task'),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Task actions',
-                  onSelected: (action) {
-                    switch (action) {
-                      case 'quick':
-                        quickAdd();
-                      case 'copy':
-                        copyPlan();
-                      case 'select':
-                        setState(() => selecting = true);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: 'quick',
-                      child: Text('Quick add'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'copy',
-                      child: Text('Copy plan'),
-                    ),
-                    if (active.isNotEmpty)
-                      const PopupMenuItem(
-                        value: 'select',
-                        child: Text('Select tasks'),
-                      ),
-                  ],
-                ),
-              ],
             ),
           if (items.isEmpty) const Text('No tasks planned.'),
           if (ordered.isNotEmpty)
@@ -262,7 +118,7 @@ class _TaskPanelState extends State<TaskPanel> {
               buildDefaultDragHandles: false,
               onReorderItem: (from, to) {
                 final task = ordered[from];
-                final remaining = [...active]..removeAt(from);
+                final remaining = [...ordered]..removeAt(from);
                 final index = remaining
                     .take(to)
                     .where(
@@ -280,22 +136,25 @@ class _TaskPanelState extends State<TaskPanel> {
                 for (final (index, task) in ordered.indexed) _row(task, index),
               ],
             ),
-          for (final task in moved) _moved(task),
           if (widget.preview && !selecting && items.length > limit) disclosure,
         ],
       ),
-      detail: '${complete.length} / ${items.length}',
+      detail: '$complete / ${items.length}',
+      trailingTitleAction: true,
+      titleAction: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (items.isNotEmpty && !selecting)
+            IconButton(
+              tooltip: 'Select tasks',
+              onPressed: () => setState(() => selecting = true),
+              icon: const Icon(Icons.checklist),
+            ),
+          AddTaskButton(saveTask),
+        ],
+      ),
     );
   }
-
-  Widget _moved(Task task) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: const Icon(Icons.event_repeat),
-    title: Text(task.title, maxLines: compact ? 2 : null),
-    subtitle: Text(
-      'Moved to ${MaterialLocalizations.of(context).formatMediumDate(task.movedTo!)}',
-    ),
-  );
 
   Widget _row(Task task, int index) {
     final start = task.startMinute;
@@ -322,8 +181,8 @@ class _TaskPanelState extends State<TaskPanel> {
       ),
       title: Text(
         task.title,
-        maxLines: compact ? 2 : null,
-        overflow: compact ? TextOverflow.ellipsis : null,
+        maxLines: widget.preview ? 2 : null,
+        overflow: widget.preview ? TextOverflow.ellipsis : null,
         style: TextStyle(
           decoration: task.done ? TextDecoration.lineThrough : null,
           color: task.done ? secondary : null,
@@ -333,7 +192,12 @@ class _TaskPanelState extends State<TaskPanel> {
           ? null
           : Text(
               [
-                timeOfDay(start).format(context),
+                formatTaskTime(
+                  context,
+                  start,
+                  task.endMinute,
+                  task.endsNextDay,
+                ),
                 if (reminder != null) '$reminder min before',
               ].join(' · '),
             ),
@@ -341,10 +205,8 @@ class _TaskPanelState extends State<TaskPanel> {
           ? () => setState(() {
               if (!selected.add(task.id)) selected.remove(task.id);
             })
-          : compact
-          ? null
           : () => saveTask(task),
-      trailing: selecting || compact
+      trailing: selecting
           ? null
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -355,8 +217,6 @@ class _TaskPanelState extends State<TaskPanel> {
                     switch (action) {
                       case 'edit':
                         saveTask(task);
-                      case 'move':
-                        widget.actions.move(context, day, {task.id});
                       case 'delete':
                         widget.actions.run(
                           context,
@@ -367,8 +227,6 @@ class _TaskPanelState extends State<TaskPanel> {
                   },
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    if (task.pending)
-                      const PopupMenuItem(value: 'move', child: Text('Move')),
                     const PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),

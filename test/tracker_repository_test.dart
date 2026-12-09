@@ -138,66 +138,51 @@ void main() {
       );
     });
 
-    test(
-      'Rest scopes remain distinct and historical rest cannot be rewritten',
-      () async {
-        final tracker = await create(draft(TrackerKind.daily));
-        now = day(1);
-        await repository.setValue(tracker.id, day(0), true);
-        final rest = await repository.setRest(day(1), RestScope.tasksAndHabits);
-        await repository.setRest(day(3), RestScope.tasks);
-        expect(await repository.setRest(day(0), RestScope.tasks), isNull);
-        now = day(2);
-        await repository.setValue(tracker.id, now, true);
-        expect(await repository.undo(rest!), isFalse);
-        expect(await repository.setRest(day(1), null), isNull);
-        var data = await repository.read();
-        expect(data.conditions(day(1)).allowsPerfectDay, isFalse);
-        expect(data.conditions(day(3)).tasksExcused, isTrue);
-        expect(data.conditions(day(3)).dailyHabitsExcused, isFalse);
-        expect((await progress(tracker)).current, 2);
-        now = day(4);
-        expect((await progress(tracker)).current, 0);
-        data = await repository.read();
-        expect(data.conditions(day(4)).allowsPerfectDay, isTrue);
-      },
-    );
+    test('Legacy protected misses preserve historical daily streaks', () async {
+      final tracker = await create(draft(TrackerKind.daily));
+      now = day(2);
+      await repository.setValue(tracker.id, day(0), true);
+      await db.customStatement(
+        'INSERT INTO legacy_habit_protection VALUES (?)',
+        [dayKey(day(1))],
+      );
+      await repository.setValue(tracker.id, now, true);
+      expect((await progress(tracker)).current, 2);
+      now = day(4);
+      expect((await progress(tracker)).current, 0);
+    });
 
-    test(
-      'Illness pauses all daily streaks and every touched weekly period',
-      () async {
-        final daily = await create(draft(TrackerKind.daily));
-        final second = await create(draft(TrackerKind.daily));
-        final weekly = await create(draft(TrackerKind.weekly, target: 1));
-        now = day(5);
-        await repository.setValue(daily.id, now, true);
-        await repository.setValue(second.id, now, true);
-        await repository.setValue(weekly.id, now, true);
-        now = day(6);
-        await repository.setFreeze(true);
-        expect(await repository.setFreeze(true), isNull);
-        now = day(9);
-        await repository.setValue(weekly.id, now, true);
-        expect((await progress(weekly)).weekFrozen, isTrue);
-        expect((await progress(weekly)).current, 0);
-        expect((await progress(second)).current, 1);
-        await repository.setFreeze(false);
-        expect(await repository.setFreeze(false), isNull);
-        final conditions = await repository.read();
-        expect(conditions.freezeActive, isFalse);
-        expect(conditions.conditions(day(9)).frozen, isTrue);
-        expect(conditions.conditions(day(10)).frozen, isFalse);
-        expect(conditions.conditions(day(9)).allowsPerfectDay, isFalse);
-        now = day(10);
-        await repository.setValue(daily.id, now, true);
-        expect((await progress(daily)).current, 2);
-        now = day(14);
-        await repository.setValue(weekly.id, now, true);
-        final stats = await progress(weekly);
-        expect((stats.current, stats.best, stats.total), (1, 1, 3));
-        expect((await repository.read()).illness, hasLength(1));
-      },
-    );
+    test('Freeze protects only misses and counts real weekly goals', () async {
+      final daily = await create(draft(TrackerKind.daily));
+      final second = await create(draft(TrackerKind.daily));
+      final weekly = await create(draft(TrackerKind.weekly, target: 1));
+      now = day(5);
+      await repository.setValue(daily.id, now, true);
+      await repository.setValue(second.id, now, true);
+      await repository.setValue(weekly.id, now, true);
+      now = day(6);
+      await repository.setFreeze(true);
+      expect(await repository.setFreeze(true), isNull);
+      now = day(9);
+      await repository.setValue(weekly.id, now, true);
+      expect((await progress(weekly)).weekFrozen, isFalse);
+      expect((await progress(weekly)).current, 2);
+      expect((await progress(second)).current, 1);
+      await repository.setFreeze(false);
+      expect(await repository.setFreeze(false), isNull);
+      final conditions = await repository.read();
+      expect(conditions.freezeActive, isFalse);
+      expect(conditions.conditions(day(9)).frozen, isTrue);
+      expect(conditions.conditions(day(10)).frozen, isFalse);
+      now = day(10);
+      await repository.setValue(daily.id, now, true);
+      expect((await progress(daily)).current, 2);
+      now = day(14);
+      await repository.setValue(weekly.id, now, true);
+      final stats = await progress(weekly);
+      expect((stats.current, stats.best, stats.total), (3, 3, 3));
+      expect((await repository.read()).illness, hasLength(1));
+    });
 
     test('Archive, ordering and undo preserve data for past dates', () async {
       final first = await create(

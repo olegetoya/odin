@@ -200,14 +200,6 @@ enum TrackerIcon {
       values.where((icon) => icon.name == id).firstOrNull ?? check;
 }
 
-enum RestScope {
-  tasks('Rest from tasks'),
-  tasksAndHabits('Rest from tasks and habits');
-
-  const RestScope(this.label);
-  final String label;
-}
-
 class TrackerDraft {
   static const defaultTarget = 1;
   static const defaultCompletionXp = 10;
@@ -287,10 +279,11 @@ bool freezeEnabled(Map<String, int> preferences) =>
     preferences[freezePreference] != 0;
 
 class IllnessPeriod {
-  const IllnessPeriod(this.start, this.end, [this.reason]);
+  const IllnessPeriod(this.start, this.end, [this.reason, this.legacyBefore]);
   final DateTime start;
   final DateTime? end;
   final String? reason;
+  final DateTime? legacyBefore;
 
   bool contains(DateTime day) =>
       !day.isBefore(start) && (end == null || day.isBefore(end!));
@@ -300,13 +293,10 @@ class IllnessPeriod {
 }
 
 class DayConditions {
-  const DayConditions(this.rest, this.frozen);
+  const DayConditions(this.frozen, this.legacyProtection);
 
-  final RestScope? rest;
-  final bool frozen;
-  bool get tasksExcused => rest != null;
-  bool get dailyHabitsExcused => frozen || rest == RestScope.tasksAndHabits;
-  bool get allowsPerfectDay => !tasksExcused && !frozen;
+  final bool frozen, legacyProtection;
+  bool get protected => frozen || legacyProtection;
 }
 
 class TrackerSnapshot {
@@ -314,14 +304,14 @@ class TrackerSnapshot {
     required this.trackers,
     required this.entries,
     required this.goals,
-    required this.restDays,
+    this.legacyProtection = const {},
     required this.illness,
   });
 
   final List<Tracker> trackers;
   final Map<String, Map<DateTime, TrackerEntry>> entries;
   final Map<String, List<TrackerGoal>> goals;
-  final Map<DateTime, RestScope> restDays;
+  final Set<DateTime> legacyProtection;
   final List<IllnessPeriod> illness;
 
   bool get freezeActive => illness.any((period) => period.end == null);
@@ -337,11 +327,56 @@ class TrackerSnapshot {
         (goal) => !goal.effective.isAfter(day),
       );
 
+  bool protectsMiss(Tracker tracker, DateTime day) =>
+      conditions(day).protected && value(tracker, day) != true;
+
+  ({int count, int target, bool neutral, bool eligible}) weeklyHabit(
+    Tracker tracker,
+    DateTime monday,
+    DateTime through,
+    DateTime today,
+  ) {
+    final sunday = localDay(monday, 6);
+    final from = monday.isBefore(tracker.start) ? tracker.start : monday;
+    final end = sunday.isAfter(through) ? through : sunday;
+    final target = goal(tracker, end)?.target ?? 1;
+    var count = 0, capacity = 0, applicable = 0;
+    for (var day = from; !day.isAfter(end); day = localDay(day, 1)) {
+      if (!tracker.covers(day)) continue;
+      applicable++;
+      if (value(tracker, day) == true) {
+        count++;
+        capacity++;
+      } else if (!conditions(day).frozen) {
+        capacity++;
+      }
+    }
+    final closed =
+        end == sunday &&
+        end.isBefore(today) &&
+        (tracker.archived == null || !end.isAfter(tracker.archived!));
+    final legacy = illness.any(
+      (period) =>
+          period.legacyBefore != null &&
+          sunday.isBefore(period.legacyBefore!) &&
+          period.overlaps(from, end),
+    );
+    final neutral =
+        legacy ||
+        closed && count < target && applicable >= target && capacity < target;
+    return (
+      count: count,
+      target: target,
+      neutral: neutral,
+      eligible: !neutral && (count >= target || closed && applicable >= target),
+    );
+  }
+
   DayConditions conditions(DateTime day) {
     final date = localDay(day);
     return DayConditions(
-      restDays[date],
       illness.any((period) => period.contains(date)),
+      legacyProtection.contains(date),
     );
   }
 }

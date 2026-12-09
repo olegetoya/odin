@@ -167,7 +167,7 @@ Widget trackerChart(
         date = localDay(date, 1)
       ) {
         if (tracker.kind == TrackerKind.daily &&
-            stats.facts.trackers.conditions(date).dailyHabitsExcused) {
+            stats.facts.trackers.protectsMiss(tracker, date)) {
           continue;
         }
         final index =
@@ -411,10 +411,12 @@ class _EntryHistoryState extends State<_EntryHistory> {
         final date = localDay(span.end, -i);
         final conditions = widget.stats.facts.trackers.conditions(date);
         final value = widget.stats.facts.trackers.value(tracker, date) == true;
-        final label = kind == TrackerKind.daily && conditions.dailyHabitsExcused
+        final label =
+            kind == TrackerKind.daily &&
+                widget.stats.facts.trackers.protectsMiss(tracker, date)
             ? conditions.frozen
                   ? 'Frozen'
-                  : 'Rest'
+                  : 'Protected'
             : value
             ? 'Yes'
             : 'No';

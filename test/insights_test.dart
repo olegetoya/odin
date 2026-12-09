@@ -38,43 +38,49 @@ TrackerDraft draft(TrackerKind kind, {int target = 1}) => TrackerDraft(
 );
 
 void main() {
-  test('Weighted task completion preserves transfers, excludes future plans and re-reads edited facts', () async {
-    final db = OdinDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final tasks = TaskRepository(db);
-    final reviews = ReviewRepository(db, clock: () => day(2));
-    final trackers = TrackerRepository(db);
-    final workspace = ReviewWorkspace(tasks, trackers, reviews);
-    await tasks.add(day(0), [
-      const TaskDraft('A'),
-      const TaskDraft('B'),
-      const TaskDraft('C'),
-    ]);
-    await tasks.add(day(1), [const TaskDraft('D')]);
-    await tasks.add(day(5), [const TaskDraft('Future')]);
-    final items = (await tasks.read()).on(monday);
-    await tasks.complete(items[0], true);
-    await tasks.complete((await tasks.read()).on(day(1)).single, true);
-    await tasks.move(day(0), day(5), {items[1].id});
-    final initial = Statistics(await workspace.read(), day(2));
-    final result = initial.totals(dates(0, 6));
-    expect(result.tasks, (planned: 4, completed: 2, moved: 1));
-    expect(result.completion, .5);
-    expect(result.perfect, 1);
-    expect(result.expectedReports, 0);
-    expect(result.days, 3);
-    expect(initial.totals(dates(4, 6)).completion, isNull);
-    expect(initial.totals(dates(-3, -1)).completion, isNull);
-    await tasks.complete(
-      (await tasks.read())
-          .on(monday)
-          .firstWhere((task) => task.id == items[2].id),
-      true,
-    );
-    final revised = Statistics(await workspace.read(), day(2));
-    expect(revised.totals(dates(0, 6)).completion, .75);
-    expect(initial.totals(dates(0, 6)).completion, .5);
-  });
+  test(
+    'Weighted task completion excludes future plans and re-reads edited facts',
+    () async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final tasks = TaskRepository(db);
+      final reviews = ReviewRepository(db, clock: () => day(2));
+      final trackers = TrackerRepository(db);
+      final workspace = ReviewWorkspace(tasks, trackers, reviews);
+      await tasks.add(day(0), [
+        const TaskDraft('A'),
+        const TaskDraft('B'),
+        const TaskDraft('C'),
+      ]);
+      await tasks.add(day(1), [const TaskDraft('D')]);
+      await tasks.add(day(5), [const TaskDraft('Future')]);
+      final items = (await tasks.read()).on(monday);
+      await tasks.complete(items[0], true);
+      await tasks.complete((await tasks.read()).on(day(1)).single, true);
+      await db.customStatement('UPDATE tasks SET moved_to = ? WHERE id = ?', [
+        '2026-12-12',
+        items[1].id,
+      ]);
+      final initial = Statistics(await workspace.read(), day(2));
+      final result = initial.totals(dates(0, 6));
+      expect(result.tasks, (planned: 4, completed: 2));
+      expect(result.completion, .5);
+      expect(result.perfect, 1);
+      expect(result.expectedReports, 0);
+      expect(result.days, 3);
+      expect(initial.totals(dates(4, 6)).completion, isNull);
+      expect(initial.totals(dates(-3, -1)).completion, isNull);
+      await tasks.complete(
+        (await tasks.read())
+            .on(monday)
+            .firstWhere((task) => task.id == items[2].id),
+        true,
+      );
+      final revised = Statistics(await workspace.read(), day(2));
+      expect(revised.totals(dates(0, 6)).completion, .75);
+      expect(initial.totals(dates(0, 6)).completion, .5);
+    },
+  );
 
   test('Tracker coverage respects rest, freeze, archive, historical goal versions and explicit zero', () async {
     final db = OdinDatabase(NativeDatabase.memory());
@@ -100,7 +106,9 @@ void main() {
     await repo.setValue(daily.id, day(0), true);
     await repo.setValue(numeric.id, day(0), 0);
     await repo.edit(weekly.id, draft(TrackerKind.weekly, target: 3));
-    await repo.setRest(day(1), RestScope.tasksAndHabits);
+    await db.customStatement(
+      "INSERT INTO legacy_habit_protection VALUES ('2026-12-08')",
+    );
     clock = day(2);
     await repo.setFreeze(true, reason: '休息');
     await repo.setFreeze(false);
@@ -123,10 +131,10 @@ void main() {
     expect(stats.tracker(numeric, dates(1, 3)).average, isNull);
     final weeks = stats.tracker(weekly, dates(0, 13)).weeks;
     expect(weeks.map((w) => (w.count, w.target, w.frozen, w.eligible)), [
-      (1, 1, true, false),
+      (1, 1, false, true),
       (3, 3, false, true),
     ]);
-    expect(stats.totals(dates(0, 13)).weeklyMet, 1);
+    expect(stats.totals(dates(0, 13)).weeklyMet, 2);
   });
 
   test(

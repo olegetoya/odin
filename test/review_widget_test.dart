@@ -191,11 +191,11 @@ void main() {
       await tap(tester, find.byTooltip('Day actions'));
       await tap(tester, find.text('Weekly planning'));
       expect(find.byType(ChoiceChip), findsNWidgets(7));
-      await tap(tester, find.byTooltip('Task actions'));
-      await tap(tester, find.text('Quick add'));
-      await tester.enterText(find.byType(TextField), 'Plan one\nPlan two');
-      await tester.pump();
-      await tap(tester, find.text('Add tasks'));
+      for (final name in ['Plan one', 'Plan two']) {
+        await tap(tester, find.byTooltip('Add task'));
+        await tester.enterText(find.byType(TextField), name);
+        await tap(tester, find.widgetWithText(FilledButton, 'Add task'));
+      }
       final week = weekStart(now);
       expect((await tasks.read()).on(week).map((task) => task.title), [
         'Plan one',

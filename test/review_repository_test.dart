@@ -112,7 +112,7 @@ void main() {
       expect(events, hasLength(1));
     });
 
-    test('No plan, skipped days, missed tasks, rest and illness have distinct statuses', () async {
+    test('Freeze keeps report and task statuses independent', () async {
       final daily = await create(TrackerKind.daily, monday);
       await tasks.add(date(1), [const TaskDraft('Missed task')]);
       await trackers.setValue(daily.id, date(1), false);
@@ -121,8 +121,6 @@ void main() {
       await workspace.finishDay(date(2), clock);
       await reviews.checkIn(date(3), ReviewMood.bad);
       clock = date(4);
-      await trackers.setRest(date(4), RestScope.tasks);
-      await trackers.setRest(date(5), RestScope.tasksAndHabits);
       expect(await workspace.finishDay(date(5), clock), isFalse);
       clock = date(6);
       expect(await workspace.finishDay(date(5), clock), isTrue);
@@ -136,9 +134,9 @@ void main() {
           DayStatus.failed,
           DayStatus.unplanned,
           DayStatus.unconfirmed,
-          DayStatus.rest,
-          DayStatus.rest,
-          DayStatus.frozen,
+          DayStatus.missed,
+          DayStatus.unplanned,
+          DayStatus.unplanned,
         ],
       );
       expect(facts.on(date(-3)).status(clock, monday), DayStatus.unplanned);
@@ -187,7 +185,7 @@ void main() {
       ]);
       final source = (await tasks.read()).on(monday);
       await tasks.complete(source.first, true);
-      await tasks.move(monday, date(7), {source.last.id});
+      await tasks.add(date(7), [const TaskDraft('Independent task')]);
       await trackers.setValue(weekly.id, monday, true);
       await trackers.setValue(weekly.id, date(2), true);
       await workspace.finishDay(monday, clock);

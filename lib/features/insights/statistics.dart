@@ -14,7 +14,7 @@ typedef GoalWeek = ({
   bool frozen,
   bool eligible,
 });
-typedef TaskCounts = ({int planned, int completed, int moved});
+typedef TaskCounts = ({int planned, int completed});
 
 int calendarDays(DateSpan span) {
   DateTime utc(DateTime d) => DateTime.utc(d.year, d.month, d.day);
@@ -122,7 +122,7 @@ class Statistics {
       _days.putIfAbsent(date, () => facts.on(date));
 
   TaskCounts taskCounts(DateSpan range) => _taskCounts.putIfAbsent(range, () {
-    var planned = 0, completed = 0, moved = 0;
+    var planned = 0, completed = 0;
     final span = elapsed(range);
     final dates = facts.tasks.days;
     final length = calendarDays(span);
@@ -136,16 +136,14 @@ class Statistics {
       final entries = facts.tasks.on(date);
       planned += entries.length;
       completed += entries.where((task) => task.done).length;
-      moved += entries.where((task) => task.movedTo != null).length;
     }
-    return (planned: planned, completed: completed, moved: moved);
+    return (planned: planned, completed: completed);
   });
 
   PeriodStatistics totals(DateSpan range) => _totals.putIfAbsent(range, () {
     final span = elapsed(range);
     var planned = 0,
         completed = 0,
-        moved = 0,
         covered = 0,
         perfect = 0,
         plannedDays = 0,
@@ -154,10 +152,7 @@ class Statistics {
         expected = 0,
         reports = 0,
         requiredReports = 0;
-    final weekdays = List.generate(
-      7,
-      (_) => (planned: 0, completed: 0, moved: 0),
-    );
+    final weekdays = List.generate(7, (_) => (planned: 0, completed: 0));
     for (
       var date = later(first, span.start);
       !date.isAfter(span.end);
@@ -167,13 +162,9 @@ class Statistics {
       final condition = facts.trackers.conditions(date);
       final count = summary.tasks.length;
       final done = summary.completeTasks;
-      final transfers = summary.tasks
-          .where((task) => task.movedTo != null)
-          .length;
       planned += count;
       completed += done;
-      moved += transfers;
-      if (summary.hasData || condition.rest != null || condition.frozen) {
+      if (summary.hasData || condition.frozen) {
         covered++;
       }
       if (count > 0) plannedDays++;
@@ -196,7 +187,6 @@ class Statistics {
       weekdays[date.weekday - 1] = (
         planned: previous.planned + count,
         completed: previous.completed + done,
-        moved: previous.moved + transfers,
       );
     }
     final weekly = [
@@ -205,7 +195,7 @@ class Statistics {
           ...tracker(item, span, includeProgress: false).weeks,
     ].where((week) => week.eligible).toList();
     return PeriodStatistics(
-      tasks: (planned: planned, completed: completed, moved: moved),
+      tasks: (planned: planned, completed: completed),
       weekdays: weekdays,
       days: calendarDays(span),
       covered: covered,
@@ -247,49 +237,33 @@ class Statistics {
         (day: ordered[i].key, value: ordered[i].value.value!),
     ];
     var eligible = calendarDays(span);
-    var positive = entries.where((e) => e.value == true).length;
+    final positive = entries.where((e) => e.value == true).length;
     if (tracker.kind == TrackerKind.daily) {
       for (var d = span.start; !d.isAfter(span.end); d = localDay(d, 1)) {
-        if (facts.trackers.conditions(d).dailyHabitsExcused) {
+        if (facts.trackers.protectsMiss(tracker, d)) {
           eligible--;
-          if (raw[d]?.value == true) positive--;
         }
       }
     }
     final weeks = <GoalWeek>[];
     if (tracker.kind == TrackerKind.weekly && eligible > 0) {
-      final counts = <DateTime, int>{};
-      for (final e in raw.entries) {
-        if (e.value.value == true &&
-            !e.key.isBefore(tracker.start) &&
-            !e.key.isAfter(span.end)) {
-          counts.update(weekStart(e.key), (n) => n + 1, ifAbsent: () => 1);
-        }
-      }
       for (
         var monday = weekStart(span.start);
         !monday.isAfter(span.end);
         monday = localDay(monday, 7)
       ) {
-        final sunday = localDay(monday, 6);
-        final from = later(monday, tracker.start);
-        final end = earlier(sunday, span.end);
-        final target = facts.trackers.goal(tracker, end)?.target ?? 1;
-        final frozen = facts.trackers.illness.any(
-          (period) => period.overlaps(from, end),
+        final outcome = facts.trackers.weeklyHabit(
+          tracker,
+          monday,
+          span.end,
+          today,
         );
-        final count = counts[monday] ?? 0;
         weeks.add((
           monday: monday,
-          count: count,
-          target: target,
-          frozen: frozen,
-          eligible:
-              !frozen &&
-              (count >= target ||
-                  (end == sunday &&
-                      end.isBefore(today) &&
-                      8 - from.weekday >= target)),
+          count: outcome.count,
+          target: outcome.target,
+          frozen: outcome.neutral,
+          eligible: outcome.eligible,
         ));
       }
     }

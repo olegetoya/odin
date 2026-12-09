@@ -162,10 +162,6 @@ class _DailyFormState extends State<_DailyForm> {
   Widget build(BuildContext context) {
     final summary = widget.summary;
     final actions = TaskActions(widget.workspace.tasks);
-    final pending = summary.tasks
-        .where((task) => task.pending)
-        .map((task) => task.id)
-        .toSet();
     final count = summary.active.length;
     final l = MaterialLocalizations.of(context);
     return Column(
@@ -198,27 +194,15 @@ class _DailyFormState extends State<_DailyForm> {
             children: [
               if (summary.tasks.isEmpty) const Text('No tasks planned.'),
               for (final task in summary.tasks)
-                if (task.movedTo case final DateTime target)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(task.title),
-                    subtitle: Text('Moved to ${l.formatMediumDate(target)}'),
-                  )
-                else
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(task.title),
-                    value: task.done,
-                    onChanged: (value) => actions.run(
-                      context,
-                      () => widget.workspace.tasks.complete(task, value!),
-                    ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(task.title),
+                  value: task.done,
+                  onChanged: (value) => actions.run(
+                    context,
+                    () => widget.workspace.tasks.complete(task, value!),
                   ),
-              if (pending.isNotEmpty)
-                TextButton(
-                  onPressed: () => actions.move(context, widget.day, pending),
-                  child: const Text('Move unfinished tasks'),
                 ),
             ],
           ),

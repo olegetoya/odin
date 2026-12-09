@@ -50,8 +50,7 @@ Future<void> changeStreakFreeze(
           spacing: 14,
           children: [
             const Text(
-              'All habits pause until you end the freeze. '
-              'Recorded values are kept.',
+              'Protects habit streaks starting today. Actual completions still count.',
             ),
             TextField(
               maxLines: 2,
@@ -74,6 +73,26 @@ Future<void> changeStreakFreeze(
       ),
     );
     if (!context.mounted || reason == null) return;
+  }
+  if (!enabled) {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('End Streak Freeze?'),
+        content: const Text('Today stays protected. The freeze ends tomorrow.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('End freeze'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || confirmed != true) return;
   }
   await runChange(context, () => repository.setFreeze(enabled, reason: reason));
 }

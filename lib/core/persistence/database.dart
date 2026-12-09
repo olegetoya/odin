@@ -182,6 +182,16 @@ class OdinDatabase extends GeneratedDatabase {
         value TEXT NOT NULL
       )''',
     ],
+    [
+      'ALTER TABLE tasks ADD COLUMN end_minute INTEGER CHECK (end_minute BETWEEN 0 AND 1439)',
+      'ALTER TABLE tasks ADD COLUMN ends_next_day INTEGER NOT NULL DEFAULT 0 CHECK (ends_next_day IN (0, 1))',
+      'CREATE TABLE legacy_habit_protection (day TEXT PRIMARY KEY NOT NULL)',
+      """INSERT INTO legacy_habit_protection(day)
+         SELECT day FROM rest_days WHERE deleted = 0 AND scope = 'tasksAndHabits'
+           AND day <= date('now', 'localtime')""",
+      'ALTER TABLE sickness_periods ADD COLUMN legacy_before TEXT',
+      """UPDATE sickness_periods SET legacy_before = date('now', 'localtime')""",
+    ],
   ];
 
   @override

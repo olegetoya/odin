@@ -100,7 +100,6 @@ class _TodayPageState extends State<TodayPage> {
       }
       final TodayPage(:now, :facts, :workspace, :openDay) = widget;
       final today = localDay(now);
-      final rest = facts.trackers.conditions(today).rest;
       final dailyEnabled = facts.history.enabled(ReviewKind.daily, now);
       final offer = ReviewSchedule(facts.history.preferences)
           .previousDraft(now, facts);
@@ -129,7 +128,6 @@ class _TodayPageState extends State<TodayPage> {
                       DayMenu(
                         day: today,
                         today: today,
-                        rest: rest,
                         repository: workspace.trackers,
                         freeze: facts.trackers,
                         freezeEnabled: freezeEnabled(facts.history.preferences),
@@ -154,8 +152,6 @@ class _TodayPageState extends State<TodayPage> {
                 ),
               ],
             ),
-            if (rest != null)
-              Text(rest.label, style: const TextStyle(color: secondary)),
             if (dailyEnabled)
               WelcomeAnchor(
                 now,
@@ -515,9 +511,9 @@ class _TodayPageState extends State<TodayPage> {
       DashboardPanel.tasks => TaskPanel(
         today,
         facts.tasks.on(today),
+        preview: true,
         actions,
         key: ValueKey((TaskPanel, today)),
-        openCalendar: () => openDay(today),
       ),
       DashboardPanel.trackers => TodayTrackers(
         today,

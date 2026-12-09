@@ -8,6 +8,7 @@ import '../../core/persistence/database.dart';
 import '../../core/persistence/local_changes.dart';
 import '../../core/record_id.dart';
 import 'task.dart';
+import 'schedule_conflicts.dart';
 
 class TaskRepository {
   TaskRepository(this.db, {DateTime Function()? clock})
@@ -57,34 +58,73 @@ class TaskRepository {
 
   Map<String, Object?> _fields(TaskDraft draft) {
     final title = draft.title.trim();
-    final start = draft.startMinute;
-    final reminder = draft.reminderMinutes;
-    if (title.isEmpty ||
-        (start != null && (start < 0 || start >= 1440)) ||
-        (reminder != null && (start == null || reminder < 0))) {
+    if (title.isEmpty || !draft.validTime) {
       throw ArgumentError('Invalid task details');
     }
     return {
       'title': title,
-      'start_minute': start,
-      'reminder_minutes': reminder,
+      'start_minute': draft.startMinute,
+      if (db.schemaVersion >= 9) 'end_minute': draft.endMinute,
+      if (db.schemaVersion >= 9) 'ends_next_day': draft.endsNextDay ? 1 : 0,
+      'reminder_minutes': draft.reminderMinutes,
     };
   }
 
-  Task _new(
-    DateTime day,
-    int position,
-    Map<String, Object?> fields, {
-    String? source,
-  }) => Task({
+  Task _new(DateTime day, int position, Map<String, Object?> fields) => Task({
     'id': newRecordId(),
     'day': dayKey(day),
     ...fields,
     'position': position,
     'done': 0,
-    'source_id': source,
+    'source_id': null,
     'moved_to': null,
     'deleted': 0,
+  });
+
+  Future<void> checkConflicts(
+    DateTime day,
+    TaskDraft draft, {
+    String? excludeId,
+    Set<ScheduleConflict> accepted = const {},
+  }) async {
+    if (draft.startMinute == null) return;
+    final nearby = [
+      for (final offset in [-1, 0, 1]) ...await _tasks(localDay(day, offset)),
+    ];
+    final conflicts = conflictsFor(day, draft, nearby, excludeId: excludeId);
+    final unexpected = conflicts
+        .where((item) => !accepted.contains(item))
+        .toList();
+    if (unexpected.isNotEmpty) throw ScheduleConflictWarning(unexpected);
+  }
+
+  Future<String?> saveScheduled(
+    DateTime day,
+    TaskDraft draft, {
+    Task? existing,
+    Set<ScheduleConflict> accepted = const {},
+  }) => _change(existing == null ? 'add' : 'edit', () async {
+    final fields = _fields(draft);
+    if (existing == null) {
+      await checkConflicts(day, draft, accepted: accepted);
+      return [(null, _new(day, await _next(day), fields))];
+    }
+    final before = (await _selected(existing.day, {existing.id})).singleOrNull;
+    if (before == null ||
+        fields.entries.every((e) => before.data[e.key] == e.value)) {
+      return [];
+    }
+    if (before.startMinute != draft.startMinute ||
+        before.endMinute != draft.endMinute ||
+        before.endsNextDay != draft.endsNextDay) {
+      await checkConflicts(
+        before.day,
+        draft,
+        excludeId: before.id,
+        accepted: accepted,
+      );
+    }
+    return [(before, before.change(fields))];
   });
 
   Future<int> _next(DateTime day) async {
@@ -107,7 +147,7 @@ class TaskRepository {
       });
 
   Future<String?> edit(Task task, TaskDraft draft) =>
-      _update('edit', task, _fields(draft));
+      saveScheduled(task.day, draft, existing: task);
 
   Future<String?> complete(Task task, bool done) =>
       _update('completion', task, {'done': done ? 1 : 0});
@@ -119,7 +159,6 @@ class TaskRepository {
   ) => _change(kind, () async {
     final current = await _selected(task.day, {task.id});
     if (current.isEmpty ||
-        current.single.movedTo != null ||
         values.entries.every(
           (entry) => current.single.data[entry.key] == entry.value,
         )) {
@@ -136,60 +175,8 @@ class TaskRepository {
     'delete',
     () async => [
       for (final task in await _selected(day, ids))
-        if (task.movedTo == null) (task, task.change({'deleted': 1})),
+        (task, task.change({'deleted': 1})),
     ],
-  );
-
-  Future<String?> copy(DateTime from, DateTime to) => _change('copy', () async {
-    if (dayKey(from) == dayKey(to)) return [];
-    final source = await _tasks(from);
-    var position = await _next(to);
-    return [
-      for (final task in source)
-        (
-          null,
-          _new(
-            to,
-            position++,
-            _fields(
-              TaskDraft(
-                task.title,
-                startMinute: task.startMinute,
-                reminderMinutes: task.reminderMinutes,
-              ),
-            ),
-          ),
-        ),
-    ];
-  });
-
-  Future<String?> move(DateTime from, DateTime to, Set<String> ids) => _change(
-    'move',
-    () async {
-      if (dayKey(from) == dayKey(to)) return [];
-      final tasks = (await _selected(from, ids)).where((task) => task.pending);
-      var position = await _next(to);
-      return [
-        for (final task in tasks) ...[
-          (task, task.change({'moved_to': dayKey(to)})),
-          (
-            null,
-            _new(
-              to,
-              position++,
-              _fields(
-                TaskDraft(
-                  task.title,
-                  startMinute: task.startMinute,
-                  reminderMinutes: task.reminderMinutes,
-                ),
-              ),
-              source: task.id,
-            ),
-          ),
-        ],
-      ];
-    },
   );
 
   Future<String?> reorder(
@@ -198,9 +185,7 @@ class TaskRepository {
     int index, {
     bool sameStart = false,
   }) => _change('reorder', () async {
-    final tasks = (await _tasks(day))
-        .where((task) => task.movedTo == null)
-        .toList();
+    final tasks = await _tasks(day);
     final picked = tasks.where((task) => task.id == id).firstOrNull;
     if (picked == null) return [];
     final group = tasks
@@ -225,7 +210,8 @@ class TaskRepository {
             .customSelect(
               '''SELECT before_json, after_json, tasks.revision
              FROM task_events JOIN tasks ON task_events.task_id = tasks.id
-             WHERE operation_id = ?''',
+             JOIN sync_outbox ON operation_id = sync_outbox.id
+             WHERE operation_id = ? AND sync_outbox.kind NOT IN ('move', 'copy')''',
               variables: [Variable(operation)],
             )
             .get();

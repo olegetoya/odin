@@ -54,7 +54,7 @@ void main() {
     );
   }
   testWidgets(
-    'Quick add, reorder, transfer, history and Undo work through the UI',
+    'Direct add, reorder, history and delete Undo work through the UI',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 1000);
@@ -85,14 +85,12 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.byTooltip('Task actions'));
-      await tap(find.text('Quick add'));
-      await tester.enterText(find.byType(TextField), 'First\n  \nSecond');
-      await tester.pump();
-      await tap(find.text('Add tasks'));
+      for (final name in ['First', 'Second']) {
+        await tap(find.byTooltip('Add task'));
+        await tester.enterText(find.byType(TextField), name);
+        await tap(find.widgetWithText(FilledButton, 'Add task'));
+      }
       expect(find.text('0 / 2'), findsOneWidget);
-      expect(find.text('Tasks added'), findsOneWidget);
-      expect(find.byTooltip('Hold and drag to reorder'), findsNothing);
       await tap(find.text('Calendar'));
       final secondHandle = find.byTooltip('Hold and drag to reorder').last;
       await tester.ensureVisible(secondHandle);
@@ -115,35 +113,26 @@ void main() {
         matching: find.byType(ListTile),
       );
       await tap(find.descendant(of: check, matching: find.byType(Checkbox)));
-      expect(find.text('Tasks added'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('First')).dy,
         lessThan(tester.getTopLeft(find.text('Second')).dy),
       );
       await tap(find.byTooltip('Day actions'));
       await tap(find.text('View daily review'));
-      await tap(find.text('Move unfinished tasks'));
-      await tap(find.text('OK'));
-      expect(
-        (await tasks.read()).on(DateTime(2026, 12, 8)).single.title,
-        'First',
-      );
+      expect(find.text('Move unfinished tasks'), findsNothing);
       await tap(find.byTooltip('Back'));
       expect(find.text('1 / 2'), findsOneWidget);
 
       expect(find.text('1 / 2 tasks completed'), findsOneWidget);
       await tap(find.text('Task history'));
-      expect(find.textContaining('Moved to'), findsWidgets);
+      expect(find.textContaining('Added'), findsWidgets);
       await tap(find.text('Close'));
       await tap(find.byTooltip('Next month'));
       expect(find.text('January 2027'), findsOneWidget);
       await tap(find.text('Go to today'));
       expect(find.text('1 / 2 tasks completed'), findsOneWidget);
 
-      await tap(find.text('Undo'));
-      expect((await tasks.read()).on(DateTime(2026, 12, 8)), isEmpty);
-      await tap(find.byTooltip('Task actions'));
-      await tap(find.text('Select tasks'));
+      await tap(find.byTooltip('Select tasks'));
       await tap(find.text('Select all'));
       await tap(find.text('Delete selected'));
       expect(find.text('0 / 0 tasks completed'), findsOneWidget);

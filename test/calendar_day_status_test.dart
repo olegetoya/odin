@@ -7,7 +7,6 @@ import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/reviews/review_workspace.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
-import 'package:odin/features/trackers/tracker.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
 void main() {
@@ -85,10 +84,8 @@ void main() {
       reviewPending: false,
     ));
 
-    await trackers.setRest(today, RestScope.tasksAndHabits);
-    expect(presented(await workspace.read(), today).label, 'Rest day');
     await trackers.setFreezeEnabled(true);
     await trackers.setFreeze(true);
-    expect(presented(await workspace.read(), today).label, 'Frozen');
+    expect(presented(await workspace.read(), today).label, 'Perfect day');
   });
 }

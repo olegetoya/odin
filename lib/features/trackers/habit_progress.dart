@@ -50,7 +50,10 @@ class HabitProgress {
         !day.isAfter(last);
         day = localDay(day, 1)
       ) {
-        if (data.conditions(day).dailyHabitsExcused) continue;
+        if (data.conditions(day).legacyProtection ||
+            data.protectsMiss(tracker, day)) {
+          continue;
+        }
         if (done.contains(day)) {
           success();
         } else if (day.isBefore(today) && day != archived) {
@@ -62,10 +65,7 @@ class HabitProgress {
 
     final currentWeek = weekStart(last);
     final firstWeek = weekStart(tracker.start);
-    final counts = <DateTime, int>{};
-    for (final day in done) {
-      counts.update(weekStart(day), (count) => count + 1, ifAbsent: () => 1);
-    }
+    var weekCount = 0;
     var weekGoal = 0;
     var weekFrozen = false;
     for (
@@ -73,21 +73,16 @@ class HabitProgress {
       !week.isAfter(currentWeek);
       week = localDay(week, 7)
     ) {
-      final sunday = localDay(week, 6);
-      final from = week.isBefore(tracker.start) ? tracker.start : week;
-      final end = sunday.isAfter(last) ? last : sunday;
-      final target = data.goal(tracker, end)?.target ?? 1;
-      final frozen = data.illness.any((period) => period.overlaps(from, end));
+      final outcome = data.weeklyHabit(tracker, week, last, today);
       if (week == currentWeek) {
-        weekGoal = target;
-        weekFrozen = frozen;
+        weekGoal = outcome.target;
+        weekCount = outcome.count;
+        weekFrozen = outcome.neutral;
       }
-      if (frozen) continue;
-      if ((counts[week] ?? 0) >= target) {
+      if (!outcome.eligible) continue;
+      if (outcome.count >= outcome.target) {
         success();
-      } else if (sunday.isBefore(today) &&
-          (archived == null || !sunday.isAfter(archived)) &&
-          8 - from.weekday >= target) {
+      } else {
         current = 0;
       }
     }
@@ -95,7 +90,7 @@ class HabitProgress {
       current: current,
       best: best,
       total: done.length,
-      weekCount: counts[currentWeek] ?? 0,
+      weekCount: weekCount,
       weekTarget: weekGoal,
       weekFrozen: weekFrozen,
     );

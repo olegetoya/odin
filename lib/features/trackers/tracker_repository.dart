@@ -104,9 +104,13 @@ class TrackerRepository {
       trackers: trackers.map(_tracker).toList(growable: false),
       entries: entries,
       goals: goals,
-      restDays: {
-        for (final row in await _rows(_Entity.rest))
-          _date(row, 'day'): RestScope.values.byName(row['scope'] as String),
+      legacyProtection: {
+        if (db.schemaVersion >= 9)
+          for (final row
+              in await db
+                  .customSelect('SELECT day FROM legacy_habit_protection')
+                  .get())
+            DateTime.parse(row.read<String>('day')),
       },
       illness: [
         for (final row in await _rows(_Entity.illness))
@@ -114,6 +118,7 @@ class TrackerRepository {
             _date(row, 'start_day'),
             _optionalDate(row, 'end_day'),
             row['reason'] as String?,
+            _optionalDate(row, 'legacy_before'),
           ),
       ],
     );
@@ -346,25 +351,6 @@ class TrackerRepository {
     ];
   });
 
-  Future<String?> setRest(DateTime day, RestScope? scope) => _commit('rest', (
-    today,
-  ) async {
-    final date = localDay(day);
-    if (date.isBefore(today)) return [];
-    final key = dayKey(date);
-    final prior = await _one(_Entity.rest, 'day = ?', [Variable(key)]);
-    final old = prior != null && prior['deleted'] == 0 ? prior['scope'] : null;
-    if (old == scope?.name) return [];
-    return [
-      _Change(_Entity.rest, prior, {
-        'id': prior?['id'] ?? newRecordId(),
-        'day': key,
-        'scope': scope?.name ?? old,
-        'deleted': scope == null ? 1 : 0,
-      }),
-    ];
-  });
-
   Future<bool> setFreezeEnabled(bool enabled, {bool endActive = false}) async {
     final changed = await db.transaction(() async {
       final active = await _one(
@@ -383,36 +369,39 @@ class TrackerRepository {
     return changed;
   }
 
-  Future<String?> setFreeze(bool enabled, {String? reason}) =>
-      _commit('illness', (today) async {
-        if (enabled && !freezeEnabled(await db.preferences())) return [];
-        final text = reason?.trim();
-        final active = await _one(
-          _Entity.illness,
-          'deleted = 0 AND end_day IS NULL',
-          [],
-        );
-        if ((active != null) == enabled) return [];
-        final end = dayKey(localDay(today, 1));
-        if (active != null) {
-          return [
-            _Change(_Entity.illness, active, {...active, 'end_day': end}),
-          ];
-        }
-        final recent = await _one(
-          _Entity.illness,
-          'deleted = 0 AND end_day = ?',
-          [Variable(end)],
-        );
+  Future<String?> setFreeze(bool enabled, {String? reason}) => _commit(
+    'illness',
+    (today) async {
+      if (enabled && !freezeEnabled(await db.preferences())) return [];
+      final text = reason?.trim();
+      final active = await _one(
+        _Entity.illness,
+        'deleted = 0 AND end_day IS NULL',
+        [],
+      );
+      if ((active != null) == enabled) return [];
+      final end = dayKey(localDay(today, 1));
+      if (active != null) {
         return [
-          _Change(_Entity.illness, recent, {
-            'id': recent?['id'] ?? newRecordId(),
-            'start_day': recent?['start_day'] ?? dayKey(today),
-            'end_day': null,
-            'reason': text == null || text.isEmpty ? (recent?['reason']) : text,
-          }),
+          _Change(_Entity.illness, active, {...active, 'end_day': end}),
         ];
-      });
+      }
+      final recent = await _one(
+        _Entity.illness,
+        'deleted = 0 AND end_day = ?',
+        [Variable(end)],
+      );
+      return [
+        _Change(_Entity.illness, recent, {
+          'id': recent?['id'] ?? newRecordId(),
+          'start_day': recent?['start_day'] ?? dayKey(today),
+          'end_day': null,
+          if (db.schemaVersion >= 9) 'legacy_before': recent?['legacy_before'],
+          'reason': text == null || text.isEmpty ? (recent?['reason']) : text,
+        }),
+      ];
+    },
+  );
 
   Future<bool> undo(String operation) async =>
       await _commit('undo', (today) async {
@@ -428,9 +417,7 @@ class TrackerRepository {
           final id = event.read<String>('record_id');
           final current = await _one(entity, 'id = ?', [Variable(id)]);
           if (current == null || current['revision'] != operation) return [];
-          if (entity == _Entity.rest && _date(current, 'day').isBefore(today)) {
-            return [];
-          }
+          if (entity == _Entity.rest) return [];
           if (entity == _Entity.illness &&
               current['end_day'] != dayKey(localDay(today, 1)) &&
               current['start_day'] != dayKey(today)) {

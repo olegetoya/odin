@@ -10,9 +10,7 @@ enum DayStatus {
   failed('Failed'),
   unplanned('Unplanned'),
   missed('Missed'),
-  unconfirmed('Unconfirmed'),
-  rest('Rest'),
-  frozen('Frozen');
+  unconfirmed('Unconfirmed');
 
   const DayStatus(this.label);
   final String label;
@@ -34,10 +32,10 @@ class DayReviewSummary {
   final DailyRecord? record;
   final bool reviewRequired;
 
+  List<Tracker> get dailyHabits =>
+      active.where((item) => item.kind == TrackerKind.daily).toList();
   List<Tracker> get requiredHabits =>
-      trackers.conditions(day).dailyHabitsExcused
-      ? const []
-      : active.where((item) => item.kind == TrackerKind.daily).toList();
+      dailyHabits.where((item) => !trackers.protectsMiss(item, day)).toList();
   int get completeTasks => tasks.where((task) => task.done).length;
   int get trackerValues => active.where(_hasTrackerValue).length;
   bool get completed => record?.completedAt != null;
@@ -61,19 +59,15 @@ class DayReviewSummary {
   }
 
   DayStatus status(DateTime today, DateTime? firstUse) {
-    final conditions = trackers.conditions(day);
-    if (conditions.frozen) return DayStatus.frozen;
-    if (conditions.rest != null) return DayStatus.rest;
     if (day.isAfter(localDay(today))) {
       return tasks.isEmpty ? DayStatus.unplanned : DayStatus.unconfirmed;
     }
     if (completed || !reviewRequired) {
       if (tasks.isEmpty) return DayStatus.unplanned;
-      final doneHabits = requiredHabits
+      final doneHabits = dailyHabits
           .where((tracker) => trackers.value(tracker, day) == true)
           .length;
-      if (completeTasks == tasks.length &&
-          doneHabits == requiredHabits.length) {
+      if (completeTasks == tasks.length && doneHabits == dailyHabits.length) {
         return DayStatus.perfect;
       }
       return completeTasks + doneHabits == 0

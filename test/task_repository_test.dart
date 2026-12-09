@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task.dart';
+import 'package:odin/features/tasks/schedule_conflicts.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 
 void main() {
@@ -32,6 +33,7 @@ void main() {
       record('completed timed', 2, done: true, time: 45),
     ];
     expect(displayTasks(tasks).map((task) => task.id), [
+      'moved',
       'first tie',
       'second tie',
       'late start',
@@ -39,12 +41,11 @@ void main() {
       'untimed second',
       'completed timed',
       'completed untimed',
-      'moved',
     ]);
     expect(
       displayTasks([
         for (final item in tasks)
-          item.id == 'late start' ? item.change({'start_minute': 120}) : item,
+          item.id == 'late start' ? item.change({'start_minute': 60}) : item,
       ]).first.id,
       'late start',
     );
@@ -64,10 +65,14 @@ void main() {
   Future<List<Task>> on(DateTime date) async => (await tasks.read()).on(date);
 
   test(
-    'Quick add, completion, editing and undo preserve independent order',
+    'Task creation, completion, editing and undo preserve independent order',
     () async {
       expect((await tasks.read()).completion(day, day), isNull);
-      await tasks.add(day, TaskDraft.lines(' First \r\n\r\n Second\n Third '));
+      await tasks.add(day, [
+        const TaskDraft(' First '),
+        const TaskDraft('Second'),
+        const TaskDraft('Third'),
+      ]);
       var rows = await on(day);
       expect(rows.map((task) => task.title), ['First', 'Second', 'Third']);
       expect((await tasks.read()).completion(day, day), 0);
@@ -98,64 +103,42 @@ void main() {
     },
   );
 
-  test(
-    'Copy appends the original plan order, timing and fresh status',
-    () async {
-      await tasks.add(day, [
-        const TaskDraft('Timed', startMinute: 1, reminderMinutes: 60),
-        const TaskDraft('Untimed'),
-      ]);
-      await tasks.add(tomorrow, [const TaskDraft('Existing')]);
-      final source = await on(day);
-      await tasks.complete(source.first, true);
-      final copy = await tasks.copy(day, tomorrow);
-      final target = await on(tomorrow);
-      expect(target.map((task) => task.title), [
-        'Existing',
-        'Timed',
-        'Untimed',
-      ]);
-      expect(target[1].id, isNot(source.first.id));
-      expect(
-        (target[1].startMinute, target[1].reminderMinutes, target[1].done),
-        (1, 60, false),
-      );
-      expect(target.every((task) => !task.done), isTrue);
-      expect(await tasks.undo(copy!), isTrue);
-      expect((await on(tomorrow)).single.title, 'Existing');
-    },
-  );
-
-  test(
-    'Batch move retains the source result and supports atomic undo',
-    () async {
-      await tasks.add(day, [
-        const TaskDraft('Done'),
-        const TaskDraft('Move', startMinute: 570, reminderMinutes: 10),
-        const TaskDraft('Also move'),
-      ]);
-      final source = await on(day);
-      await tasks.complete(source.first, true);
-      final ids = source.map((task) => task.id).toSet();
-      expect(await tasks.move(day, day, ids), isNull);
-      final move = await tasks.move(day, tomorrow, ids);
-      final dest = await on(tomorrow);
-      expect(dest.map((task) => task.title), ['Move', 'Also move']);
-      expect(dest.first.sourceId, source[1].id);
-      expect((dest.first.startMinute, dest.first.reminderMinutes), (570, 10));
-      expect(await tasks.move(day, tomorrow, ids), isNull);
-      expect((await tasks.read()).completion(day, day), closeTo(1 / 3, .0001));
-      expect((await on(day))[1].movedTo, tomorrow);
-      expect(await tasks.complete(source[1], true), isNull);
-      expect(
-        (await tasks.history(day)).where((event) => event.kind == 'move'),
-        hasLength(2),
-      );
-      expect(await tasks.undo(move!), isTrue);
-      expect(await on(tomorrow), isEmpty);
-      expect((await on(day))[1].pending, isTrue);
-    },
-  );
+  test('Night intervals, endpoints, and point conflicts are checked in the write transaction', () async {
+    await tasks.saveScheduled(
+      day,
+      const TaskDraft(
+        'Night',
+        startMinute: 1320,
+        endMinute: 120,
+        endsNextDay: true,
+      ),
+    );
+    await tasks.saveScheduled(
+      tomorrow,
+      const TaskDraft('After', startMinute: 120),
+    );
+    const point = TaskDraft('Inside', startMinute: 90);
+    final conflicts = conflictsFor(tomorrow, point, await on(day));
+    expect(conflicts.single.minutes, isNull);
+    await expectLater(
+      tasks.saveScheduled(tomorrow, point),
+      throwsA(isA<ScheduleConflictWarning>()),
+    );
+    expect(await on(tomorrow), hasLength(1));
+    await tasks.saveScheduled(tomorrow, point, accepted: conflicts.toSet());
+    expect(await on(tomorrow), hasLength(2));
+    await expectLater(
+      tasks.saveScheduled(
+        day,
+        const TaskDraft('Invalid', startMinute: 1320, endMinute: 120),
+      ),
+      throwsArgumentError,
+    );
+    final night = (await on(day)).single;
+    expect(night.draft.duration, 240);
+    await tasks.saveScheduled(day, night.draft, existing: night);
+    expect(await on(day), hasLength(1));
+  });
 
   test(
     'Batch deletion, rollback and stale undo keep state consistent',
@@ -211,18 +194,24 @@ void main() {
       var legacyTasks = TaskRepository(legacy);
       await legacyTasks.add(day, [const TaskDraft('Persist me')]);
       final original = (await legacyTasks.read()).on(day).single;
-      final operation = await legacyTasks.move(day, tomorrow, {original.id});
+      await legacy.customStatement(
+        'UPDATE tasks SET moved_to = ? WHERE id = ?',
+        ['2027-01-01', original.id],
+      );
+      await legacyTasks.add(tomorrow, [const TaskDraft('Persist me')]);
       await legacy.close();
 
       legacy = OdinDatabase(NativeDatabase(file));
       try {
         legacyTasks = TaskRepository(legacy);
         expect(await legacy.preferences(), {'accent': 123});
-        expect((await legacyTasks.read()).on(day).single.movedTo, tomorrow);
-        expect((await legacyTasks.history(day)).first.kind, 'move');
-        expect(await legacyTasks.undo(operation!), isTrue);
-        expect((await legacyTasks.read()).on(day).single.id, original.id);
-        expect((await legacyTasks.read()).on(tomorrow), isEmpty);
+        final source = (await legacyTasks.read()).on(day).single;
+        final target = (await legacyTasks.read()).on(tomorrow).single;
+        expect(source.id, original.id);
+        expect(source.legacyTransferred, isTrue);
+        expect(source.done, isFalse);
+        expect(target.id, isNot(source.id));
+        expect(target.endMinute, isNull);
       } finally {
         await legacy.close();
       }

@@ -112,16 +112,10 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
           ? '${shortNumber(value * 100)}%'
           : shortNumber(value);
       return (
-        status: condition.frozen
-            ? 'Frozen · $status'
-            : condition.rest != null
-            ? 'Rest · $status'
-            : status,
+        status: condition.frozen ? 'Frozen · $status' : status,
         intensity: intensity,
         marker: condition.frozen
             ? 'F'
-            : condition.rest != null
-            ? 'R'
             : value == null
             ? noPlan
                   ? '–'
@@ -131,7 +125,7 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
     }
 
     const legend =
-        'Low to high · ◦ No data · – No plan · · Future · R Rest · F Frozen';
+        'Low to high · ◦ No data · – No plan · · Future · · F Frozen';
     if (!monthly) {
       final last = selection ?? end;
       final weeks =

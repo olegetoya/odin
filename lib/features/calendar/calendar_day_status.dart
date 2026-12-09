@@ -12,8 +12,6 @@ import '../reviews/review_facts.dart';
   }
   final status = summary.status(date, firstUse);
   final label = switch (status) {
-    DayStatus.rest => 'Rest day',
-    DayStatus.frozen => 'Frozen',
     DayStatus.perfect => 'Perfect day',
     _ when summary.day == date => 'In progress',
     DayStatus.partial => 'Partially completed',

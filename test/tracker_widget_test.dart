@@ -60,13 +60,7 @@ void main() {
       await tap(check());
 
       await tap(find.byTooltip('Day actions'));
-      await tap(find.text('Set rest day'));
-      await tap(find.text('Tasks & habits'));
-      expect(
-        (await repository.read()).conditions(today).dailyHabitsExcused,
-        isTrue,
-      );
-      await tap(find.byTooltip('Day actions'));
+      expect(find.text('Set rest day'), findsNothing);
       await tap(find.text('Start Streak Freeze'));
       await tester.enterText(find.byType(TextField), '休息 · Отдых');
       await tap(find.text('Start freeze'));
@@ -74,6 +68,7 @@ void main() {
       expect((await repository.read()).illness.single.reason, '休息 · Отдых');
       await tap(find.byTooltip('Day actions'));
       await tap(find.text('End Streak Freeze'));
+      await tap(find.text('End freeze'));
       expect((await repository.read()).freezeActive, isFalse);
       expect(find.text('Undo'), findsNothing);
 

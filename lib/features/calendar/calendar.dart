@@ -216,7 +216,6 @@ class CalendarPage extends StatelessWidget {
     final summary = stats.day(selected);
     final future = selected.isAfter(today);
     final status = calendarDayStatus(summary, today, facts.history.firstUse);
-    final rest = trackerData.conditions(selected).rest;
     final period = trackerData.illness
         .where((item) => item.contains(selected))
         .firstOrNull;
@@ -306,8 +305,6 @@ class CalendarPage extends StatelessWidget {
               'Review pending',
               style: TextStyle(color: secondary, fontSize: 12),
             ),
-          if (rest != null)
-            Text(rest.label, style: const TextStyle(color: secondary)),
           if (period != null)
             FreezeIndicator(
               period,
@@ -340,7 +337,6 @@ class CalendarPage extends StatelessWidget {
       titleAction: DayMenu(
         day: selected,
         today: today,
-        rest: rest,
         repository: workspace.trackers,
         freeze: trackerData,
         freezeEnabled: freezeEnabled(facts.history.preferences),
@@ -406,7 +402,6 @@ class CalendarPage extends StatelessWidget {
       else if (completion != null)
         '${percent(completion)} of tasks complete',
       if (status.reviewPending) 'Review pending',
-      if (conditions.rest != null) conditions.rest!.label,
       if (conditions.frozen) 'Habits frozen',
     ].join(' · ');
     return Tooltip(
@@ -444,11 +439,9 @@ class CalendarPage extends StatelessWidget {
                     ),
                     SizedBox(
                       height: 11,
-                      child: conditions.rest != null || conditions.frozen
-                          ? Icon(
-                              conditions.frozen
-                                  ? Icons.ac_unit
-                                  : Icons.weekend_outlined,
+                      child: conditions.frozen
+                          ? const Icon(
+                              Icons.ac_unit,
                               size: 10,
                               color: secondary,
                             )
@@ -509,10 +502,7 @@ class CalendarPage extends StatelessWidget {
                     'completion' => event.after.done ? 'Completed' : 'Reopened',
                     'delete' => 'Deleted',
                     'copy' => 'Copied',
-                    'move' =>
-                      event.before == null
-                          ? 'Moved here'
-                          : 'Moved to ${l.formatMediumDate(event.after.movedTo!)}',
+                    'move' => 'Legacy planning change',
                     'reorder' => 'Reordered',
                     _ => 'Change undone',
                   };
