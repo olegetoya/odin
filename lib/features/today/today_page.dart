@@ -9,14 +9,12 @@ import '../insights/statistics.dart';
 import '../reviews/daily_review.dart';
 import '../reviews/review_facts.dart';
 import '../reviews/review_repository.dart';
-import '../trackers/day_conditions.dart';
 import '../trackers/tracker.dart';
 import '../reviews/review_schedule.dart';
 import '../reviews/review_workspace.dart';
 import '../reviews/weekly_review.dart';
 import '../reviews/welcome.dart';
 import '../tasks/task_panel.dart';
-import '../trackers/day_menu.dart';
 import 'dashboard.dart';
 import 'dashboard_layout.dart';
 import 'dashboard_grid.dart';
@@ -125,13 +123,6 @@ class _TodayPageState extends State<TodayPage> {
                           style: const TextStyle(color: secondary),
                         ),
                       ),
-                      DayMenu(
-                        day: today,
-                        today: today,
-                        repository: workspace.trackers,
-                        freeze: facts.trackers,
-                        freezeEnabled: freezeEnabled(facts.history.preferences),
-                      ),
                       if (dailyEnabled)
                         IconButton(
                           tooltip: 'Open daily review',
@@ -159,13 +150,6 @@ class _TodayPageState extends State<TodayPage> {
                 workspace,
                 openDay,
                 key: ValueKey((WelcomeAnchor, today)),
-              ),
-            if (freezeEnabled(facts.history.preferences) &&
-                facts.trackers.freezeActive)
-              FreezeIndicator(
-                facts.trackers.illness.firstWhere(
-                  (period) => period.end == null,
-                ),
               ),
             if (offer != null)
               Align(
@@ -521,6 +505,7 @@ class _TodayPageState extends State<TodayPage> {
         facts.trackers,
         workspace.trackers,
         panelWidth: panelWidth,
+        freezeAvailable: freezeEnabled(facts.history.preferences),
         key: ValueKey((TodayTrackers, today)),
       ),
       DashboardPanel.summary => Summary(

@@ -5,6 +5,44 @@ import '../../app/undo.dart';
 import 'tracker.dart';
 import 'tracker_repository.dart';
 
+class StreakFreezeButton extends StatelessWidget {
+  const StreakFreezeButton(
+    this.data,
+    this.repository, {
+    this.compact = false,
+    super.key,
+  });
+
+  final TrackerSnapshot data;
+  final TrackerRepository repository;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = data.freezeActive;
+    final accent = Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: active ? 'End Streak Freeze' : 'Start Streak Freeze',
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          side: BorderSide(color: active ? accent : border),
+          backgroundColor: active ? accent.withValues(alpha: .14) : null,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+        onPressed: () => changeStreakFreeze(context, data, repository),
+        icon: const Icon(Icons.ac_unit, size: 17),
+        label: Text(
+          active
+              ? 'Frozen'
+              : compact
+              ? 'Freeze'
+              : 'Streak Freeze',
+        ),
+      ),
+    );
+  }
+}
+
 class FreezeIndicator extends StatelessWidget {
   const FreezeIndicator(this.period, {this.active = true, super.key});
   final IllnessPeriod period;

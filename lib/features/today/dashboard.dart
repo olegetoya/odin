@@ -38,24 +38,22 @@ class Summary extends StatelessWidget {
               fontWeight: FontWeight.w700,
             ),
           ),
-          if (vertical) ...[
-            if (completion == null)
-              const SizedBox(
-                height: 4,
-                width: double.infinity,
-                child: ColoredBox(color: progressTrack),
-              )
-            else
-              LinearProgressIndicator(
-                value: completion,
-                minHeight: 4,
-                semanticsLabel: title,
-              ),
-            Text(
-              '${counts.completed} / ${counts.planned} tasks',
-              style: const TextStyle(color: secondary, fontSize: 12),
+          if (completion == null)
+            const SizedBox(
+              height: 4,
+              width: double.infinity,
+              child: ColoredBox(color: progressTrack),
+            )
+          else
+            LinearProgressIndicator(
+              value: completion,
+              minHeight: 4,
+              semanticsLabel: title,
             ),
-          ],
+          Text(
+            '${counts.completed} / ${counts.planned} tasks',
+            style: const TextStyle(color: secondary, fontSize: 12),
+          ),
         ],
       );
     }
@@ -76,6 +74,8 @@ class Summary extends StatelessWidget {
               ],
             )
           : Row(
+              spacing: 14,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: week),
                 Expanded(child: month),

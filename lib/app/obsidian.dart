@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'layout.dart';
+
 const background = Color(0xff090b0d),
     surface = Color(0xff111417),
     raised = Color(0xff161b22),
@@ -92,6 +94,8 @@ class Panel extends StatelessWidget {
     this.title,
     this.child, {
     this.detail,
+    this.footer,
+    this.inlineDetail = false,
     this.titleAction,
     this.expandContent = false,
     this.headerGap = 14,
@@ -102,21 +106,62 @@ class Panel extends StatelessWidget {
   final String title;
   final String? detail;
   final Widget child;
-  final Widget? titleAction;
+  final Widget? titleAction, footer;
+  final bool inlineDetail;
   final bool expandContent, trailingTitleAction;
   final TextStyle? titleStyle;
   final double headerGap;
 
   @override
   Widget build(BuildContext context) {
-    final heading = Text(
+    final titleText = Text(
       title,
       style:
           titleStyle ??
           const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
     );
+    final count = detail == null
+        ? null
+        : Text(detail!, style: const TextStyle(color: secondary, fontSize: 12));
+    final heading = inlineDetail && count != null
+        ? Wrap(
+            spacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [titleText, count],
+          )
+        : titleText;
     final action = titleAction;
     final content = Material(type: MaterialType.transparency, child: child);
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (action == null)
+              heading
+            else
+              Row(
+                mainAxisSize: trailingTitleAction
+                    ? MainAxisSize.max
+                    : MainAxisSize.min,
+                children: [
+                  if (trailingTitleAction)
+                    Expanded(child: heading)
+                  else
+                    Flexible(child: heading),
+                  action,
+                ],
+              ),
+            if (!inlineDetail) ?count,
+          ],
+        ),
+        SizedBox(height: headerGap),
+        if (expandContent) Expanded(child: content) else content,
+      ],
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(inset),
@@ -125,40 +170,19 @@ class Panel extends StatelessWidget {
         border: Border.all(color: border, width: outline),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (action == null)
-                heading
-              else
-                Row(
-                  mainAxisSize: trailingTitleAction
-                      ? MainAxisSize.max
-                      : MainAxisSize.min,
-                  children: [
-                    if (trailingTitleAction)
-                      Expanded(child: heading)
-                    else
-                      Flexible(child: heading),
-                    action,
-                  ],
-                ),
-              if (detail != null)
-                Text(
-                  detail!,
-                  style: const TextStyle(color: secondary, fontSize: 12),
-                ),
-            ],
-          ),
-          SizedBox(height: headerGap),
-          if (expandContent) Expanded(child: content) else content,
-        ],
-      ),
+      child: footer == null
+          ? body
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                body,
+                if (OdinLayout.windows)
+                  Align(alignment: Alignment.center, child: footer)
+                else
+                  footer!,
+              ],
+            ),
     );
   }
 }

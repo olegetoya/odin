@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/obsidian.dart';
 import '../../app/layout.dart';
 import '../trackers/tracker.dart';
+import '../trackers/day_conditions.dart';
 import '../trackers/tracker_card.dart';
 import '../trackers/tracker_repository.dart';
 import '../trackers/tracker_row.dart';
@@ -16,6 +17,7 @@ class TodayTrackers extends StatefulWidget {
     this.repository, {
     this.panelWidth,
     this.calendarToday,
+    this.freezeAvailable = false,
     super.key,
   });
   final DateTime day;
@@ -23,6 +25,7 @@ class TodayTrackers extends StatefulWidget {
   final TrackerRepository repository;
   final double? panelWidth;
   final DateTime? calendarToday;
+  final bool freezeAvailable;
 
   @override
   State<TodayTrackers> createState() => _TodayTrackersState();
@@ -79,13 +82,18 @@ class _TodayTrackersState extends State<TodayTrackers> {
                 cardWidth: cardWidth,
               ),
             ),
-          if (listed.length > limit)
-            TextButton(
-              onPressed: () => setState(() => expanded = !expanded),
-              child: Text(expanded ? 'Show less' : 'Show all trackers'),
-            ),
         ],
       ),
+      trailingTitleAction: true,
+      titleAction: onToday && widget.freezeAvailable
+          ? StreakFreezeButton(data, repository, compact: !OdinLayout.windows)
+          : null,
+      footer: listed.length > limit
+          ? TextButton(
+              onPressed: () => setState(() => expanded = !expanded),
+              child: Text(expanded ? 'Show less' : 'Show all trackers'),
+            )
+          : null,
     );
   }
 }

@@ -197,6 +197,18 @@ void main() {
         tester.getTopLeft(tile(DashboardPanel.tasks)).dy,
         tester.getTopLeft(tile(DashboardPanel.trackers)).dy,
       );
+      final tasksFooter = find.text('Show all tasks');
+      final trackersFooter = find.text('Show all trackers');
+      expect(
+        tester.getCenter(tasksFooter).dy,
+        tester.getCenter(trackersFooter).dy,
+      );
+      await tap(tester, tasksFooter);
+      expect(
+        tester.getCenter(find.text('Show less')).dy,
+        tester.getCenter(trackersFooter).dy,
+      );
+      await tap(tester, find.text('Show less'));
       final newest = find.byKey(ValueKey(today));
       final size = tester.getSize(newest);
       expect(size.width, size.height);

@@ -194,13 +194,14 @@ class _CalendarPeriodTrackersState extends State<CalendarPeriodTrackers> {
             expanded ? trackers.length : count,
           ))
             _tracker(context, stats.tracker(tracker, span)),
-          if (trackers.length > count)
-            TextButton(
-              onPressed: () => setState(() => expanded = !expanded),
-              child: Text(expanded ? 'Show less' : 'Show all trackers'),
-            ),
         ],
       ),
+      footer: trackers.length > count
+          ? TextButton(
+              onPressed: () => setState(() => expanded = !expanded),
+              child: Text(expanded ? 'Show less' : 'Show all trackers'),
+            )
+          : null,
     );
   }
 

@@ -9,8 +9,10 @@ import 'package:odin/features/trackers/tracker_repository.dart';
 
 void main() {
   testWidgets(
-    'Freeze menu keeps the task plan visible and preserves same-day protection',
+    'Both Freeze buttons use the same period and Settings can end and disable it',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final day = DateTime(2026, 12, 8);
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
@@ -34,15 +36,26 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.byTooltip('Day actions'));
-      expect(find.text('Set rest day'), findsNothing);
-      await tap(find.text('Start Streak Freeze'));
+      expect(find.byTooltip('Day actions'), findsNothing);
+      await tap(find.byTooltip('Start Streak Freeze'));
       await tap(find.widgetWithText(FilledButton, 'Start freeze'));
-      expect(find.text('Streak Freeze active'), findsOneWidget);
+      expect(find.text('Frozen'), findsOneWidget);
       expect(find.text('Still planned'), findsOneWidget);
-      await tap(find.byTooltip('Day actions'));
-      await tap(find.text('End Streak Freeze'));
+      await tap(find.widgetWithText(NavigationDestination, 'Trackers'));
+      expect(find.text('Frozen'), findsOneWidget);
+      await tap(find.byTooltip('End Streak Freeze'));
       await tap(find.widgetWithText(FilledButton, 'End freeze'));
+      expect(find.text('Freeze'), findsOneWidget);
+      await tap(find.byTooltip('Start Streak Freeze'));
+      await tap(find.widgetWithText(FilledButton, 'Start freeze'));
+      await tap(find.byTooltip('Settings'));
+      await tap(find.text('Enable Streak Freeze'));
+      await tap(find.text('End and disable'));
+      await tap(find.byTooltip('Back to Today'));
+      expect(find.byTooltip('Start Streak Freeze'), findsNothing);
+      expect(find.text('Still planned'), findsOneWidget);
+      await tap(find.widgetWithText(NavigationDestination, 'Trackers'));
+      expect(find.byTooltip('Start Streak Freeze'), findsNothing);
       final snapshot = await trackers.read();
       expect(snapshot.freezeActive, isFalse);
       expect(snapshot.conditions(day).frozen, isTrue);

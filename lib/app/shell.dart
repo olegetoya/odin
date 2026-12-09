@@ -20,7 +20,10 @@ import '../features/today/today_page.dart';
 
 import '../features/trackers/tracker_repository.dart';
 import '../features/trackers/trackers.dart';
+import '../features/trackers/tracker.dart';
+import '../features/trackers/day_conditions.dart';
 import 'obsidian.dart';
+import 'completion_checkbox.dart';
 import 'date_time.dart';
 import 'layout.dart';
 
@@ -68,6 +71,9 @@ class _OdinAppState extends State<OdinApp> {
   late DateTime selected = localDay(widget.today);
   late int accent = widget.preferences['accent'] ?? accents['Emerald']!;
   late bool comfortable = widget.preferences['comfortable'] == 1;
+  late var completionStyle = CompletionStyle.fromPreference(
+    widget.preferences[completionStylePreference],
+  );
   late int dateFormat = widget.preferences['date_format'] ?? 0;
   late bool use24Hour = widget.preferences['use_24_hour'] != 0;
   late bool classicStreaks = widget.preferences['classic_streaks'] == 1;
@@ -96,6 +102,8 @@ class _OdinAppState extends State<OdinApp> {
           switch (name) {
             case 'accent':
               accent = value;
+            case completionStylePreference:
+              completionStyle = CompletionStyle.fromPreference(value);
             case 'comfortable':
               comfortable = value == 1;
             case 'classic_streaks':
@@ -154,10 +162,13 @@ class _OdinAppState extends State<OdinApp> {
           notification.disallowIndicator();
           return true;
         },
-        child: HabitPresentation(
-          classic: classicStreaks,
-          haptics: habitHaptics,
-          child: child!,
+        child: CompletionStyleScope(
+          completionStyle,
+          child: HabitPresentation(
+            classic: classicStreaks,
+            haptics: habitHaptics,
+            child: child!,
+          ),
         ),
       ),
     ),
@@ -252,6 +263,14 @@ class _OdinAppState extends State<OdinApp> {
                                     ),
                                   ),
                                 ),
+                                if (page == 2 &&
+                                    facts != null &&
+                                    freezeEnabled(facts.history.preferences))
+                                  StreakFreezeButton(
+                                    facts.trackers,
+                                    widget.trackers,
+                                    compact: !desktop,
+                                  ),
                                 if (demo && desktop)
                                   const Text(
                                     'Development workspace',
@@ -333,7 +352,7 @@ class _OdinAppState extends State<OdinApp> {
           Column(
             spacing: OdinLayout.gap,
             children: [
-              Appearance(accent, comfortable, change),
+              Appearance(accent, comfortable, completionStyle, change),
               DateTimeSettings(date, use24Hour, change),
               MotionSettings(
                 classic: classicStreaks,

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/completion_checkbox.dart';
+
 import '../../app/layout.dart';
 
 import '../../app/obsidian.dart';
@@ -120,12 +122,13 @@ class _TaskPanelState extends State<TaskPanel> {
               onPressed: () => setState(() => pageSize += 50),
               child: const Text('Show more tasks'),
             ),
-          if (widget.preview && items.length > limit) disclosure,
         ],
       ),
       detail: range != null && range.start.isAfter(repo.today)
           ? '${items.length} planned'
           : '$complete / ${items.length}',
+      inlineDetail: true,
+      footer: widget.preview && items.length > limit ? disclosure : null,
       trailingTitleAction: true,
       titleAction: AddTaskButton(saveTask),
     );
@@ -225,7 +228,7 @@ class _TaskPanelState extends State<TaskPanel> {
       contentPadding: EdgeInsets.zero,
       minLeadingWidth: 0,
       horizontalTitleGap: 4,
-      leading: Checkbox(
+      leading: CompletionCheckbox(
         semanticLabel: 'Complete ${task.title}',
         value: task.done,
         onChanged: (value) =>

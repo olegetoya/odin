@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/completion_checkbox.dart';
+
 import '../../app/obsidian.dart';
 import '../../app/undo.dart';
 import 'habit_progress.dart';
@@ -85,7 +87,7 @@ class _HabitLineState extends State<HabitLine> {
             ],
           )
         : null;
-    final checkbox = Checkbox(
+    final checkbox = CompletionCheckbox(
       semanticLabel: 'Complete ${tracker.title}',
       value: checked,
       onChanged: editable

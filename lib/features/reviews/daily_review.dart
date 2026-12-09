@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/completion_checkbox.dart';
+
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
@@ -194,14 +196,16 @@ class _DailyFormState extends State<_DailyForm> {
             children: [
               if (summary.tasks.isEmpty) const Text('No tasks planned.'),
               for (final task in summary.tasks)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(task.title),
-                  value: task.done,
-                  onChanged: (value) => actions.run(
-                    context,
-                    () => widget.workspace.tasks.complete(task, value!),
+                CompletionCheckboxTheme(
+                  child: CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(task.title),
+                    value: task.done,
+                    onChanged: (value) => actions.run(
+                      context,
+                      () => widget.workspace.tasks.complete(task, value!),
+                    ),
                   ),
                 ),
             ],

@@ -1,11 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
+import '../../app/completion_checkbox.dart';
 
 class Appearance extends StatefulWidget {
-  const Appearance(this.accent, this.comfortable, this.change, {super.key});
+  const Appearance(
+    this.accent,
+    this.comfortable,
+    this.completionStyle,
+    this.change, {
+    super.key,
+  });
   final int accent;
   final bool comfortable;
+  final CompletionStyle completionStyle;
   final Future<void> Function(String, int) change;
   @override
   State<Appearance> createState() => _AppearanceState();
@@ -56,10 +64,65 @@ class _AppearanceState extends State<Appearance> {
           value: widget.comfortable,
           onChanged: (value) => widget.change('comfortable', value ? 1 : 0),
         ),
+        const Text('Checkbox style'),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, box) {
+            final columns = box.maxWidth >= 430 ? 4 : 2;
+            const gap = 8.0;
+            final width = (box.maxWidth - (columns - 1) * gap) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final style in CompletionStyle.values)
+                  SizedBox(
+                    width: width,
+                    child: ChoiceChip(
+                      selected: widget.completionStyle == style,
+                      showCheckmark: false,
+                      onSelected: (_) =>
+                          widget.change(completionStylePreference, style.index),
+                      label: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ExcludeSemantics(
+                            child: IgnorePointer(
+                              child: ExcludeFocus(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (final value in [true, false])
+                                        CompletionCheckbox(
+                                          value: value,
+                                          preview: style,
+                                          onChanged: (_) {},
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Text(style.label),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
         TextButton(
           onPressed: () async {
             await widget.change('accent', accents['Emerald']!);
             await widget.change('comfortable', 0);
+            await widget.change(
+              completionStylePreference,
+              CompletionStyle.classic.index,
+            );
           },
           child: const Text('Reset appearance'),
         ),
