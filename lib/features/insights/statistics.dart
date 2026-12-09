@@ -5,7 +5,8 @@ import '../reviews/review_facts.dart';
 import '../trackers/habit_progress.dart';
 import '../trackers/tracker.dart';
 
-typedef DateSpan = ({DateTime start, DateTime end});
+export '../../core/day.dart' show DateSpan;
+
 typedef PointValue = ({DateTime day, double? value});
 typedef GoalWeek = ({
   DateTime monday,

@@ -36,11 +36,15 @@ class TaskPanel extends StatefulWidget {
     this.actions, {
     this.preview = false,
     this.plan,
+    this.range,
+    this.openDay,
     super.key,
   });
 
   final bool preview;
   final TaskPlan? plan;
+  final DateSpan? range;
+  final ValueChanged<DateTime>? openDay;
 
   final DateTime day;
   final List<Task> items;
@@ -53,13 +57,19 @@ class TaskPanel extends StatefulWidget {
 class _TaskPanelState extends State<TaskPanel> {
   bool expanded = false;
   bool selecting = false;
+  int pageSize = 50;
   final selected = <String>{};
 
   TaskRepository get repo => widget.actions.repository;
   DateTime get day => widget.day;
 
-  Future<void> saveTask([Task? task]) =>
-      showTaskEditor(context, repo, day, task: task);
+  Future<void> saveTask([Task? task]) => showTaskEditor(
+    context,
+    repo,
+    day,
+    task: task,
+    range: task == null ? widget.range : null,
+  );
 
   void endSelection() => setState(() {
     selecting = false;
@@ -68,15 +78,32 @@ class _TaskPanelState extends State<TaskPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final items = displayTasks(widget.items);
+    final grouped = <DateTime, List<Task>>{};
+    final range = widget.range;
+    if (range != null) {
+      for (final task in widget.items) {
+        (grouped[task.day] ??= []).add(task);
+      }
+    }
+    final dates = grouped.keys.toList()..sort();
+    final items = range == null
+        ? displayTasks(widget.items)
+        : [for (final date in dates) ...displayTasks(grouped[date]!)];
     final complete = items.where((task) => task.done).length;
     final limit = OdinLayout.todayLimit;
     if (items.length <= limit) expanded = false;
     final ordered = items
-        .take(!widget.preview || expanded || selecting ? items.length : limit)
+        .take(
+          !widget.preview || expanded || selecting
+              ? (range == null ? items.length : pageSize)
+              : limit,
+        )
         .toList();
     final disclosure = TextButton(
-      onPressed: () => setState(() => expanded = !expanded),
+      onPressed: () => setState(() {
+        expanded = !expanded;
+        pageSize = 50;
+      }),
       child: Text(expanded ? 'Show less' : 'Show all tasks'),
     );
     final picked = items.where((task) => selected.contains(task.id)).toList();
@@ -102,7 +129,9 @@ class _TaskPanelState extends State<TaskPanel> {
                           endSelection();
                           widget.actions.run(
                             context,
-                            () => repo.delete(day, pickedIds),
+                            () => range == null
+                                ? repo.delete(day, pickedIds)
+                                : repo.deleteOccurrences(picked),
                             undoMessage: 'Tasks deleted',
                           );
                         },
@@ -115,7 +144,24 @@ class _TaskPanelState extends State<TaskPanel> {
               ],
             ),
           if (items.isEmpty) const Text('No tasks planned.'),
-          if (ordered.isNotEmpty)
+          if (range != null && ordered.isNotEmpty) ...[
+            for (final (index, task) in ordered.indexed) ...[
+              if (index == 0 || ordered[index - 1].day != task.day)
+                TextButton(
+                  onPressed: () => widget.openDay?.call(task.day),
+                  child: Text(
+                    MaterialLocalizations.of(context).formatFullDate(task.day),
+                  ),
+                ),
+              _row(task, index),
+            ],
+            if ((expanded || selecting) && ordered.length < items.length)
+              TextButton(
+                onPressed: () => setState(() => pageSize += 50),
+                child: const Text('Show more tasks'),
+              ),
+          ],
+          if (range == null && ordered.isNotEmpty)
             ReorderableListView(
               primary: false,
               shrinkWrap: true,
@@ -144,7 +190,9 @@ class _TaskPanelState extends State<TaskPanel> {
           if (widget.preview && !selecting && items.length > limit) disclosure,
         ],
       ),
-      detail: '$complete / ${items.length}',
+      detail: range != null && range.start.isAfter(repo.today)
+          ? '${items.length} planned'
+          : '$complete / ${items.length}',
       trailingTitleAction: true,
       titleAction: Row(
         mainAxisSize: MainAxisSize.min,
@@ -358,7 +406,7 @@ class _TaskPanelState extends State<TaskPanel> {
                     const PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),
-                ReorderHandle(index),
+                if (widget.range == null) ReorderHandle(index),
               ],
             ),
     );

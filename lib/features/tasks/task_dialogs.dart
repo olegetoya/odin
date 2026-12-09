@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
 import '../../app/obsidian.dart';
+import '../../app/undo.dart';
 import 'schedule_conflicts.dart';
 import 'repeat_editor.dart';
 import 'task_series.dart';
@@ -16,10 +17,12 @@ Future<void> showTaskEditor(
   Task? task,
   TaskSeries? series,
   DateTime? effective,
+  DateSpan? range,
 }) => showDialog<void>(
   context: context,
   barrierDismissible: false,
-  builder: (context) => _TaskEditor(repository, day, task, series, effective),
+  builder: (context) =>
+      _TaskEditor(repository, day, task, series, effective, range),
 );
 
 class _TaskEditor extends StatefulWidget {
@@ -29,12 +32,14 @@ class _TaskEditor extends StatefulWidget {
     this.task,
     this.series,
     this.effective,
+    this.range,
   );
   final TaskRepository repository;
   final DateTime day;
   final Task? task;
   final TaskSeries? series;
   final DateTime? effective;
+  final DateSpan? range;
 
   @override
   State<_TaskEditor> createState() => _TaskEditorState();
@@ -55,6 +60,15 @@ class _TaskEditorState extends State<_TaskEditor> {
   bool saving = false, cancelled = false;
   int examined = 0;
   String? error;
+
+  int get selectedDays => widget.range == null
+      ? 1
+      : daysBetween(widget.range!.start, widget.range!.end) + 1;
+  bool get historicalBatch =>
+      (repeat != null || widget.range != null) &&
+      (widget.effective ?? repeat?.start ?? widget.range!.start).isBefore(
+        widget.repository.today,
+      );
 
   Future<void> save() async {
     if (saving || !form.currentState!.validate()) return;
@@ -84,18 +98,56 @@ class _TaskEditorState extends State<_TaskEditor> {
       examined = 0;
       error = null;
     });
+    if (historicalBatch) {
+      final result = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Change task history?'),
+          content: const Text(
+            'This schedule includes past dates. Their task counts will be recalculated.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || result != true) {
+        if (mounted) setState(() => saving = false);
+        return;
+      }
+    }
+    final messenger = ScaffoldMessenger.of(context);
     final accepted = <ScheduleConflict>{};
     final batchAccepted = <DatedConflict>{};
     final skipped = <DateTime>{};
     try {
       while (mounted) {
         try {
+          String? operation;
           if (repeat case final rule?) {
-            await widget.repository.saveSeries(
+            operation = await widget.repository.saveSeries(
               rule,
               draft,
               seriesId: widget.series?.id,
               effective: widget.effective,
+              accepted: batchAccepted,
+              skipped: skipped,
+              cancelled: () => cancelled || !mounted,
+              progress: (n) {
+                if (mounted) setState(() => examined = n);
+              },
+            );
+          } else if (widget.range case final range?) {
+            operation = await widget.repository.saveSpan(
+              range,
+              draft,
               accepted: batchAccepted,
               skipped: skipped,
               cancelled: () => cancelled || !mounted,
@@ -112,6 +164,15 @@ class _TaskEditorState extends State<_TaskEditor> {
             );
           }
           if (mounted) Navigator.pop(context);
+          if (operation != null &&
+              widget.range != null &&
+              widget.series == null) {
+            await saveChange(
+              messenger,
+              () async => operation,
+              undo: (message: 'Tasks added', restore: widget.repository.undo),
+            );
+          }
           return;
         } on ScheduleBatchWarning catch (warning) {
           if (!mounted) return;
@@ -262,18 +323,24 @@ class _TaskEditorState extends State<_TaskEditor> {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Date'),
+                title: Text(widget.range == null ? 'Date' : 'Date range'),
                 subtitle: Text(
-                  MaterialLocalizations.of(context).formatCompactDate(day),
+                  widget.range == null
+                      ? MaterialLocalizations.of(context).formatCompactDate(day)
+                      : '${MaterialLocalizations.of(context).formatCompactDate(widget.range!.start)}–'
+                            '${MaterialLocalizations.of(context).formatCompactDate(widget.range!.end)}'
+                            ' · $selectedDays days',
                 ),
                 trailing:
-                    widget.task == null &&
+                    widget.range == null &&
+                        widget.task == null &&
                         widget.series == null &&
                         repeat == null
                     ? const Icon(Icons.chevron_right)
                     : null,
                 onTap:
-                    widget.task != null ||
+                    widget.range != null ||
+                        widget.task != null ||
                         widget.series != null ||
                         repeat != null ||
                         saving
@@ -369,7 +436,8 @@ class _TaskEditorState extends State<_TaskEditor> {
                       : () async {
                           final choice = await pickRepeatRule(
                             context,
-                            day,
+                            repeat?.start ?? widget.range?.start ?? day,
+                            last: widget.range?.end,
                             initial: repeat,
                           );
                           if (mounted && choice != null) {
@@ -380,13 +448,24 @@ class _TaskEditorState extends State<_TaskEditor> {
                           }
                         },
                 ),
-              if (repeat case final rule?)
+              if (widget.range != null && repeat == null)
+                const Text(
+                  'One independent task on each selected date.',
+                  style: TextStyle(color: secondary),
+                ),
+              if (repeat case final rule?) ...[
                 Text(
-                  rule.total != null
-                      ? '${rule.total} scheduled occurrences'
-                      : 'Conflicts checked through ${MaterialLocalizations.of(context).formatCompactDate(localDay(rule.start.isAfter(widget.repository.today) ? rule.start : widget.repository.today, 29))}.',
+                  'Series starts ${MaterialLocalizations.of(context).formatCompactDate(rule.start)}'
+                  '${rule.last == null ? ' with no end date' : ' through ${MaterialLocalizations.of(context).formatCompactDate(rule.last!)}'}'
+                  '${rule.total == null ? '' : ' ? ${rule.total} scheduled occurrences'}',
                   style: const TextStyle(color: secondary),
                 ),
+                if (!rule.bounded)
+                  Text(
+                    'Conflicts checked through ${MaterialLocalizations.of(context).formatCompactDate(localDay(rule.start.isAfter(widget.repository.today) ? rule.start : widget.repository.today, 29))}.',
+                    style: const TextStyle(color: secondary),
+                  ),
+              ],
               if (saving && examined > 0) Text('Checked $examined dates'),
               if (error != null)
                 Text(
@@ -400,14 +479,20 @@ class _TaskEditorState extends State<_TaskEditor> {
       actions: [
         TextButton(
           onPressed: saving
-              ? (repeat == null ? null : () => setState(() => cancelled = true))
+              ? (repeat == null && widget.range == null
+                    ? null
+                    : () => setState(() => cancelled = true))
               : () => Navigator.pop(context),
           child: Text(saving ? 'Cancel check' : 'Cancel'),
         ),
         FilledButton(
           onPressed: saving ? null : save,
           child: Text(
-            widget.series != null || widget.task != null ? 'Save' : 'Add task',
+            widget.series != null || widget.task != null
+                ? 'Save'
+                : widget.range != null && repeat == null
+                ? 'Add $selectedDays tasks'
+                : 'Add task',
           ),
         ),
       ],

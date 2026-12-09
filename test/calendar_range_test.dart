@@ -1,0 +1,155 @@
+import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:odin/app/shell.dart';
+import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/tasks/schedule_conflicts.dart';
+import 'package:odin/features/tasks/task.dart';
+import 'package:odin/features/tasks/task_repository.dart';
+import 'package:odin/features/trackers/tracker_repository.dart';
+
+DateTime date(int day) => DateTime(2026, 12, day);
+Finder cell(int day) => find.byKey(ValueKey(('Calendar date', date(day))));
+
+Future<void> tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<TaskRepository> launch(WidgetTester tester, Size size) async {
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final db = OdinDatabase(NativeDatabase.memory());
+  addTearDown(db.close);
+  final repo = TaskRepository(db, clock: () => date(9));
+  await tester.pumpWidget(
+    OdinApp(
+      today: date(9),
+      environment: Environment.production,
+      tasks: repo,
+      trackers: TrackerRepository(db, clock: () => date(9)),
+      preferences: const {},
+      save: db.save,
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tap(tester, find.text('Calendar'));
+  return repo;
+}
+
+void main() {
+  testWidgets(
+    'Windows range supports Shift, reverse dragging, month navigation and Escape',
+    (tester) async {
+      await launch(tester, const Size(1100, 900));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tap(tester, cell(12));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(find.textContaining('4 days selected'), findsOneWidget);
+      expect(find.text('Results so far'), findsOneWidget);
+      expect(find.text('Upcoming plan'), findsOneWidget);
+      final mouse = await tester.startGesture(
+        tester.getCenter(cell(18)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveTo(tester.getCenter(cell(17)));
+      await tester.pump();
+      await mouse.moveTo(tester.getCenter(cell(15)));
+      await tester.pump();
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('4 days selected'), findsOneWidget);
+      expect(find.text('Results so far'), findsNothing);
+      expect(find.text('Task completion'), findsNothing);
+      await tap(tester, find.byTooltip('Next month'));
+      expect(find.text('January 2027'), findsOneWidget);
+      expect(find.textContaining('4 days selected'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Day overview'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'Android long press and tap create and undo independent tasks in place',
+    (tester) async {
+      final repo = await launch(tester, const Size(390, 844));
+      await tester.longPress(cell(12));
+      await tester.pumpAndSettle();
+      await tap(tester, cell(14));
+      expect(find.textContaining('3 days selected'), findsOneWidget);
+      await tap(tester, find.byTooltip('Add task'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Task name'),
+        'План 🚀',
+      );
+      await tap(tester, find.widgetWithText(FilledButton, 'Add 3 tasks'));
+      final plan = await repo.read();
+      final planned = [
+        for (final day in [12, 13, 14]) plan.on(date(day)).single,
+      ];
+      expect(planned.map((task) => task.id).toSet(), hasLength(3));
+      expect(
+        planned.every((task) => task.seriesId == null && !task.done),
+        isTrue,
+      );
+      expect(
+        find.byKey(const ValueKey('Calendar period summary')),
+        findsOneWidget,
+      );
+      await tap(tester, find.text('Undo'));
+      expect((await repo.read()).between(date(12), date(14)), isEmpty);
+      expect(find.textContaining('3 days selected'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  test('Range clashes with a completed overnight task and persists only accepted dates', () async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = TaskRepository(db, clock: () => date(9));
+    await repo.saveScheduled(
+      date(11),
+      const TaskDraft(
+        'Night',
+        startMinute: 1380,
+        endMinute: 100,
+        endsNextDay: true,
+      ),
+    );
+    await repo.complete((await repo.read()).on(date(11)).single, true);
+    final span = (start: date(12), end: date(15));
+    const draft = TaskDraft('Morning', startMinute: 80, endMinute: 140);
+    await expectLater(
+      repo.saveSpan(span, draft),
+      throwsA(
+        isA<ScheduleBatchWarning>().having(
+          (error) => error.conflicts.single.proposed,
+          'conflicting date',
+          date(12),
+        ),
+      ),
+    );
+    expect((await repo.read()).between(span.start, span.end), isEmpty);
+    final transaction = await repo.saveSpan(span, draft, skipped: {date(12)});
+    expect((await repo.read()).between(span.start, span.end).length, 3);
+    expect(await repo.undo(transaction!), isTrue);
+    var cancelled = false;
+    await expectLater(
+      repo.saveSpan(
+        (start: date(14), end: DateTime(2028, 1, 1)),
+        draft,
+        cancelled: () => cancelled,
+        progress: (_) => cancelled = true,
+      ),
+      throwsA(isA<ScheduleCheckCancelled>()),
+    );
+    expect((await repo.read()).between(span.start, span.end), isEmpty);
+  });
+}

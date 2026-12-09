@@ -222,6 +222,68 @@ class TaskRepository {
     ];
   });
 
+  Future<String?> saveSpan(
+    DateSpan span,
+    TaskDraft draft, {
+    Set<DatedConflict> accepted = const {},
+    Set<DateTime> skipped = const {},
+    bool Function()? cancelled,
+    void Function(int)? progress,
+  }) => _change('add', () async {
+    if (span.end.isBefore(span.start)) {
+      throw ArgumentError('Invalid date range');
+    }
+    final fields = _fields(draft);
+    Iterable<DateTime> dates() sync* {
+      for (
+        var day = span.start;
+        !day.isAfter(span.end);
+        day = localDay(day, 1)
+      ) {
+        yield day;
+      }
+    }
+
+    final plan = await read();
+    await _verifyBatch(
+      draft,
+      dates(),
+      plan,
+      span.end,
+      bounded: true,
+      accepted: accepted,
+      skipped: skipped,
+      cancelled: cancelled,
+      progress: progress,
+    );
+    final changes = <(Task?, Task)>[];
+    for (final day in dates()) {
+      if (skipped.contains(day)) continue;
+      if (cancelled?.call() == true) throw const ScheduleCheckCancelled();
+      final position =
+          plan.days[day]?.fold(
+            -1,
+            (max, task) => task.position > max ? task.position : max,
+          ) ??
+          -1;
+      changes.add((null, _new(day, position + 1, fields)));
+      if (changes.length % 256 == 0) await Future<void>.delayed(Duration.zero);
+    }
+    return changes;
+  }, cancelled: cancelled);
+
+  Future<String?> deleteOccurrences(Iterable<Task> tasks) =>
+      _change('delete', () async {
+        final planned = await read();
+        final selected = {for (final task in tasks) (task.day, task.id)};
+        return [
+          for (final (day, id) in selected)
+            if (planned.on(day).where((item) => item.id == id).firstOrNull
+                case final task?)
+              (task, task.change({'deleted': 1})),
+        ];
+      });
+
   Future<String?> saveSeries(
     RepeatRule? rule,
     TaskDraft? draft, {
@@ -452,9 +514,11 @@ class TaskRepository {
     Future<List<(Task?, Task)>> Function() changes, {
     String? undoes,
     List<(TaskSeries?, TaskSeries)> versions = const [],
+    bool Function()? cancelled,
   }) async {
     final operation = await db.transaction(() async {
       final entries = await changes();
+      if (cancelled?.call() == true) throw const ScheduleCheckCancelled();
       if (entries.isEmpty && versions.isEmpty) return null;
       final id = newRecordId();
       final now = _clock().toUtc().toIso8601String();
@@ -476,6 +540,7 @@ class TaskRepository {
         );
       }
       for (final (before, next) in entries) {
+        if (cancelled?.call() == true) throw const ScheduleCheckCancelled();
         final after = next.change({
           'created_at': next.data['created_at'] ?? now,
           'updated_at': now,
