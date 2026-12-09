@@ -45,18 +45,24 @@ void main() {
     'Windows range supports Shift, reverse dragging, month navigation and Escape',
     (tester) async {
       await launch(tester, const Size(1100, 900));
+      final initialRect = tester.getRect(cell(12));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tap(tester, cell(12));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(find.textContaining('4 days selected'), findsOneWidget);
+      expect(tester.getRect(cell(12)), initialRect);
+      await tap(tester, find.text('View details'));
       expect(find.text('Results so far'), findsOneWidget);
       expect(find.text('Upcoming plan'), findsOneWidget);
+      expect(find.text('Perfect days'), findsOneWidget);
+      await tap(tester, find.text('Close'));
       final mouse = await tester.startGesture(
         tester.getCenter(cell(18)),
         kind: PointerDeviceKind.mouse,
       );
       await mouse.moveTo(tester.getCenter(cell(17)));
       await tester.pump();
+      expect(tester.getRect(cell(12)), initialRect);
       await mouse.moveTo(tester.getCenter(cell(15)));
       await tester.pump();
       await mouse.up();
@@ -64,6 +70,12 @@ void main() {
       expect(find.textContaining('4 days selected'), findsOneWidget);
       expect(find.text('Results so far'), findsNothing);
       expect(find.text('Task completion'), findsNothing);
+      expect(tester.getRect(cell(12)), initialRect);
+      await tap(tester, find.byTooltip('Clear date range'));
+      expect(tester.getRect(cell(12)), initialRect);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tap(tester, cell(12));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tap(tester, find.byTooltip('Next month'));
       expect(find.text('January 2027'), findsOneWidget);
       expect(find.textContaining('4 days selected'), findsOneWidget);
@@ -79,21 +91,24 @@ void main() {
     'Android long press and tap create and undo a dated series in place',
     (tester) async {
       final repo = await launch(tester, const Size(390, 844));
-      final initial = tester.getCenter(cell(12));
+      final bounds = tester.getRect(cell(12));
+      final initial = bounds.center;
       final finger = await tester.startGesture(initial);
       await tester.pump(const Duration(milliseconds: 650));
-      expect(tester.getCenter(cell(12)), initial);
+      expect(tester.getRect(cell(12)), bounds);
       await finger.moveBy(const Offset(2, 0));
       await finger.up();
       await tester.pumpAndSettle();
-      await tap(tester, cell(14));
+      await tester.tap(cell(14));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(cell(12)), bounds);
       expect(find.textContaining('3 days selected'), findsOneWidget);
       await tap(tester, find.byTooltip('Add task'));
       expect(find.text('Date range'), findsOneWidget);
       expect(find.text('Date'), findsOneWidget);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Task name'),
-        'План 🚀',
+        'РџР»Р°РЅ рџљЂ',
       );
       await tap(tester, find.widgetWithText(FilledButton, 'Add 3 tasks'));
       final plan = await repo.read();

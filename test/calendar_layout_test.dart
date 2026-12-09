@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
@@ -60,15 +61,37 @@ void main() {
       await tap(find.text('Show less'));
       expect(find.text('Task 6'), findsNothing);
 
+      Future<void> checkRangeBounds(DateTime first) async {
+        final start = tester.getRect(cell(first));
+        final end = cell(DateTime(first.year, first.month, 4));
+        final endBounds = tester.getRect(end);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.tap(end);
+        await tester.pumpAndSettle();
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        expect(tester.getRect(cell(first)), start);
+        expect(tester.getRect(end), endBounds);
+        expect(find.text('View details'), findsOneWidget);
+        await tester.tap(find.byTooltip('Clear date range'));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(cell(first)), start);
+        expect(tester.getRect(end), endBounds);
+      }
+
+      await tester.ensureVisible(table);
+      await tester.pumpAndSettle();
+      await checkRangeBounds(today);
       await tap(find.byTooltip('Next month'));
       expect(tester.widget<Table>(table).children, hasLength(6));
       expect(inOverview(find.text('Upcoming')), findsOneWidget);
       expect(inOverview(find.text('N/A')), findsNWidgets(2));
+      await checkRangeBounds(DateTime(2021, 3));
       await tap(find.byTooltip('Next month'));
       await tap(find.byTooltip('Next month'));
       expect(tester.widget<Table>(table).children, hasLength(7));
       expect(tester.getSize(cell(DateTime(2021, 5))), const Size(52, 52));
       expect(tester.getSize(overview).width, 230);
+      await checkRangeBounds(DateTime(2021, 5));
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),

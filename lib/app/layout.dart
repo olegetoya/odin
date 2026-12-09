@@ -89,18 +89,22 @@ class EqualHeightPanels extends MultiChildRenderObjectWidget {
     required Widget first,
     required Widget second,
     required this.secondWidth,
+    this.firstDefinesHeight = false,
     super.key,
   }) : super(children: [first, second]);
 
   final double secondWidth;
+  final bool firstDefinesHeight;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _EqualHeightRenderBox(secondWidth);
+      _EqualHeightRenderBox(secondWidth, firstDefinesHeight);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
-    (renderObject as _EqualHeightRenderBox).secondWidth = secondWidth;
+    (renderObject as _EqualHeightRenderBox)
+      ..secondWidth = secondWidth
+      ..firstDefinesHeight = firstDefinesHeight;
   }
 }
 
@@ -110,7 +114,15 @@ class _EqualHeightRenderBox extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _PanelParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _PanelParentData> {
-  _EqualHeightRenderBox(this._secondWidth);
+  _EqualHeightRenderBox(this._secondWidth, this._firstDefinesHeight);
+  bool _firstDefinesHeight;
+
+  set firstDefinesHeight(bool value) {
+    if (_firstDefinesHeight == value) return;
+    _firstDefinesHeight = value;
+    markNeedsLayout();
+  }
+
   double _secondWidth;
 
   set secondWidth(double value) {
@@ -136,34 +148,42 @@ class _EqualHeightRenderBox extends RenderBox
       BoxConstraints.tightFor(width: firstWidth),
       parentUsesSize: true,
     );
-    second.layout(
-      BoxConstraints.tightFor(width: _secondWidth),
-      parentUsesSize: true,
-    );
-    final height = constraints.constrainHeight(
-      first.size.height > second.size.height
-          ? first.size.height
-          : second.size.height,
-    );
-    if (first.size.height != height) {
-      first.layout(
-        BoxConstraints(
-          minWidth: firstWidth,
-          maxWidth: firstWidth,
-          minHeight: height,
-        ),
-        parentUsesSize: true,
-      );
-    }
-    if (second.size.height != height) {
+    double height;
+    if (_firstDefinesHeight) {
+      height = constraints.constrainHeight(first.size.height);
       second.layout(
-        BoxConstraints(
-          minWidth: _secondWidth,
-          maxWidth: _secondWidth,
-          minHeight: height,
-        ),
+        BoxConstraints.tightFor(width: _secondWidth, height: height),
+      );
+    } else {
+      second.layout(
+        BoxConstraints.tightFor(width: _secondWidth),
         parentUsesSize: true,
       );
+      height = constraints.constrainHeight(
+        first.size.height > second.size.height
+            ? first.size.height
+            : second.size.height,
+      );
+      if (first.size.height != height) {
+        first.layout(
+          BoxConstraints(
+            minWidth: firstWidth,
+            maxWidth: firstWidth,
+            minHeight: height,
+          ),
+          parentUsesSize: true,
+        );
+      }
+      if (second.size.height != height) {
+        second.layout(
+          BoxConstraints(
+            minWidth: _secondWidth,
+            maxWidth: _secondWidth,
+            minHeight: height,
+          ),
+          parentUsesSize: true,
+        );
+      }
     }
     (second.parentData! as _PanelParentData).offset = Offset(
       firstWidth + OdinLayout.gap,

@@ -10,15 +10,24 @@ import '../tasks/schedule_conflicts.dart';
 import '../tasks/task.dart';
 import '../today/dashboard.dart';
 import '../trackers/tracker.dart';
+import '../trackers/day_conditions.dart';
 import '../trackers/tracker_card.dart';
 import 'calendar_day_status.dart';
 import '../trackers/tracker_value_input.dart';
 
 class CalendarPeriodOverview extends StatelessWidget {
-  const CalendarPeriodOverview(this.stats, this.span, {super.key});
+  const CalendarPeriodOverview(
+    this.stats,
+    this.span, {
+    required this.onClear,
+    required this.bounded,
+    super.key,
+  });
 
   final Statistics stats;
   final DateSpan span;
+  final VoidCallback onClear;
+  final bool bounded;
 
   @override
   Widget build(BuildContext context) {
@@ -58,59 +67,228 @@ class CalendarPeriodOverview extends StatelessWidget {
         }
       }
     }
+    final dates = days == 1 ? endDate : '$startDateвЂ“$endDate';
+    final selection = '$days ${days == 1 ? 'day' : 'days'} selected';
+    final duration = timed == 0 ? 'N/A' : '${minutes ~/ 60}h ${minutes % 60}m';
+    final accent = Theme.of(context).colorScheme.primary;
+    Text metric(String title, String value) => Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: '$title '),
+          TextSpan(
+            text: value,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: value == 'N/A' ? secondary : accent,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    Future<void> details() => showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Period details'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [
+              Text('$dates ? $selection'),
+              if (actual != null) ...[
+                if (future) const Text('Results so far'),
+                _Metric(
+                  'Task completion',
+                  percent(actual.completion),
+                  '${actual.tasks.completed} / ${actual.tasks.planned} tasks completed',
+                ),
+                _Metric(
+                  'Habit adherence',
+                  percent(actual.adherence),
+                  '${actual.dailyDone} / ${actual.dailyDue} daily marks ? ${actual.weeklyMet} / ${actual.weeklyDue} weekly goals',
+                ),
+                _Metric('Perfect days', '${actual.perfect}'),
+                if (inSpan(stats.today, span) &&
+                    calendarDayStatus(
+                          stats.day(stats.today),
+                          stats.today,
+                          stats.facts.history.firstUse,
+                        ).label ==
+                        'In progress')
+                  const Text('Today in progress'),
+                for (final period in stats.facts.trackers.illness)
+                  if (period.overlaps(
+                    span.start,
+                    earlier(span.end, stats.today),
+                  ))
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FreezeIndicator(
+                          period,
+                          active: period.contains(stats.today),
+                        ),
+                        Text(
+                          '${DateFormat.yMMMd(locale).format(period.start)} ? '
+                          '${period.end == null ? 'Until manually ended' : DateFormat.yMMMd(locale).format(localDay(period.end!, -1))}',
+                          style: const TextStyle(color: secondary),
+                        ),
+                      ],
+                    ),
+                if (stats.facts.trackers.legacyProtection.any(
+                  (day) => inSpan(day, span),
+                ))
+                  Text(
+                    'Legacy protection ? ${stats.facts.trackers.legacyProtection.where((day) => inSpan(day, span)).length} dates',
+                  ),
+              ],
+              if (planned != null) ...[
+                const Divider(color: border),
+                if (actual != null) const Text('Upcoming plan'),
+                _Metric('Planned tasks', '$count'),
+                _scheduled(timed, count, minutes),
+                if (conflictDates.isNotEmpty)
+                  _Metric(
+                    'Schedule conflicts',
+                    '${conflictDates.length} dates',
+                    conflictDates
+                        .map(DateFormat.yMMMd(locale).format)
+                        .join(', '),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+
+    final lines = <({Text text, int priority})>[
+      (
+        text: Text(dates, style: Theme.of(context).textTheme.titleSmall),
+        priority: 10,
+      ),
+      (
+        text: Text(selection, style: const TextStyle(color: secondary)),
+        priority: 10,
+      ),
+      if (actual != null) ...[
+        if (future)
+          (
+            text: const Text(
+              'Results so far',
+              style: TextStyle(color: secondary),
+            ),
+            priority: 1,
+          ),
+        (
+          text: metric(
+            'Task completion',
+            actual.completion == null
+                ? 'N/A'
+                : '${percent(actual.completion)} ? ${actual.tasks.completed}/${actual.tasks.planned}',
+          ),
+          priority: 4,
+        ),
+        (
+          text: metric('Habit adherence', percent(actual.adherence)),
+          priority: 3,
+        ),
+      ],
+      if (future) ...[
+        if (actual != null)
+          (
+            text: const Text(
+              'Upcoming plan',
+              style: TextStyle(color: secondary),
+            ),
+            priority: 1,
+          ),
+        (
+          text: metric(
+            actual == null ? 'Planned tasks' : 'Upcoming tasks',
+            '$count',
+          ),
+          priority: 4,
+        ),
+        (text: metric('Scheduled duration', duration), priority: 3),
+        if (conflictDates.isNotEmpty)
+          (
+            text: metric('Schedule conflicts', '${conflictDates.length}'),
+            priority: 0,
+          ),
+      ],
+    ];
+    Widget summary(Iterable<Text> lines) => Column(
+      spacing: 5,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: lines.toList(),
+    );
+    final overview = bounded
+        ? Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final baseStyle = DefaultTextStyle.of(context).style;
+                final painter = TextPainter(
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                );
+                double estimate(Text line) {
+                  painter.text = TextSpan(
+                    style: baseStyle.merge(line.style),
+                    text: line.data,
+                    children: [if (line.textSpan != null) line.textSpan!],
+                  );
+                  painter.layout(maxWidth: box.maxWidth);
+                  return painter.height;
+                }
+
+                final visible = [...lines];
+                var height =
+                    visible.fold(
+                      0.0,
+                      (sum, line) => sum + estimate(line.text),
+                    ) +
+                    (visible.length - 1) * 5;
+                while (height > box.maxHeight && visible.length > 2) {
+                  final item = visible.reduce(
+                    (a, b) => a.priority < b.priority ? a : b,
+                  );
+                  height -= estimate(item.text) + 5;
+                  visible.remove(item);
+                }
+                painter.dispose();
+                return summary(visible.map((line) => line.text));
+              },
+            ),
+          )
+        : summary(lines.map((line) => line.text));
+    final viewDetails = Center(
+      child: TextButton(onPressed: details, child: const Text('View details')),
+    );
+
     return Panel(
       'Period overview',
       Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 9,
-        children: [
-          Text(
-            days == 1 ? endDate : '$startDate\u2013$endDate',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          Text(
-            '$days ${days == 1 ? 'day' : 'days'}',
-            style: const TextStyle(color: secondary),
-          ),
-          if (actual != null) ...[
-            if (future) const Text('Results so far'),
-            _Metric(
-              'Task completion',
-              percent(actual.completion),
-              '${actual.tasks.completed} / ${actual.tasks.planned} tasks completed',
-            ),
-            _Metric('Habit adherence', percent(actual.adherence)),
-            _Metric('Perfect days', '${actual.perfect}'),
-            if (inSpan(stats.today, span) &&
-                calendarDayStatus(
-                      stats.day(stats.today),
-                      stats.today,
-                      stats.facts.history.firstUse,
-                    ).label ==
-                    'In progress')
-              const Text(
-                'Today in progress',
-                style: TextStyle(color: secondary),
-              ),
-          ],
-          if (planned != null) ...[
-            const Divider(color: border, height: 8),
-            if (actual != null) const Text('Upcoming plan'),
-            if (OdinLayout.windows) ...[
-              _Metric('Planned tasks', '$count'),
-              _scheduled(timed, count, minutes),
-            ] else
-              Row(
-                spacing: 10,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: _Metric('Planned tasks', '$count')),
-                  Expanded(child: _scheduled(timed, count, minutes)),
-                ],
-              ),
-            _Metric('Schedule conflicts', '${conflictDates.length} dates'),
-          ],
-        ],
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [overview, if (bounded) const Spacer(), viewDetails],
+      ),
+      expandContent: bounded,
+      trailingTitleAction: true,
+      headerGap: 6,
+      titleAction: IconButton(
+        onPressed: onClear,
+        tooltip: 'Clear date range',
+        icon: const Icon(Icons.close),
       ),
       key: const ValueKey('Calendar period summary'),
     );

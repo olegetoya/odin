@@ -81,7 +81,6 @@ class _CalendarPageState extends State<CalendarPage> {
     setState(() {
       range = null;
       dragSelection = null;
-      monthCursor = null;
       anchor = null;
       awaitEnd = false;
     });
@@ -89,6 +88,7 @@ class _CalendarPageState extends State<CalendarPage> {
 
   void _singleDay(DateTime day) {
     if (range != null) _clear();
+    if (monthCursor != null) setState(() => monthCursor = null);
     widget.select(day);
   }
 
@@ -127,43 +127,6 @@ class _CalendarPageState extends State<CalendarPage> {
     setState(() => monthCursor = result.start);
   }
 
-  Widget _rangeLabel(BuildContext context, DateSpan span) {
-    final accent = Theme.of(context).colorScheme.primary;
-    final dates = DateFormat.MMMd(
-      Localizations.localeOf(context).toLanguageTag(),
-    );
-    final first = dates.format(span.start);
-    final interval = span.start == span.end
-        ? first
-        : '$first\u2013${dates.format(span.end)}';
-    final days = calendarDays(span);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: accent),
-        color: accent.withValues(alpha: .13),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.only(left: 14),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                '$interval \u00b7 $days ${days == 1 ? 'day' : 'days'} selected',
-                style: TextStyle(color: accent, fontWeight: FontWeight.w600),
-              ),
-            ),
-            IconButton(
-              onPressed: _clear,
-              tooltip: 'Clear date range',
-              icon: const Icon(Icons.close),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final stats = Statistics.cached(facts, now);
@@ -194,7 +157,12 @@ class _CalendarPageState extends State<CalendarPage> {
               final activeRange = range;
               final overview = activeRange == null
                   ? _overview(context, stats, compact: !split)
-                  : CalendarPeriodOverview(stats, activeRange);
+                  : CalendarPeriodOverview(
+                      stats,
+                      activeRange,
+                      onClear: _clear,
+                      bounded: split,
+                    );
               final tasks = TaskPanel(
                 selected,
                 activeRange == null
@@ -230,21 +198,12 @@ class _CalendarPageState extends State<CalendarPage> {
                 spacing: OdinLayout.gap,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (activeRange != null)
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: split ? 430 : width,
-                        ),
-                        child: _rangeLabel(context, activeRange),
-                      ),
-                    ),
                   if (split) ...[
                     EqualHeightPanels(
                       first: month,
                       second: overview,
                       secondWidth: overviewWidth,
+                      firstDefinesHeight: true,
                     ),
                     EqualHeightPanels(
                       first: tasks,
@@ -273,7 +232,7 @@ class _CalendarPageState extends State<CalendarPage> {
     final l = MaterialLocalizations.of(context);
     final accent = Theme.of(context).colorScheme.primary;
     final gridWidth = math.min(
-      range != null && !OdinLayout.windows ? 310.0 : 392.0,
+      392.0,
       panelWidth - 2 * (Panel.inset + Panel.outline),
     );
     final side = gridWidth / 7 - 4;
@@ -407,8 +366,7 @@ class _CalendarPageState extends State<CalendarPage> {
         ],
       ),
       key: const ValueKey('Calendar month'),
-      trailingTitleAction: range != null,
-      headerGap: range != null ? 0 : 14,
+      trailingTitleAction: true,
     );
   }
 
@@ -418,6 +376,7 @@ class _CalendarPageState extends State<CalendarPage> {
     required bool compact,
   }) {
     final l = MaterialLocalizations.of(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
     final summary = stats.day(selected);
     final future = selected.isAfter(today);
     final status = calendarDayStatus(summary, today, facts.history.firstUse);
@@ -451,18 +410,22 @@ class _CalendarPageState extends State<CalendarPage> {
       double? progress, {
       String? detail,
     }) => Column(
-      spacing: 5,
+      spacing: compact ? 5 : 2,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(title, style: const TextStyle(color: secondary)),
         Text(
           value,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: progress == null
-                ? secondary
-                : Theme.of(context).colorScheme.primary,
-          ),
+          style:
+              (compact
+                      ? Theme.of(context).textTheme.titleLarge
+                      : Theme.of(context).textTheme.titleSmall)
+                  ?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: progress == null
+                        ? secondary
+                        : Theme.of(context).colorScheme.primary,
+                  ),
         ),
         if (progress == null)
           const SizedBox(height: 4, child: ColoredBox(color: progressTrack))
@@ -493,12 +456,14 @@ class _CalendarPageState extends State<CalendarPage> {
     return Panel(
       'Day overview',
       Column(
-        spacing: 6,
+        spacing: compact ? 6 : 3,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             l.formatCompactDate(selected),
-            style: Theme.of(context).textTheme.titleLarge,
+            style: compact
+                ? Theme.of(context).textTheme.titleLarge
+                : Theme.of(context).textTheme.titleMedium,
           ),
           Text(
             DateFormat.EEEE('en_US').format(selected),
@@ -510,9 +475,9 @@ class _CalendarPageState extends State<CalendarPage> {
               'Review pending',
               style: TextStyle(color: secondary, fontSize: 12),
             ),
-          if (period != null)
+          if (period != null && (compact || !largeText))
             FreezeIndicator(period, active: selected == today),
-          const Divider(color: border, height: 12),
+          if (compact) const Divider(color: border, height: 8),
           if (compact)
             Row(
               spacing: 12,
@@ -524,7 +489,7 @@ class _CalendarPageState extends State<CalendarPage> {
             )
           else ...[
             taskMetric,
-            const Divider(color: border, height: 12),
+            if (compact) const Divider(color: border, height: 8),
             habitMetric,
           ],
           TextButton.icon(
