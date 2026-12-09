@@ -34,12 +34,11 @@ class TaskRepository {
   Future<List<TaskSeries>> _series() async => db.schemaVersion < 10
       ? []
       : [
-          for (final row
-              in await db
-                  .customSelect(
-                    'SELECT * FROM task_series_versions ORDER BY effective_day, id',
-                  )
-                  .get())
+          for (final row in await db.customSelect(
+            '''SELECT * FROM task_series_versions AS version
+                      ORDER BY (SELECT MIN(rowid) FROM task_series_versions
+                        WHERE series_id = version.series_id), effective_day, id''',
+          ).get())
             TaskSeries(Map.unmodifiable(row.data)),
         ];
 
@@ -295,90 +294,98 @@ class TaskRepository {
     void Function(int)? progress,
   }) {
     final versions = <(TaskSeries?, TaskSeries)>[];
-    return _change(rule == null ? 'series.stop' : 'series.save', () async {
-      final anchor = effective ?? rule?.start;
-      if (anchor == null || (seriesId != null && anchor.isBefore(today))) {
-        throw ArgumentError('Invalid effective date');
-      }
-      final plan = await read();
-      final id = seriesId ?? newRecordId();
-      final originals = plan.series
-          .where((item) => item.id == id && !item.deleted)
-          .toList();
-      if (seriesId != null && originals.isEmpty) return [];
-      final changes = <(Task?, Task)>[];
-      for (final version in originals) {
-        if (!version.from.isBefore(anchor)) {
-          versions.add((version, version.change({'deleted': 1})));
-        } else if (version.until == null || version.until!.isAfter(anchor)) {
-          versions.add((
+    return _change(
+      rule == null ? 'series.stop' : 'series.save',
+      () async {
+        final anchor = effective ?? rule?.start;
+        if (anchor == null || (seriesId != null && anchor.isBefore(today))) {
+          throw ArgumentError('Invalid effective date');
+        }
+        final plan = await read();
+        final id = seriesId ?? newRecordId();
+        final originals = plan.series
+            .where((item) => item.id == id && !item.deleted)
+            .toList();
+        if (seriesId != null && originals.isEmpty) return [];
+        final changes = <(Task?, Task)>[];
+        for (final version in originals) {
+          if (!version.from.isBefore(anchor)) {
+            versions.add((version, version.change({'deleted': 1})));
+          } else if (version.until == null || version.until!.isAfter(anchor)) {
+            versions.add((
+              version,
+              version.change({'until_day': dayKey(anchor)}),
+            ));
+          }
+        }
+        if (rule == null) return changes;
+        if (!rule.valid || rule.bounded && rule.last == null || draft == null) {
+          throw ArgumentError('Invalid repeat rule');
+        }
+        final version = TaskSeries({
+          'id': newRecordId(),
+          'series_id': id,
+          'effective_day': dayKey(anchor),
+          'until_day': null,
+          'rule_json': jsonEncode(rule.toJson()),
+          'task_json': jsonEncode(_fields(draft)),
+          'deleted': 0,
+          'revision': '',
+        });
+        if (version.next(anchor) == null) {
+          throw ArgumentError('The schedule has no occurrences.');
+        }
+        final baseline = today.isAfter(anchor) ? today : anchor;
+        final checkedThrough = rule.last ?? localDay(baseline, 29);
+        final existing = {
+          for (final row in await _tasks())
+            if (row.seriesId == id) row.day: row,
+        };
+        await _verifyBatch(
+          draft,
+          _occurrenceDates(
             version,
-            version.change({'until_day': dayKey(anchor)}),
+            rule.bounded ? anchor : baseline,
+            checkedThrough,
+          ),
+          plan,
+          checkedThrough,
+          bounded: rule.bounded,
+          exclude: (day, candidate) =>
+              candidate.seriesId == id &&
+              !candidate.day.isBefore(anchor) &&
+              !candidate.done,
+          omit: (day) =>
+              existing[day]?.done == true || existing[day]?.deleted == true,
+          accepted: accepted,
+          skipped: skipped,
+          cancelled: cancelled,
+          progress: progress,
+        );
+        for (final date in skipped.where(version.covers)) {
+          final before = existing[date];
+          if (before?.done == true || before?.deleted == true) continue;
+          changes.add((
+            before,
+            version.occurrence(date).change({'deleted': 1}),
           ));
         }
-      }
-      if (rule == null) return changes;
-      if (!rule.valid || rule.bounded && rule.last == null || draft == null) {
-        throw ArgumentError('Invalid repeat rule');
-      }
-      final version = TaskSeries({
-        'id': newRecordId(),
-        'series_id': id,
-        'effective_day': dayKey(anchor),
-        'until_day': null,
-        'rule_json': jsonEncode(rule.toJson()),
-        'task_json': jsonEncode(_fields(draft)),
-        'deleted': 0,
-        'revision': '',
-      });
-      if (version.next(anchor) == null) {
-        throw ArgumentError('The schedule has no occurrences.');
-      }
-      final baseline = today.isAfter(anchor) ? today : anchor;
-      final checkedThrough = rule.last ?? localDay(baseline, 29);
-      final existing = {
-        for (final row in await _tasks())
-          if (row.seriesId == id) row.day: row,
-      };
-      await _verifyBatch(
-        draft,
-        _occurrenceDates(
-          version,
-          rule.bounded ? anchor : baseline,
-          checkedThrough,
-        ),
-        plan,
-        checkedThrough,
-        bounded: rule.bounded,
-        exclude: (day, candidate) =>
-            candidate.seriesId == id &&
-            !candidate.day.isBefore(anchor) &&
-            !candidate.done,
-        omit: (day) =>
-            existing[day]?.done == true || existing[day]?.deleted == true,
-        accepted: accepted,
-        skipped: skipped,
-        cancelled: cancelled,
-        progress: progress,
-      );
-      for (final date in skipped.where(version.covers)) {
-        final before = existing[date];
-        if (before?.done == true || before?.deleted == true) continue;
-        changes.add((before, version.occurrence(date).change({'deleted': 1})));
-      }
-      for (final previous in existing.values) {
-        if (previous.day.isBefore(anchor) ||
-            previous.done ||
-            previous.deleted ||
-            skipped.contains(previous.day) ||
-            !version.covers(previous.day)) {
-          continue;
+        for (final previous in existing.values) {
+          if (previous.day.isBefore(anchor) ||
+              previous.done ||
+              previous.deleted ||
+              skipped.contains(previous.day) ||
+              !version.covers(previous.day)) {
+            continue;
+          }
+          changes.add((previous, previous.change(version.fields)));
         }
-        changes.add((previous, previous.change(version.fields)));
-      }
-      versions.add((null, version));
-      return changes;
-    }, versions: versions);
+        versions.add((null, version));
+        return changes;
+      },
+      versions: versions,
+      cancelled: cancelled,
+    );
   }
 
   Iterable<DateTime> _occurrenceDates(

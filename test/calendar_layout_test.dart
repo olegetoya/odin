@@ -54,9 +54,10 @@ void main() {
       expect(inOverview(find.text('1 / 6 tasks completed')), findsOneWidget);
       expect(inOverview(find.text('N/A')), findsOneWidget);
       expect(find.text('Task 6'), findsNothing);
-      await tap(find.byTooltip('Select tasks'));
+      expect(find.byTooltip('Select tasks'), findsNothing);
+      await tap(find.text('Show all tasks'));
       expect(find.text('Task 6'), findsOneWidget);
-      await tap(find.text('Cancel'));
+      await tap(find.text('Show less'));
       expect(find.text('Task 6'), findsNothing);
 
       await tap(find.byTooltip('Next month'));

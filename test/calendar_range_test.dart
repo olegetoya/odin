@@ -76,7 +76,7 @@ void main() {
   );
 
   testWidgets(
-    'Android long press and tap create and undo independent tasks in place',
+    'Android long press and tap create and undo a dated series in place',
     (tester) async {
       final repo = await launch(tester, const Size(390, 844));
       final initial = tester.getCenter(cell(12));
@@ -89,6 +89,8 @@ void main() {
       await tap(tester, cell(14));
       expect(find.textContaining('3 days selected'), findsOneWidget);
       await tap(tester, find.byTooltip('Add task'));
+      expect(find.text('Date range'), findsOneWidget);
+      expect(find.text('Date'), findsOneWidget);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Task name'),
         'План 🚀',
@@ -100,7 +102,7 @@ void main() {
       ];
       expect(planned.map((task) => task.id).toSet(), hasLength(3));
       expect(
-        planned.every((task) => task.seriesId == null && !task.done),
+        planned.every((task) => task.seriesId != null && !task.done),
         isTrue,
       );
       expect(
@@ -113,6 +115,34 @@ void main() {
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'Calendar retains a range through resizing and resets through navigation',
+    (tester) async {
+      await launch(tester, const Size(1100, 900));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tap(tester, cell(12));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.binding.setSurfaceSize(const Size(700, 900));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('4 days selected'), findsOneWidget);
+      await tap(tester, find.byTooltip('Next month'));
+      expect(find.text('January 2027'), findsOneWidget);
+      await tap(tester, find.text('Today').hitTestable().last);
+      await tap(tester, find.byKey(ValueKey(date(7))));
+      expect(
+        find.byKey(const ValueKey('Calendar day summary')),
+        findsOneWidget,
+      );
+      expect(find.text('Monday'), findsOneWidget);
+      await tap(tester, find.text('Trackers').hitTestable().first);
+      await tap(tester, find.text('Calendar').hitTestable().last);
+      expect(find.text('Wednesday'), findsOneWidget);
+      expect(find.textContaining('days selected'), findsNothing);
+      expect(find.text('December 2026'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   test('Range clashes with a completed overnight task and persists only accepted dates', () async {

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/layout.dart';
 
 import '../../app/obsidian.dart';
-import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
 import 'task.dart';
 import 'schedule_conflicts.dart';
@@ -56,9 +55,7 @@ class TaskPanel extends StatefulWidget {
 
 class _TaskPanelState extends State<TaskPanel> {
   bool expanded = false;
-  bool selecting = false;
   int pageSize = 50;
-  final selected = <String>{};
 
   TaskRepository get repo => widget.actions.repository;
   DateTime get day => widget.day;
@@ -70,11 +67,6 @@ class _TaskPanelState extends State<TaskPanel> {
     task: task,
     range: task == null ? widget.range : null,
   );
-
-  void endSelection() => setState(() {
-    selecting = false;
-    selected.clear();
-  });
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +86,7 @@ class _TaskPanelState extends State<TaskPanel> {
     if (items.length <= limit) expanded = false;
     final ordered = items
         .take(
-          !widget.preview || expanded || selecting
+          !widget.preview || expanded
               ? (range == null ? items.length : pageSize)
               : limit,
         )
@@ -106,106 +98,36 @@ class _TaskPanelState extends State<TaskPanel> {
       }),
       child: Text(expanded ? 'Show less' : 'Show all tasks'),
     );
-    final picked = items.where((task) => selected.contains(task.id)).toList();
-    final pickedIds = picked.map((task) => task.id).toSet();
     return Panel(
       'Tasks',
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (selecting)
-            Wrap(
-              children: [
-                TextButton(
-                  onPressed: () => setState(
-                    () => selected.addAll(items.map((task) => task.id)),
-                  ),
-                  child: const Text('Select all'),
-                ),
-                TextButton(
-                  onPressed: picked.isEmpty
-                      ? null
-                      : () {
-                          endSelection();
-                          widget.actions.run(
-                            context,
-                            () => range == null
-                                ? repo.delete(day, pickedIds)
-                                : repo.deleteOccurrences(picked),
-                            undoMessage: 'Tasks deleted',
-                          );
-                        },
-                  child: const Text('Delete selected'),
-                ),
-                TextButton(
-                  onPressed: endSelection,
-                  child: const Text('Cancel'),
-                ),
-              ],
-            ),
           if (items.isEmpty) const Text('No tasks planned.'),
-          if (range != null && ordered.isNotEmpty) ...[
-            for (final (index, task) in ordered.indexed) ...[
-              if (index == 0 || ordered[index - 1].day != task.day)
-                TextButton(
-                  onPressed: () => widget.openDay?.call(task.day),
-                  child: Text(
-                    MaterialLocalizations.of(context).formatFullDate(task.day),
-                  ),
-                ),
-              _row(task, index),
-            ],
-            if ((expanded || selecting) && ordered.length < items.length)
+          for (final (index, task) in ordered.indexed) ...[
+            if (range != null &&
+                (index == 0 || ordered[index - 1].day != task.day))
               TextButton(
-                onPressed: () => setState(() => pageSize += 50),
-                child: const Text('Show more tasks'),
+                onPressed: () => widget.openDay?.call(task.day),
+                child: Text(
+                  MaterialLocalizations.of(context).formatFullDate(task.day),
+                ),
               ),
+            _row(task),
           ],
-          if (range == null && ordered.isNotEmpty)
-            ReorderableListView(
-              primary: false,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              buildDefaultDragHandles: false,
-              onReorderItem: (from, to) {
-                final task = ordered[from];
-                final remaining = [...ordered]..removeAt(from);
-                final index = remaining
-                    .take(to)
-                    .where(
-                      (item) =>
-                          item.done == task.done &&
-                          item.startMinute == task.startMinute,
-                    )
-                    .length;
-                widget.actions.run(
-                  context,
-                  () => repo.reorder(day, task.id, index, sameStart: true),
-                );
-              },
-              children: [
-                for (final (index, task) in ordered.indexed) _row(task, index),
-              ],
+          if (expanded && ordered.length < items.length)
+            TextButton(
+              onPressed: () => setState(() => pageSize += 50),
+              child: const Text('Show more tasks'),
             ),
-          if (widget.preview && !selecting && items.length > limit) disclosure,
+          if (widget.preview && items.length > limit) disclosure,
         ],
       ),
       detail: range != null && range.start.isAfter(repo.today)
           ? '${items.length} planned'
           : '$complete / ${items.length}',
       trailingTitleAction: true,
-      titleAction: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (items.isNotEmpty && !selecting)
-            IconButton(
-              tooltip: 'Select tasks',
-              onPressed: () => setState(() => selecting = true),
-              icon: const Icon(Icons.checklist),
-            ),
-          AddTaskButton(saveTask),
-        ],
-      ),
+      titleAction: AddTaskButton(saveTask),
     );
   }
 
@@ -294,7 +216,7 @@ class _TaskPanelState extends State<TaskPanel> {
     ], excludeId: task.id);
   }
 
-  Widget _row(Task task, int index) {
+  Widget _row(Task task) {
     final start = task.startMinute;
     final reminder = task.reminderMinutes;
     final conflicts = _conflicts(task);
@@ -304,19 +226,10 @@ class _TaskPanelState extends State<TaskPanel> {
       minLeadingWidth: 0,
       horizontalTitleGap: 4,
       leading: Checkbox(
-        semanticLabel: selecting
-            ? 'Select ${task.title}'
-            : 'Complete ${task.title}',
-        value: selecting ? selected.contains(task.id) : task.done,
-        onChanged: (value) {
-          if (selecting) {
-            setState(
-              () => value! ? selected.add(task.id) : selected.remove(task.id),
-            );
-          } else {
-            widget.actions.run(context, () => repo.complete(task, value!));
-          }
-        },
+        semanticLabel: 'Complete ${task.title}',
+        value: task.done,
+        onChanged: (value) =>
+            widget.actions.run(context, () => repo.complete(task, value!)),
       ),
       title: Text(
         task.title,
@@ -381,34 +294,15 @@ class _TaskPanelState extends State<TaskPanel> {
                   ),
               ],
             ),
-      onTap: selecting
-          ? () => setState(() {
-              if (!selected.add(task.id)) selected.remove(task.id);
-            })
-          : () => _actOnTask(task, deleting: false),
-      trailing: selecting
-          ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                PopupMenuButton<String>(
-                  tooltip: 'Actions for ${task.title}',
-                  onSelected: (action) {
-                    switch (action) {
-                      case 'edit':
-                        _actOnTask(task, deleting: false);
-                      case 'delete':
-                        _actOnTask(task, deleting: true);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                  ],
-                ),
-                if (widget.range == null) ReorderHandle(index),
-              ],
-            ),
+      onTap: () => _actOnTask(task, deleting: false),
+      trailing: PopupMenuButton<String>(
+        tooltip: 'Actions for ${task.title}',
+        onSelected: (action) => _actOnTask(task, deleting: action == 'delete'),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'edit', child: Text('Edit')),
+          PopupMenuItem(value: 'delete', child: Text('Delete')),
+        ],
+      ),
     );
   }
 }

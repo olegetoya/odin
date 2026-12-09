@@ -118,10 +118,26 @@ class _OdinAppState extends State<OdinApp> {
     }
   }
 
-  void openDay(DateTime d) => setState(() {
-    selected = d;
-    page = 1;
+  void navigate(int destination, {DateTime? day}) => setState(() {
+    if (day != null) {
+      selected = localDay(day);
+    } else if (page != destination && (page == 1 || destination == 1)) {
+      selected = localDay(widget.today);
+    }
+    page = destination;
   });
+
+  void openDay(DateTime day) => navigate(1, day: day);
+
+  @override
+  void didUpdateWidget(OdinApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (localDay(widget.today) != localDay(oldWidget.today)) {
+      reviewData = workspace.observe(widget.today);
+      if (page != 1) selected = localDay(widget.today);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     scrollBehavior: const OdinScrollBehavior(),
@@ -176,7 +192,7 @@ class _OdinAppState extends State<OdinApp> {
                 ? null
                 : NavigationBar(
                     selectedIndex: page,
-                    onDestinationSelected: (i) => setState(() => page = i),
+                    onDestinationSelected: navigate,
                     destinations: [
                       for (var i = 0; i < 5; i++)
                         NavigationDestination(
@@ -213,6 +229,7 @@ class _OdinAppState extends State<OdinApp> {
                       ),
                     ),
                   Expanded(
+                    key: const ValueKey('Workspace'),
                     child: SingleChildScrollView(
                       key: ValueKey(page),
                       padding: EdgeInsets.all(
@@ -251,9 +268,8 @@ class _OdinAppState extends State<OdinApp> {
                                     icon: Icon(
                                       page == 5 ? Icons.close : icons[5],
                                     ),
-                                    onPressed: () => setState(
-                                      () => page = page == 5 ? 0 : 5,
-                                    ),
+                                    onPressed: () =>
+                                        navigate(page == 5 ? 0 : 5),
                                   ),
                               ],
                             ),
@@ -288,7 +304,7 @@ class _OdinAppState extends State<OdinApp> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       leading: Icon(icons[i]),
       title: Text(destinations[i]),
-      onTap: () => setState(() => page = i),
+      onTap: () => navigate(i),
     ),
   );
   Widget content(BuildContext context, ReviewFacts facts) {

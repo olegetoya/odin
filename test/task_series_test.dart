@@ -185,7 +185,7 @@ void main() {
       await tap(find.widgetWithText(FilledButton, 'Apply'));
       expect(find.text('2 active / 2 off'), findsOneWidget);
       expect(find.text('Cycle'), findsOneWidget);
-      await tap(find.widgetWithText(FilledButton, 'Add task'));
+      await tap(find.widgetWithText(FilledButton, 'Add repeating task'));
       final plan = await repo.read();
       expect(plan.on(day(0)).single.title, 'Cycle');
       expect(plan.on(day(2)), isEmpty);
@@ -241,4 +241,152 @@ void main() {
     expect(selected?.total, 3);
     expect(tester.takeException(), isNull);
   });
+  for (final pattern in RepeatPattern.values) {
+    test('Undo new ${pattern.label} leaves other records intact', () async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TaskRepository(db, clock: () => start);
+      final rule = RepeatRule(
+        pattern,
+        start,
+        weekdays: 127,
+        end: pattern == RepeatPattern.range ? day(1) : null,
+      );
+      await repo.saveScheduled(start, const TaskDraft('Keep'));
+      final operation = await repo.saveSeries(
+        rule,
+        const TaskDraft('Same title'),
+      );
+      await repo.saveSeries(rule, const TaskDraft('Same title'));
+      expect(await repo.undo(operation!), isTrue);
+      final facts = await repo.read();
+      expect(facts.on(start).map((task) => task.title), ['Keep', 'Same title']);
+      expect(facts.series.where((item) => !item.deleted), hasLength(1));
+    });
+  }
+
+  test(
+    'Virtual ties follow creation and completion moves only the chosen task',
+    () async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TaskRepository(db, clock: () => start);
+      await repo.add(start, [
+        const TaskDraft('Untimed'),
+        const TaskDraft('Nine', startMinute: 540),
+        const TaskDraft('Earlier', startMinute: 480),
+      ]);
+      final rule = RepeatRule(RepeatPattern.daily, start);
+      await repo.saveSeries(
+        rule,
+        const TaskDraft('First', startMinute: 540),
+        accepted: {
+          for (final task in (await repo.read()).on(start))
+            if (task.startMinute == 540)
+              (
+                proposed: start,
+                existing: (
+                  taskId: task.id,
+                  title: task.title,
+                  day: start,
+                  start: 540,
+                  end: null,
+                  nextDay: false,
+                  minutes: null,
+                ),
+              ),
+        },
+      );
+      await repo.saveSeries(rule, const TaskDraft('Second'));
+      final facts = await repo.read();
+      expect(displayTasks(facts.on(start)).map((task) => task.title), [
+        'Earlier',
+        'Nine',
+        'First',
+        'Untimed',
+        'Second',
+      ]);
+      await repo.complete(
+        facts.on(start).firstWhere((task) => task.title == 'Nine'),
+        true,
+      );
+      expect(
+        displayTasks((await repo.read()).on(start)).map((task) => task.title),
+        ['Earlier', 'First', 'Untimed', 'Second', 'Nine'],
+      );
+    },
+  );
+  for (final pattern in [
+    null,
+    RepeatPattern.daily,
+    RepeatPattern.weekly,
+    RepeatPattern.interval,
+    RepeatPattern.cycle,
+  ]) {
+    testWidgets(
+      'Calendar selection does not bound ${pattern?.label ?? 'Never'}',
+      (tester) async {
+        final anchor = DateTime(2026, 12, 14);
+        final db = OdinDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final repo = TaskRepository(db, clock: () => anchor);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => AddTaskButton(
+                  () => showTaskEditor(
+                    context,
+                    repo,
+                    DateTime(2026, 12, 20),
+                    range: (start: anchor, end: DateTime(2026, 12, 20)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        Future<void> tap(Finder item) async {
+          await tester.ensureVisible(item);
+          await tester.tap(item);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(find.byTooltip('Add task'));
+        expect(
+          find.widgetWithText(FilledButton, 'Add 7 tasks'),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Task name'),
+          'Plan',
+        );
+        await tap(find.text('Repeat'));
+        await tap(find.text(pattern?.label ?? 'Never').last);
+        if (pattern != null) {
+          await tap(find.widgetWithText(FilledButton, 'Apply'));
+        }
+        await tap(
+          find.widgetWithText(
+            FilledButton,
+            pattern == null ? 'Add task' : 'Add repeating task',
+          ),
+        );
+        final facts = await repo.read();
+        expect(facts.on(anchor).single.title, 'Plan');
+        if (pattern == null) {
+          expect(facts.series, isEmpty);
+          expect(find.text('Undo'), findsNothing);
+        } else {
+          expect(facts.series.single.rule.end, isNull);
+          expect(
+            facts.between(DateTime(2026, 12, 21), DateTime(2026, 12, 31)),
+            isNotEmpty,
+          );
+          await tap(find.text('Undo'));
+          expect((await repo.read()).on(anchor), isEmpty);
+        }
+      },
+    );
+  }
 }

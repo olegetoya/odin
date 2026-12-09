@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,7 +53,7 @@ void main() {
     );
   }
   testWidgets(
-    'Direct add, reorder, history and delete Undo work through the UI',
+    'Direct add, stable ordering, history and delete Undo work through the UI',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 1000);
@@ -92,21 +91,9 @@ void main() {
       }
       expect(find.text('0 / 2'), findsOneWidget);
       await tap(find.text('Calendar'));
-      final secondHandle = find.byTooltip('Hold and drag to reorder').last;
-      await tester.ensureVisible(secondHandle);
-      await tester.pumpAndSettle();
-      final start = tester.getCenter(secondHandle);
-      final target = tester.getCenter(
-        find.byTooltip('Hold and drag to reorder').first,
-      );
-      final gesture = await tester.startGesture(start);
-      await tester.pump(kLongPressTimeout);
-      await tester.pump();
-      await gesture.moveBy(target - start + const Offset(0, 10));
-      await tester.pumpAndSettle();
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect((await tasks.read()).on(today).first.title, 'Second');
+      expect(find.byTooltip('Hold and drag to reorder'), findsNothing);
+      expect(find.byTooltip('Select tasks'), findsNothing);
+      expect((await tasks.read()).on(today).first.title, 'First');
 
       final check = find.ancestor(
         of: find.text('Second'),
@@ -132,10 +119,9 @@ void main() {
       await tap(find.text('Go to today'));
       expect(find.text('1 / 2 tasks completed'), findsOneWidget);
 
-      await tap(find.byTooltip('Select tasks'));
-      await tap(find.text('Select all'));
-      await tap(find.text('Delete selected'));
-      expect(find.text('0 / 0 tasks completed'), findsOneWidget);
+      await tap(find.byTooltip('Actions for Second'));
+      await tap(find.text('Delete'));
+      expect(find.text('0 / 1 tasks completed'), findsOneWidget);
       await tap(find.text('Undo'));
       expect(find.text('1 / 2 tasks completed'), findsOneWidget);
     },

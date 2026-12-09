@@ -19,7 +19,6 @@ enum _End {
 Future<({RepeatRule? rule})?> pickRepeatRule(
   BuildContext context,
   DateTime first, {
-  DateTime? last,
   RepeatRule? initial,
 }) => showDialog<({RepeatRule? rule})>(
   context: context,
@@ -35,8 +34,11 @@ Future<({RepeatRule? rule})?> pickRepeatRule(
           onPressed: () async {
             final rule = await showDialog<RepeatRule>(
               context: context,
-              builder: (context) =>
-                  _RepeatEditor(pattern, first, last, initial),
+              builder: (context) => _RepeatEditor(
+                pattern,
+                first,
+                initial?.pattern == pattern ? initial : null,
+              ),
             );
             if (context.mounted && rule != null) {
               Navigator.pop(context, (rule: rule));
@@ -52,10 +54,9 @@ Future<({RepeatRule? rule})?> pickRepeatRule(
 );
 
 class _RepeatEditor extends StatefulWidget {
-  const _RepeatEditor(this.pattern, this.first, this.last, this.initial);
+  const _RepeatEditor(this.pattern, this.first, this.initial);
   final RepeatPattern pattern;
   final DateTime first;
-  final DateTime? last;
   final RepeatRule? initial;
 
   @override
@@ -64,12 +65,10 @@ class _RepeatEditor extends StatefulWidget {
 
 class _RepeatEditorState extends State<_RepeatEditor> {
   late DateTime start = widget.initial?.start ?? widget.first;
-  late DateTime end = widget.initial?.end ?? widget.last ?? localDay(start, 6);
+  late DateTime end = widget.initial?.end ?? localDay(start, 6);
   late DateTime month = DateTime(start.year, start.month);
   late _End ending =
-      widget.pattern == RepeatPattern.range ||
-          widget.initial?.end != null ||
-          (widget.initial == null && widget.last != null)
+      widget.pattern == RepeatPattern.range || widget.initial?.end != null
       ? _End.date
       : widget.initial?.count != null
       ? _End.count

@@ -330,7 +330,7 @@ void main() {
       expect(find.byTooltip('Add task'), findsOneWidget);
       await tap(tester, find.text('Show all tasks'));
       expect(find.text('Open item 5'), findsOneWidget);
-      expect(find.byTooltip('Select tasks'), findsOneWidget);
+      expect(find.byTooltip('Select tasks'), findsNothing);
     },
   );
 

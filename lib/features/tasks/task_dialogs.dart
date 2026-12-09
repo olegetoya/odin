@@ -49,26 +49,37 @@ class _TaskEditorState extends State<_TaskEditor> {
   final form = GlobalKey<FormState>();
   TaskDraft? get original =>
       widget.task?.draft ?? widget.series?.occurrence(widget.day).draft;
-  late DateTime day = widget.task?.day ?? widget.day;
+  late DateTime day = widget.task?.day ?? widget.range?.start ?? widget.day;
   late String title = original?.title ?? '';
   late String reminder = original?.reminderMinutes?.toString() ?? '';
   late int? start = original?.startMinute;
   late int? end = original?.endMinute;
   late bool nextDay = original?.endsNextDay ?? false;
   late bool remind = original?.reminderMinutes != null;
-  late RepeatRule? repeat = widget.series?.rule;
+  late RepeatRule? repeat =
+      widget.series?.rule ??
+      (widget.range == null
+          ? null
+          : RepeatRule(
+              RepeatPattern.range,
+              widget.range!.start,
+              end: widget.range!.end,
+            ));
   bool saving = false, cancelled = false;
   int examined = 0;
   String? error;
 
-  int get selectedDays => widget.range == null
-      ? 1
-      : daysBetween(widget.range!.start, widget.range!.end) + 1;
   bool get historicalBatch =>
-      (repeat != null || widget.range != null) &&
-      (widget.effective ?? repeat?.start ?? widget.range!.start).isBefore(
-        widget.repository.today,
-      );
+      repeat != null &&
+      (widget.effective ?? repeat!.start).isBefore(widget.repository.today);
+
+  String get saveLabel {
+    if (widget.series != null || widget.task != null) return 'Save';
+    if (repeat?.total case final count?) {
+      return 'Add $count ${count == 1 ? 'task' : 'tasks'}';
+    }
+    return repeat == null ? 'Add task' : 'Add repeating task';
+  }
 
   Future<void> save() async {
     if (saving || !form.currentState!.validate()) return;
@@ -144,17 +155,6 @@ class _TaskEditorState extends State<_TaskEditor> {
                 if (mounted) setState(() => examined = n);
               },
             );
-          } else if (widget.range case final range?) {
-            operation = await widget.repository.saveSpan(
-              range,
-              draft,
-              accepted: batchAccepted,
-              skipped: skipped,
-              cancelled: () => cancelled || !mounted,
-              progress: (n) {
-                if (mounted) setState(() => examined = n);
-              },
-            );
           } else {
             await widget.repository.saveScheduled(
               day,
@@ -164,9 +164,7 @@ class _TaskEditorState extends State<_TaskEditor> {
             );
           }
           if (mounted) Navigator.pop(context);
-          if (operation != null &&
-              (widget.series != null ||
-                  widget.range != null && repeat == null)) {
+          if (operation != null) {
             await saveChange(
               messenger,
               () async => operation,
@@ -328,24 +326,18 @@ class _TaskEditorState extends State<_TaskEditor> {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(widget.range == null ? 'Date' : 'Date range'),
+                title: const Text('Date'),
                 subtitle: Text(
-                  widget.range == null
-                      ? MaterialLocalizations.of(context).formatCompactDate(day)
-                      : '${MaterialLocalizations.of(context).formatCompactDate(widget.range!.start)}–'
-                            '${MaterialLocalizations.of(context).formatCompactDate(widget.range!.end)}'
-                            ' · $selectedDays days',
+                  MaterialLocalizations.of(context).formatCompactDate(day),
                 ),
                 trailing:
-                    widget.range == null &&
-                        widget.task == null &&
+                    widget.task == null &&
                         widget.series == null &&
                         repeat == null
                     ? const Icon(Icons.chevron_right)
                     : null,
                 onTap:
-                    widget.range != null ||
-                        widget.task != null ||
+                    widget.task != null ||
                         widget.series != null ||
                         repeat != null ||
                         saving
@@ -441,8 +433,7 @@ class _TaskEditorState extends State<_TaskEditor> {
                       : () async {
                           final choice = await pickRepeatRule(
                             context,
-                            repeat?.start ?? widget.range?.start ?? day,
-                            last: widget.range?.end,
+                            day,
                             initial: repeat,
                           );
                           if (mounted && choice != null) {
@@ -452,11 +443,6 @@ class _TaskEditorState extends State<_TaskEditor> {
                             });
                           }
                         },
-                ),
-              if (widget.range != null && repeat == null)
-                const Text(
-                  'One independent task on each selected date.',
-                  style: TextStyle(color: secondary),
                 ),
               if (repeat case final rule?) ...[
                 Text(
@@ -484,22 +470,11 @@ class _TaskEditorState extends State<_TaskEditor> {
       actions: [
         TextButton(
           onPressed: saving
-              ? (repeat == null && widget.range == null
-                    ? null
-                    : () => setState(() => cancelled = true))
+              ? (repeat == null ? null : () => setState(() => cancelled = true))
               : () => Navigator.pop(context),
           child: Text(saving ? 'Cancel check' : 'Cancel'),
         ),
-        FilledButton(
-          onPressed: saving ? null : save,
-          child: Text(
-            widget.series != null || widget.task != null
-                ? 'Save'
-                : widget.range != null && repeat == null
-                ? 'Add $selectedDays ${selectedDays == 1 ? 'task' : 'tasks'}'
-                : 'Add task',
-          ),
-        ),
+        FilledButton(onPressed: saving ? null : save, child: Text(saveLabel)),
       ],
     ),
   );
