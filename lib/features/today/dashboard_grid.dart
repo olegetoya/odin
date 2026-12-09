@@ -27,12 +27,12 @@ class DashboardGrid extends StatelessWidget {
     builder: (context, box) {
       const gap = OdinLayout.gap;
       final columns = metrics
-          ? (box.maxWidth >= 1240
+          ? (box.maxWidth >= OdinLayout.workspaceMaxWidth
                 ? tiles.length.clamp(1, 5)
                 : box.maxWidth >= 380
                 ? 2
                 : 1)
-          : box.maxWidth >= 1280
+          : box.maxWidth >= OdinLayout.workspaceMaxWidth
           ? 3
           : box.maxWidth >= 680
           ? 2

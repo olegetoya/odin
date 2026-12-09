@@ -138,7 +138,7 @@ void main() {
       await tap(tester, find.text('Edit daily review'));
       await tap(tester, checkbox);
       await tap(tester, find.byTooltip('Back'));
-      expect(find.text('Partial'), findsOneWidget);
+      expect(find.text('Partially completed'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

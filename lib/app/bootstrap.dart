@@ -18,7 +18,11 @@ Future<void> launchOdin(Environment environment) async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isWindows) {
     await const MethodChannel('odin/window')
-        .invokeMethod<void>('configurePlacement', environment.name);
+        .invokeMethod<void>('configurePlacement', {
+          'profile': environment.name,
+          'clientWidth': OdinLayout.desktopClientWidth.round(),
+          'windowHeight': 900,
+        });
   }
   runApp(Bootstrap(environment));
 }

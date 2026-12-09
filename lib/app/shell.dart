@@ -220,44 +220,47 @@ class _OdinAppState extends State<OdinApp> {
                             ? OdinLayout.desktopInset
                             : OdinLayout.compactInset,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  destinations[page],
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 30,
+                      child: OdinWorkspace(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    destinations[page],
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 30,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              if (demo && desktop)
-                                const Text(
-                                  'Development workspace',
-                                  style: TextStyle(
-                                    color: secondary,
-                                    fontSize: 12,
+                                if (demo && desktop)
+                                  const Text(
+                                    'Development workspace',
+                                    style: TextStyle(
+                                      color: secondary,
+                                      fontSize: 12,
+                                    ),
                                   ),
-                                ),
-                              if (!desktop)
-                                IconButton(
-                                  tooltip: page == 5
-                                      ? 'Back to Today'
-                                      : 'Settings',
-                                  icon: Icon(
-                                    page == 5 ? Icons.close : icons[5],
+                                if (!desktop)
+                                  IconButton(
+                                    tooltip: page == 5
+                                        ? 'Back to Today'
+                                        : 'Settings',
+                                    icon: Icon(
+                                      page == 5 ? Icons.close : icons[5],
+                                    ),
+                                    onPressed: () => setState(
+                                      () => page = page == 5 ? 0 : 5,
+                                    ),
                                   ),
-                                  onPressed: () =>
-                                      setState(() => page = page == 5 ? 0 : 5),
-                                ),
-                            ],
-                          ),
-                          SizedBox(height: page == 0 ? 6 : 20),
-                          activePage,
-                        ],
+                              ],
+                            ),
+                            SizedBox(height: page == 0 ? 6 : 20),
+                            activePage,
+                          ],
+                        ),
                       ),
                     ),
                   ),

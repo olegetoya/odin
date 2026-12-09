@@ -180,11 +180,42 @@ bool Win32Window::Show() {
       return true;
     }
   }
+  CenterInitialWindow();
   return ShowWindow(window_handle_, SW_SHOWNORMAL);
 }
 
-void Win32Window::SetPlacementProfile(const std::wstring& profile) {
+void Win32Window::ConfigurePlacement(const std::wstring& profile,
+                                     int client_width, int window_height) {
   placement_profile_ = profile;
+  initial_client_width_ = client_width;
+  initial_window_height_ = window_height;
+}
+
+void Win32Window::CenterInitialWindow() {
+  if (initial_client_width_ <= 0 || initial_window_height_ <= 0) return;
+
+  const auto monitor = MonitorFromWindow(window_handle_, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  RECT outer{};
+  if (!GetMonitorInfo(monitor, &info) ||
+      !GetWindowRect(window_handle_, &outer)) {
+    return;
+  }
+  // Measure the actual resize frame on this monitor before showing the window.
+  const RECT client = GetClientArea();
+  const int frame_width = (outer.right - outer.left) - (client.right - client.left);
+  const UINT dpi = GetDpiForWindow(window_handle_);
+  const int work_width = info.rcWork.right - info.rcWork.left;
+  const int work_height = info.rcWork.bottom - info.rcWork.top;
+  const int width = (std::min)(work_width,
+      MulDiv(initial_client_width_, dpi, 96) + frame_width);
+  const int height = (std::min)(work_height,
+      MulDiv(initial_window_height_, dpi, 96));
+  SetWindowPos(window_handle_, nullptr,
+               info.rcWork.left + (work_width - width) / 2,
+               info.rcWork.top + (work_height - height) / 2,
+               width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void Win32Window::SavePlacement(HWND window) {
@@ -232,6 +263,15 @@ Win32Window::MessageHandler(HWND hwnd,
       auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
       limits->ptMinTrackSize.x = MulDiv(kMinWidth, dpi, 96);
       limits->ptMinTrackSize.y = MulDiv(kMinHeight, dpi, 96);
+      MONITORINFO info{};
+      info.cbSize = sizeof(info);
+      if (GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                         &info)) {
+        limits->ptMinTrackSize.x = (std::min)(
+            limits->ptMinTrackSize.x, info.rcWork.right - info.rcWork.left);
+        limits->ptMinTrackSize.y = (std::min)(
+            limits->ptMinTrackSize.y, info.rcWork.bottom - info.rcWork.top);
+      }
       return 0;
     }
 

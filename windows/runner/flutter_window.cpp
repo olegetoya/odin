@@ -36,12 +36,30 @@ bool FlutterWindow::OnCreate() {
       result->NotImplemented();
       return;
     }
-    const auto* profile = std::get_if<std::string>(call.arguments());
-    if (profile == nullptr || (*profile != "development" && *profile != "production")) {
-      result->Error("invalid-profile");
+    const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+    if (args == nullptr) {
+      result->Error("invalid-placement");
       return;
     }
-    SetPlacementProfile(*profile == "development" ? L"development" : L"production");
+    const auto profile_entry = args->find(flutter::EncodableValue("profile"));
+    const auto width_entry = args->find(flutter::EncodableValue("clientWidth"));
+    const auto height_entry = args->find(flutter::EncodableValue("windowHeight"));
+    if (profile_entry == args->end() || width_entry == args->end() ||
+        height_entry == args->end()) {
+      result->Error("invalid-placement");
+      return;
+    }
+    const auto* profile = std::get_if<std::string>(&profile_entry->second);
+    const auto* width = std::get_if<int32_t>(&width_entry->second);
+    const auto* height = std::get_if<int32_t>(&height_entry->second);
+    if (profile == nullptr ||
+        (*profile != "development" && *profile != "production") ||
+        width == nullptr || *width <= 0 || height == nullptr || *height <= 0) {
+      result->Error("invalid-placement");
+      return;
+    }
+    ConfigurePlacement(*profile == "development" ? L"development" : L"production",
+                       *width, *height);
     result->Success();
   });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());

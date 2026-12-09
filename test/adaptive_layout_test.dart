@@ -45,7 +45,10 @@ void checkBoard(WidgetTester tester, bool comfortable) {
     for (var i = 0; i < 84; i++)
       tester.getRect(find.byKey(ValueKey(first.add(Duration(days: i))))),
   ];
-  expect(rects.every((r) => r.size == Size.square(side)), isTrue);
+  for (final rect in rects) {
+    expect(rect.width, closeTo(side, .001));
+    expect(rect.height, closeTo(side, .001));
+  }
   expect(rects.map((r) => r.top).toSet().length, 7);
   expect(rects.map((r) => r.left).toSet().length, 12);
   expect(rects[1].top - rects[0].bottom, closeTo(OdinLayout.boardGap, .001));

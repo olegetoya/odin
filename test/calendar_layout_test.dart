@@ -62,7 +62,7 @@ void main() {
 
       await tap(find.byTooltip('Next month'));
       expect(tester.widget<Table>(table).children, hasLength(6));
-      expect(inOverview(find.text('Future')), findsOneWidget);
+      expect(inOverview(find.text('Upcoming')), findsOneWidget);
       expect(inOverview(find.text('N/A')), findsNWidgets(2));
       await tap(find.byTooltip('Next month'));
       await tap(find.byTooltip('Next month'));

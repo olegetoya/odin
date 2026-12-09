@@ -22,6 +22,7 @@ import '../trackers/tracker.dart';
 
 import '../today/today_trackers.dart';
 import '../insights/statistics.dart';
+import 'calendar_day_status.dart';
 
 class CalendarPage extends StatelessWidget {
   const CalendarPage(
@@ -48,7 +49,7 @@ class CalendarPage extends StatelessWidget {
     final stats = Statistics.cached(facts, now);
     return LayoutBuilder(
       builder: (context, box) {
-        final width = math.min(box.maxWidth, 1200.0);
+        final width = box.maxWidth;
         final split = OdinLayout.windows && width >= OdinLayout.pairBreakpoint;
         final overviewWidth = split ? 230.0 : width;
         final monthWidth = split
@@ -72,33 +73,28 @@ class CalendarPage extends StatelessWidget {
           panelWidth: panelWidth,
           key: ValueKey(('Calendar trackers', selected)),
         );
-        return Center(
-          child: SizedBox(
-            width: width,
-            child: Column(
-              spacing: OdinLayout.gap,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (split) ...[
-                  EqualHeightPanels(
-                    first: month,
-                    second: overview,
-                    secondWidth: overviewWidth,
-                  ),
-                  EqualHeightPanels(
-                    first: tasks,
-                    second: trackers,
-                    secondWidth: panelWidth,
-                  ),
-                ] else ...[
-                  month,
-                  overview,
-                  tasks,
-                  trackers,
-                ],
-              ],
-            ),
-          ),
+        return Column(
+          spacing: OdinLayout.gap,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (split) ...[
+              EqualHeightPanels(
+                first: month,
+                second: overview,
+                secondWidth: overviewWidth,
+              ),
+              EqualHeightPanels(
+                first: tasks,
+                second: trackers,
+                secondWidth: panelWidth,
+              ),
+            ] else ...[
+              month,
+              overview,
+              tasks,
+              trackers,
+            ],
+          ],
         );
       },
     );
@@ -219,7 +215,7 @@ class CalendarPage extends StatelessWidget {
     final l = MaterialLocalizations.of(context);
     final summary = stats.day(selected);
     final future = selected.isAfter(today);
-    final status = summary.status(today, facts.history.firstUse);
+    final status = calendarDayStatus(summary, today, facts.history.firstUse);
     final rest = trackerData.conditions(selected).rest;
     final period = trackerData.illness
         .where((item) => item.contains(selected))
@@ -245,19 +241,6 @@ class CalendarPage extends StatelessWidget {
         .length;
     final taskRate = future ? null : fraction(tasks.completed, tasks.planned);
     final habitRate = future ? null : fraction(completeHabits, habits.length);
-    final statusLabel = switch (status) {
-      DayStatus.rest when future => 'Future · Rest day',
-      DayStatus.frozen when future => 'Future · Frozen',
-      DayStatus.rest => 'Rest day',
-      DayStatus.frozen => 'Frozen',
-      _ when future => 'Future',
-      DayStatus.perfect => 'Perfect day',
-      DayStatus.unplanned => 'No plan',
-      DayStatus.unconfirmed when selected == today && !summary.completed =>
-        'In progress',
-      _ => status.label,
-    };
-
     Widget metric(
       String title,
       String value,
@@ -317,7 +300,12 @@ class CalendarPage extends StatelessWidget {
             DateFormat.EEEE('en_US').format(selected),
             style: const TextStyle(color: secondary),
           ),
-          Text(statusLabel),
+          Text(status.label),
+          if (status.reviewPending)
+            const Text(
+              'Review pending',
+              style: TextStyle(color: secondary, fontSize: 12),
+            ),
           if (rest != null)
             Text(rest.label, style: const TextStyle(color: secondary)),
           if (period != null)
@@ -395,16 +383,6 @@ class CalendarPage extends StatelessWidget {
     );
   }
 
-  String _status(DateTime day) {
-    final value = plan.completionOn(day);
-    if (value == null) {
-      return day.isAfter(today) ? 'Future · No plan' : 'No plan';
-    }
-    return day.isAfter(today)
-        ? 'Future · Plan scheduled'
-        : '${percent(value)} of tasks complete';
-  }
-
   Widget _cell(
     BuildContext context,
     DateTime first,
@@ -418,10 +396,16 @@ class CalendarPage extends StatelessWidget {
     final completion = plan.completionOn(day);
     final conditions = trackerData.conditions(day);
     final highlighted = day == selected;
+    final summary = facts.on(day);
+    final status = calendarDayStatus(summary, today, facts.history.firstUse);
     final label = [
       MaterialLocalizations.of(context).formatFullDate(day),
-      _status(day),
-      facts.on(day).status(today, facts.history.firstUse).label,
+      status.label,
+      if (day.isAfter(today) && summary.tasks.isNotEmpty)
+        '${summary.tasks.length} tasks planned'
+      else if (completion != null)
+        '${percent(completion)} of tasks complete',
+      if (status.reviewPending) 'Review pending',
       if (conditions.rest != null) conditions.rest!.label,
       if (conditions.frozen) 'Habits frozen',
     ].join(' · ');

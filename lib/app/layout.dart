@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 abstract final class OdinLayout {
   static bool get windows => defaultTargetPlatform == TargetPlatform.windows;
   static int get todayLimit => windows ? 5 : 3;
+  static const workspaceMaxWidth = 1200.0;
   static const sidebarBreakpoint = 760.0;
   static const sidebarWidth = 184.0;
   static const compactInset = 16.0;
@@ -16,6 +17,24 @@ abstract final class OdinLayout {
   static const boardGap = 4.0;
   static const compactCell = 20.0;
   static const comfortableCell = 24.0;
+  static const desktopClientWidth =
+      sidebarWidth + 2 * desktopInset + workspaceMaxWidth;
+}
+
+class OdinWorkspace extends StatelessWidget {
+  const OdinWorkspace({required this.child, super.key});
+
+  static const contentKey = ValueKey('ODIN workspace');
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: OdinLayout.workspaceMaxWidth),
+      child: SizedBox(key: contentKey, width: double.infinity, child: child),
+    ),
+  );
 }
 
 class OdinScrollBehavior extends MaterialScrollBehavior {

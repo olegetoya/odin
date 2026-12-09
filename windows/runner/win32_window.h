@@ -68,7 +68,8 @@ class Win32Window {
   // setup. Subclasses should return false if setup fails.
   virtual bool OnCreate();
 
-  void SetPlacementProfile(const std::wstring& profile);
+  void ConfigurePlacement(const std::wstring& profile, int client_width,
+                          int window_height);
 
   // Called when Destroy is called.
   virtual void OnDestroy();
@@ -93,8 +94,11 @@ class Win32Window {
   static void UpdateTheme(HWND const window);
 
   void SavePlacement(HWND window);
+  void CenterInitialWindow();
 
   std::wstring placement_profile_;
+  int initial_client_width_ = 0;
+  int initial_window_height_ = 0;
   bool quit_on_close_ = false;
 
   // window handle for top level window.
