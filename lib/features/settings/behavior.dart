@@ -1,42 +1,106 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/obsidian.dart';
+import '../tasks/task_dialogs.dart';
+import '../reviews/review_schedule.dart';
+import 'settings_section.dart';
+import '../../app/layout.dart';
 import '../reviews/review_facts.dart';
 import '../reviews/review_repository.dart';
 import '../reviews/review_workspace.dart';
 import '../trackers/tracker.dart';
 
 class BehaviorSettings extends StatelessWidget {
-  const BehaviorSettings(this.facts, this.workspace, this.now, {super.key});
+  const BehaviorSettings(
+    this.facts,
+    this.workspace,
+    this.now, {
+    required this.classic,
+    required this.haptics,
+    required this.save,
+    super.key,
+  });
   final ReviewFacts facts;
   final ReviewWorkspace workspace;
   final DateTime now;
+  final bool classic, haptics;
+  final Future<void> Function(String, int) save;
 
   @override
-  Widget build(BuildContext context) => Panel(
-    'Planning & habits',
-    Column(
+  Widget build(BuildContext context) {
+    final history = facts.history;
+    final schedule = ReviewSchedule(history.preferences);
+    return Column(
+      spacing: OdinLayout.gap,
       children: [
-        for (final (kind, title) in [
-          (ReviewKind.daily, 'Daily Review'),
-          (ReviewKind.weekly, 'Weekly Review'),
-        ])
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(title),
-            value: facts.history.enabled(kind, now),
-            onChanged: (value) =>
-                _save(context, () => workspace.reviews.setMode(kind, value)),
-          ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Enable Streak Freeze'),
-          value: freezeEnabled(facts.history.preferences),
-          onChanged: (value) => _freeze(context, value),
+        SettingsSection(
+          'Habits & streaks',
+          [
+            SettingSwitch(
+              'Enable Streak Freeze',
+              freezeEnabled(history.preferences),
+              (value) => _freeze(context, value),
+            ),
+            SettingRow(
+              'Streak display',
+              SettingChoice(classic, const {
+                false: 'Dynamic',
+                true: 'Classic',
+              }, (value) => save('classic_streaks', value! ? 1 : 0)),
+            ),
+          ],
+          more: [
+            SettingSwitch(
+              'Haptic feedback',
+              haptics,
+              (value) => save('habit_haptics', value ? 1 : 0),
+            ),
+          ],
         ),
+        SettingsSection(
+          'Planning & reviews',
+          [
+            for (final (kind, label) in [
+              (ReviewKind.daily, 'Daily Review'),
+              (ReviewKind.weekly, 'Weekly Review'),
+            ])
+              SettingSwitch(
+                label,
+                history.enabled(kind, now),
+                (value) => _save(
+                  context,
+                  () => workspace.reviews.setMode(kind, value),
+                ),
+              ),
+          ],
+          more: [
+            if (history.enabled(ReviewKind.daily, now))
+              SettingRow(
+                'Late review cutoff',
+                TextButton(
+                  onPressed: () async {
+                    final time = await showTimePicker(
+                      context: context,
+                      initialTime: timeOfDay(schedule.lateCutoff),
+                    );
+                    if (context.mounted && time != null) {
+                      await _save(
+                        context,
+                        () => workspace.reviews.setPreference(
+                          'review_late_cutoff',
+                          time.hour * 60 + time.minute,
+                        ),
+                      );
+                    }
+                  },
+                  child: Text(timeOfDay(schedule.lateCutoff).format(context)),
+                ),
+              ),
+          ],
+        ),
+        ReviewReminderSettings(schedule, workspace.reviews, history, now),
       ],
-    ),
-  );
+    );
+  }
 
   Future<void> _freeze(BuildContext context, bool enabled) =>
       _save(context, () async {
@@ -81,49 +145,4 @@ class BehaviorSettings extends StatelessWidget {
       }
     }
   }
-}
-
-class MotionSettings extends StatelessWidget {
-  const MotionSettings({
-    required this.classic,
-    required this.haptics,
-    required this.reducedMotion,
-    required this.save,
-    super.key,
-  });
-  final bool classic;
-  final bool haptics;
-  final bool reducedMotion;
-  final Future<void> Function(String, int) save;
-
-  @override
-  Widget build(BuildContext context) => Panel(
-    'Streaks & motion',
-    Column(
-      children: [
-        DropdownButtonFormField<bool>(
-          key: ValueKey(classic),
-          initialValue: classic,
-          decoration: const InputDecoration(labelText: 'Streak display'),
-          items: const [
-            DropdownMenuItem(value: false, child: Text('Dynamic')),
-            DropdownMenuItem(value: true, child: Text('Classic')),
-          ],
-          onChanged: (value) => save('classic_streaks', value! ? 1 : 0),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Haptic feedback'),
-          value: haptics,
-          onChanged: (value) => save('habit_haptics', value ? 1 : 0),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Reduced motion'),
-          value: reducedMotion,
-          onChanged: (value) => save('reduced_motion', value ? 1 : 0),
-        ),
-      ],
-    ),
-  );
 }

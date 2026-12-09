@@ -83,7 +83,20 @@ void main() {
         final title = find
             .descendant(of: workspace, matching: find.text(name))
             .first;
-        expect(tester.getTopLeft(title).dx, tester.getTopLeft(workspace).dx);
+        final area = tester.getRect(workspace);
+        expect(
+          tester.getTopLeft(title).dx,
+          name == 'Settings' ? area.center.dx - 380 : area.left,
+        );
+        if (name == 'Settings') {
+          final appearance = find
+              .ancestor(
+                of: find.text('Appearance'),
+                matching: find.byType(DecoratedBox),
+              )
+              .first;
+          expect(tester.getSize(appearance).width, 760);
+        }
       }
       expect(tester.takeException(), isNull);
     },

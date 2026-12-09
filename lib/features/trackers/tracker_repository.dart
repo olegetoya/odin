@@ -441,8 +441,9 @@ class TrackerRepository {
         if (replacing == null &&
             first == date &&
             otherStart == first &&
-            otherEnd == end)
+            otherEnd == end) {
           return [];
+        }
         throw StateError('The dates overlap an existing Streak Freeze.');
       }
       if (first.isAfter(date) && otherStart.isAfter(date)) {

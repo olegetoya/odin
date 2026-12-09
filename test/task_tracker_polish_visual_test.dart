@@ -99,9 +99,10 @@ void main() {
     expect(theme().shape, isNull);
     for (final style in CompletionStyle.values) {
       await tap(tester, find.byTooltip('Settings'));
-      final chip = find.widgetWithText(ChoiceChip, style.label);
-      await tap(tester, chip);
-      expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+      await tap(tester, find.byKey(const ValueKey('Checkbox style picker')));
+      final option = find.widgetWithText(ListTile, style.label);
+      await tap(tester, option);
+      expect(find.widgetWithText(TextButton, style.label), findsOneWidget);
       expect((await db.preferences())[completionStylePreference], style.index);
       await tap(tester, find.byTooltip('Back to Today'));
       if (style == CompletionStyle.classic) {

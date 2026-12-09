@@ -217,8 +217,9 @@ Future<void> changeStreakFreeze(
                         'End date',
                         earliest: start,
                       );
-                      if (date != null && context.mounted)
+                      if (date != null && context.mounted) {
                         update(() => end = date);
+                      }
                     },
                   ),
                 TextFormField(

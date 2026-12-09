@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/obsidian.dart';
+import '../settings/settings_section.dart';
 import '../../core/day.dart';
 import '../tasks/task_dialogs.dart';
 import 'review_facts.dart';
@@ -103,96 +103,98 @@ class ReviewReminderSettings extends StatelessWidget {
   final DateTime now;
 
   @override
-  Widget build(BuildContext context) => Panel(
-    'Review reminders',
-    Column(
-      children: [
-        for (final (kind, label) in [
-          if (history.enabled(ReviewKind.daily, now))
-            (ReviewReminder.daily, 'Daily review reminder'),
-          if (history.enabled(ReviewKind.weekly, now))
-            (ReviewReminder.weeklyReview, 'Weekly review reminder'),
-          (ReviewReminder.weeklyPlanning, 'Weekly planning'),
-          if (history.enabled(ReviewKind.daily, now))
-            (ReviewReminder.gentle, 'Gentle reminders'),
-        ])
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(label),
-            value: schedule.enabled(kind),
-            onChanged: (enabled) =>
-                _save(context, schedule.key(kind), enabled ? 1 : 0),
-          ),
-        Wrap(
-          children: [
-            TextButton(
-              onPressed: () => _pick(context, start: true),
-              child: Text('From ${timeOfDay(schedule.start).format(context)}'),
-            ),
-            TextButton(
-              onPressed: () => _pick(context, start: false),
-              child: Text('Until ${timeOfDay(schedule.end).format(context)}'),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final daily = history.enabled(ReviewKind.daily, now);
+    final weekly = history.enabled(ReviewKind.weekly, now);
+    const needsDaily =
+        'Enable Daily Review in Planning & reviews to use this reminder.';
+    const needsWeekly =
+        'Enable Weekly Review in Planning & reviews to use this reminder.';
+    Widget reminder(ReviewReminder kind, String label, {String? disabled}) =>
+        SettingSwitch(
+          label,
+          schedule.enabled(kind),
+          disabled != null
+              ? null
+              : (enabled) =>
+                    _save(context, schedule.key(kind), enabled ? 1 : 0),
+          help: disabled,
+        );
+    return SettingsSection(
+      'Notifications & reminders',
+      [
+        reminder(
+          ReviewReminder.daily,
+          'Daily review reminder',
+          disabled: daily ? null : needsDaily,
         ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Repeat interval'),
-          trailing: DropdownButton<int>(
-            value: schedule.interval,
-            items: [
-              for (final minutes in [30, 60, 120])
-                DropdownMenuItem(value: minutes, child: Text('$minutes min')),
-            ],
-            onChanged: (minutes) {
+        reminder(
+          ReviewReminder.weeklyReview,
+          'Weekly review reminder',
+          disabled: weekly ? null : needsWeekly,
+        ),
+        reminder(ReviewReminder.weeklyPlanning, 'Weekly planning'),
+      ],
+      more: [
+        for (final (label, minute, start) in [
+          ('From', schedule.start, true),
+          ('Until', schedule.end, false),
+        ])
+          SettingRow(
+            label,
+            TextButton(
+              onPressed: () => _pick(context, start: start),
+              child: Text(timeOfDay(minute).format(context)),
+            ),
+          ),
+        SettingRow(
+          'Repeat interval',
+          SettingChoice<int>(
+            schedule.interval,
+            {
+              for (final minutes in [30, 60, 120]) minutes: '$minutes min',
+            },
+            (minutes) {
               if (minutes != null) {
                 _save(context, 'review_reminder_interval', minutes);
               }
             },
           ),
         ),
-        if (history.enabled(ReviewKind.daily, now))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Late review cutoff'),
-            trailing: TextButton(
-              onPressed: () async {
-                final time = await showTimePicker(
-                  context: context,
-                  initialTime: timeOfDay(schedule.lateCutoff),
-                );
-                if (context.mounted && time != null) {
-                  await _save(
-                    context,
-                    'review_late_cutoff',
-                    time.hour * 60 + time.minute,
-                  );
-                }
-              },
-              child: Text(timeOfDay(schedule.lateCutoff).format(context)),
-            ),
+        reminder(
+          ReviewReminder.gentle,
+          'Gentle reminders',
+          disabled: daily ? null : needsDaily,
+        ),
+        SettingRow(
+          'Gentle reminder after',
+          SettingChoice<int>(
+            schedule.gentleDays,
+            {for (var days = 3; days <= 7; days++) days: '$days days'},
+            daily && schedule.enabled(ReviewReminder.gentle)
+                ? (days) {
+                    if (days != null) {
+                      _save(context, 'review_gentle_days', days);
+                    }
+                  }
+                : null,
           ),
-        if (history.enabled(ReviewKind.daily, now))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Gentle reminder after'),
-            trailing: DropdownButton<int>(
-              value: schedule.gentleDays,
-              items: [
-                for (var days = 3; days <= 7; days++)
-                  DropdownMenuItem(value: days, child: Text('$days days')),
-              ],
-              onChanged: (days) {
-                if (days != null) _save(context, 'review_gentle_days', days);
-              },
-            ),
+          enabled: daily && schedule.enabled(ReviewReminder.gentle),
+          help: !daily
+              ? needsDaily
+              : !schedule.enabled(ReviewReminder.gentle)
+              ? 'Enable Gentle reminders to use this threshold.'
+              : null,
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            'Delivery will be available when system notifications are connected.',
           ),
-        const Text(
-          'Delivery will be available when system notifications are connected.',
         ),
       ],
-    ),
-  );
+    );
+  }
 
   Future<void> _pick(BuildContext context, {required bool start}) async {
     final result = await showTimePicker(

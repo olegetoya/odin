@@ -98,7 +98,7 @@ class CalendarPeriodOverview extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 10,
             children: [
-              Text('$dates ? $selection'),
+              Text('$dates · $selection'),
               if (actual != null) ...[
                 if (future) const Text('Results so far'),
                 _Metric(
@@ -109,7 +109,7 @@ class CalendarPeriodOverview extends StatelessWidget {
                 _Metric(
                   'Habit adherence',
                   percent(actual.adherence),
-                  '${actual.dailyDone} / ${actual.dailyDue} daily marks ? ${actual.weeklyMet} / ${actual.weeklyDue} weekly goals',
+                  '${actual.dailyDone} / ${actual.dailyDue} daily marks · ${actual.weeklyMet} / ${actual.weeklyDue} weekly goals',
                 ),
                 _Metric('Perfect days', '${actual.perfect}'),
                 if (inSpan(stats.today, span) &&
@@ -133,7 +133,7 @@ class CalendarPeriodOverview extends StatelessWidget {
                           active: period.contains(stats.today),
                         ),
                         Text(
-                          '${DateFormat.yMMMd(locale).format(period.start)} ? '
+                          '${DateFormat.yMMMd(locale).format(period.start)} – '
                           '${period.end == null ? 'Until manually ended' : DateFormat.yMMMd(locale).format(localDay(period.end!, -1))}',
                           style: const TextStyle(color: secondary),
                         ),
@@ -143,7 +143,7 @@ class CalendarPeriodOverview extends StatelessWidget {
                   (day) => inSpan(day, span),
                 ))
                   Text(
-                    'Legacy protection ? ${stats.facts.trackers.legacyProtection.where((day) => inSpan(day, span)).length} dates',
+                    'Legacy protection · ${stats.facts.trackers.legacyProtection.where((day) => inSpan(day, span)).length} dates',
                   ),
               ],
               if (planned != null) ...[
@@ -195,7 +195,7 @@ class CalendarPeriodOverview extends StatelessWidget {
             'Task completion',
             actual.completion == null
                 ? 'N/A'
-                : '${percent(actual.completion)} ? ${actual.tasks.completed}/${actual.tasks.planned}',
+                : '${percent(actual.completion)} · ${actual.tasks.completed}/${actual.tasks.planned}',
           ),
           priority: 4,
         ),

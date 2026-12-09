@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'obsidian.dart';
+import '../features/settings/settings_section.dart';
 
 enum OdinDateFormat {
   dots('DD.MM.YYYY', 'dd.MM.yyyy'),
@@ -69,37 +69,26 @@ class DateTimeSettings extends StatelessWidget {
   final Future<void> Function(String, int) save;
 
   @override
-  Widget build(BuildContext context) => Panel(
-    'Date & Time',
-    Column(
-      spacing: 12,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DropdownButtonFormField<OdinDateFormat>(
-          key: ValueKey(date),
-          initialValue: date,
-          decoration: const InputDecoration(labelText: 'Date format'),
-          items: [
-            for (final item in OdinDateFormat.values)
-              DropdownMenuItem(value: item, child: Text(item.label)),
-          ],
-          onChanged: (value) => save('date_format', value!.index),
-        ),
-        DropdownButtonFormField<bool>(
-          key: ValueKey(use24Hour),
-          initialValue: use24Hour,
-          decoration: const InputDecoration(labelText: 'Time format'),
-          items: const [
-            DropdownMenuItem(value: true, child: Text('24-hour')),
-            DropdownMenuItem(value: false, child: Text('12-hour')),
-          ],
-          onChanged: (value) => save('use_24_hour', value! ? 1 : 0),
-        ),
-        Text(
-          '${date.formatter.format(DateTime(2026, 12, 31))} · '
-          '${const TimeOfDay(hour: 17, minute: 5).format(context)}',
-        ),
-      ],
+  Widget build(BuildContext context) => SettingsSection('Date & time', [
+    SettingRow(
+      'Date format',
+      SettingChoice(date, {
+        for (final item in OdinDateFormat.values) item: item.label,
+      }, (value) => save('date_format', value!.index)),
     ),
-  );
+    SettingRow(
+      'Time format',
+      SettingChoice(use24Hour, const {
+        true: '24-hour',
+        false: '12-hour',
+      }, (value) => save('use_24_hour', value! ? 1 : 0)),
+    ),
+    Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        '${date.formatter.format(DateTime(2026, 12, 31))} · '
+        '${const TimeOfDay(hour: 17, minute: 5).format(context)}',
+      ),
+    ),
+  ]);
 }

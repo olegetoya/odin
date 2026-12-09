@@ -166,6 +166,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('More settings').first);
+    await tester.pumpAndSettle();
     final field = find.byType(TextField);
     await tester.enterText(field, 'oops');
     await tester.tap(find.byTooltip('Apply color'));

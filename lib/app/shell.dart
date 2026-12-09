@@ -11,7 +11,7 @@ import '../features/settings/behavior.dart';
 import '../features/trackers/streak_display.dart';
 import '../features/reviews/review_facts.dart';
 import '../features/reviews/review_repository.dart';
-import '../features/reviews/review_schedule.dart';
+import '../features/settings/settings_section.dart';
 import '../features/reviews/review_workspace.dart';
 
 import '../features/tasks/task_panel.dart';
@@ -198,6 +198,73 @@ class _OdinAppState extends State<OdinApp> {
             ? const Center(child: CircularProgressIndicator())
             : content(context, facts);
         Widget frame(BuildContext context, bool desktop) {
+          final inset = desktop
+              ? OdinLayout.desktopInset
+              : OdinLayout.compactInset;
+          final fixedHeader = !OdinLayout.windows;
+          Widget pageWidth(Widget child) => page == 5
+              ? Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: SizedBox(width: double.infinity, child: child),
+                  ),
+                )
+              : child;
+          final header = Row(
+            children: [
+              Expanded(
+                child: Text(
+                  destinations[page],
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 30,
+                  ),
+                ),
+              ),
+              if (demo && desktop && page != 5)
+                const Padding(
+                  padding: EdgeInsets.only(right: 10),
+                  child: Text(
+                    'Development workspace',
+                    style: TextStyle(color: secondary, fontSize: 12),
+                  ),
+                ),
+              if (page == 2 &&
+                  facts != null &&
+                  freezeEnabled(facts.history.preferences))
+                StreakFreezeButton(
+                  facts.trackers,
+                  widget.trackers,
+                  day: widget.today,
+                  compact: !desktop,
+                ),
+              if (!desktop)
+                IconButton(
+                  tooltip: page == 5 ? 'Back to Today' : 'Settings',
+                  icon: Icon(page == 5 ? Icons.close : icons[5]),
+                  onPressed: () => navigate(page == 5 ? 0 : 5),
+                ),
+            ],
+          );
+          final scroll = SingleChildScrollView(
+            key: ValueKey(page),
+            padding: EdgeInsets.all(inset),
+            child: OdinWorkspace(
+              child: pageWidth(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!fixedHeader) ...[
+                      header,
+                      SizedBox(height: page == 0 ? 6 : 20),
+                    ],
+                    activePage,
+                  ],
+                ),
+              ),
+            ),
+          );
           return Scaffold(
             bottomNavigationBar: desktop || page == 5
                 ? null
@@ -241,64 +308,33 @@ class _OdinAppState extends State<OdinApp> {
                     ),
                   Expanded(
                     key: const ValueKey('Workspace'),
-                    child: SingleChildScrollView(
-                      key: ValueKey(page),
-                      padding: EdgeInsets.all(
-                        desktop
-                            ? OdinLayout.desktopInset
-                            : OdinLayout.compactInset,
-                      ),
-                      child: OdinWorkspace(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    destinations[page],
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 30,
-                                    ),
+                    child: fixedHeader
+                        ? Column(
+                            children: [
+                              Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: inset,
+                                  vertical: 6,
+                                ),
+                                decoration: const BoxDecoration(
+                                  color: background,
+                                  border: Border(
+                                    bottom: BorderSide(color: border),
                                   ),
                                 ),
-                                if (demo && desktop)
-                                  const Text(
-                                    'Development workspace',
-                                    style: TextStyle(
-                                      color: secondary,
-                                      fontSize: 12,
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: OdinLayout.workspaceMaxWidth,
                                     ),
+                                    child: pageWidth(header),
                                   ),
-                                if (page == 2 &&
-                                    facts != null &&
-                                    freezeEnabled(facts.history.preferences))
-                                  StreakFreezeButton(
-                                    facts.trackers,
-                                    widget.trackers,
-                                    day: widget.today,
-                                    compact: !desktop,
-                                  ),
-                                if (!desktop)
-                                  IconButton(
-                                    tooltip: page == 5
-                                        ? 'Back to Today'
-                                        : 'Settings',
-                                    icon: Icon(
-                                      page == 5 ? Icons.close : icons[5],
-                                    ),
-                                    onPressed: () =>
-                                        navigate(page == 5 ? 0 : 5),
-                                  ),
-                              ],
-                            ),
-                            SizedBox(height: page == 0 ? 6 : 20),
-                            activePage,
-                          ],
-                        ),
-                      ),
-                    ),
+                                ),
+                              ),
+                              Expanded(child: scroll),
+                            ],
+                          )
+                        : scroll,
                   ),
                 ],
               ),
@@ -349,38 +385,45 @@ class _OdinAppState extends State<OdinApp> {
       case 4:
         return ProgressPage(demo);
       default:
-        return PanelPair(
-          Column(
-            spacing: OdinLayout.gap,
-            children: [
-              Appearance(accent, comfortable, completionStyle, change),
-              DateTimeSettings(date, use24Hour, change),
-              MotionSettings(
-                classic: classicStreaks,
-                haptics: habitHaptics,
-                reducedMotion: reducedMotion,
-                save: change,
+        return Column(
+          spacing: OdinLayout.gap,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Appearance(accent, comfortable, completionStyle, change),
+            BehaviorSettings(
+              facts,
+              workspace,
+              widget.today,
+              classic: classicStreaks,
+              haptics: habitHaptics,
+              save: change,
+            ),
+            DateTimeSettings(date, use24Hour, change),
+            SettingsSection('Accessibility', [
+              SettingSwitch(
+                'Reduced motion',
+                reducedMotion,
+                (value) => change('reduced_motion', value ? 1 : 0),
               ),
-            ],
-          ),
-          Column(
-            spacing: OdinLayout.gap,
-            children: [
-              BehaviorSettings(facts, workspace, widget.today),
-              ReviewReminderSettings(
-                ReviewSchedule(facts.history.preferences),
-                workspace.reviews,
-                facts.history,
-                widget.today,
-              ),
-              Panel(
-                'Data & application',
-                Text(
-                  '${demo ? 'Development' : 'Production'} workspace · Local SQLite',
+            ]),
+            SettingsSection(
+              'Data & application',
+              [
+                const SettingRow(
+                  'ODIN',
+                  Text('Local storage', style: TextStyle(color: secondary)),
                 ),
-              ),
-            ],
-          ),
+              ],
+              more: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'Local SQLite · ${demo ? 'Development' : 'Production'} workspace',
+                  ),
+                ),
+              ],
+            ),
+          ],
         );
     }
   }
