@@ -513,6 +513,7 @@ class _TodayPageState extends State<TodayPage> {
         facts.tasks.on(today),
         preview: true,
         actions,
+        plan: facts.tasks,
         key: ValueKey((TaskPanel, today)),
       ),
       DashboardPanel.trackers => TodayTrackers(

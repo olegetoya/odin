@@ -8,6 +8,7 @@ import '../../core/persistence/database.dart';
 import '../../core/persistence/local_changes.dart';
 import '../../core/record_id.dart';
 import 'task.dart';
+import 'task_series.dart';
 import 'schedule_conflicts.dart';
 
 class TaskRepository {
@@ -22,7 +23,7 @@ class TaskRepository {
     for (final row
         in await db
             .customSelect(
-              'SELECT * FROM tasks WHERE deleted = 0'
+              'SELECT * FROM tasks WHERE (deleted = 0${db.schemaVersion >= 10 ? ' OR series_id IS NOT NULL' : ''})'
               '${day == null ? '' : ' AND day = ?'} ORDER BY position, id',
               variables: [if (day != null) Variable(dayKey(day))],
             )
@@ -30,7 +31,23 @@ class TaskRepository {
       Task(Map.unmodifiable(row.data)),
   ];
 
-  Future<TaskPlan> read() async => TaskPlan(await _tasks());
+  Future<List<TaskSeries>> _series() async => db.schemaVersion < 10
+      ? []
+      : [
+          for (final row
+              in await db
+                  .customSelect(
+                    'SELECT * FROM task_series_versions ORDER BY effective_day, id',
+                  )
+                  .get())
+            TaskSeries(Map.unmodifiable(row.data)),
+        ];
+
+  Future<TaskPlan> read() async =>
+      TaskPlan(await _tasks(), series: await _series());
+
+  Future<List<Task>> _on(DateTime day) async =>
+      TaskPlan(await _tasks(day), series: await _series()).on(day);
 
   Stream<TaskPlan> watch() => db.watchLocal('tasks', read);
 
@@ -89,7 +106,7 @@ class TaskRepository {
   }) async {
     if (draft.startMinute == null) return;
     final nearby = [
-      for (final offset in [-1, 0, 1]) ...await _tasks(localDay(day, offset)),
+      for (final offset in [-1, 0, 1]) ...await _on(localDay(day, offset)),
     ];
     final conflicts = conflictsFor(day, draft, nearby, excludeId: excludeId);
     final unexpected = conflicts
@@ -169,7 +186,7 @@ class TaskRepository {
   });
 
   Future<List<Task>> _selected(DateTime day, Set<String> ids) async =>
-      (await _tasks(day)).where((task) => ids.contains(task.id)).toList();
+      (await _on(day)).where((task) => ids.contains(task.id)).toList();
 
   Future<String?> delete(DateTime day, Set<String> ids) => _change(
     'delete',
@@ -185,7 +202,8 @@ class TaskRepository {
     int index, {
     bool sameStart = false,
   }) => _change('reorder', () async {
-    final tasks = await _tasks(day);
+    final tasks = (await _on(day))
+      ..sort((a, b) => a.position.compareTo(b.position));
     final picked = tasks.where((task) => task.id == id).firstOrNull;
     if (picked == null) return [];
     final group = tasks
@@ -204,19 +222,203 @@ class TaskRepository {
     ];
   });
 
-  Future<bool> undo(String operation) async =>
-      await _change('undo', () async {
+  Future<String?> saveSeries(
+    RepeatRule? rule,
+    TaskDraft? draft, {
+    String? seriesId,
+    DateTime? effective,
+    Set<DatedConflict> accepted = const {},
+    Set<DateTime> skipped = const {},
+    bool Function()? cancelled,
+    void Function(int)? progress,
+  }) {
+    final versions = <(TaskSeries?, TaskSeries)>[];
+    return _change(rule == null ? 'series.stop' : 'series.save', () async {
+      final anchor = effective ?? rule?.start;
+      if (anchor == null || (seriesId != null && anchor.isBefore(today))) {
+        throw ArgumentError('Invalid effective date');
+      }
+      final plan = await read();
+      final id = seriesId ?? newRecordId();
+      final originals = plan.series
+          .where((item) => item.id == id && !item.deleted)
+          .toList();
+      if (seriesId != null && originals.isEmpty) return [];
+      final changes = <(Task?, Task)>[];
+      for (final version in originals) {
+        if (!version.from.isBefore(anchor)) {
+          versions.add((version, version.change({'deleted': 1})));
+        } else if (version.until == null || version.until!.isAfter(anchor)) {
+          versions.add((
+            version,
+            version.change({'until_day': dayKey(anchor)}),
+          ));
+        }
+      }
+      if (rule == null) return changes;
+      if (!rule.valid || rule.bounded && rule.last == null || draft == null) {
+        throw ArgumentError('Invalid repeat rule');
+      }
+      final version = TaskSeries({
+        'id': newRecordId(),
+        'series_id': id,
+        'effective_day': dayKey(anchor),
+        'until_day': null,
+        'rule_json': jsonEncode(rule.toJson()),
+        'task_json': jsonEncode(_fields(draft)),
+        'deleted': 0,
+        'revision': '',
+      });
+      if (version.next(anchor) == null) {
+        throw ArgumentError('The schedule has no occurrences.');
+      }
+      final baseline = today.isAfter(anchor) ? today : anchor;
+      final checkedThrough = rule.last ?? localDay(baseline, 29);
+      final existing = {
+        for (final row in await _tasks())
+          if (row.seriesId == id) row.day: row,
+      };
+      await _verifyBatch(
+        draft,
+        _occurrenceDates(
+          version,
+          rule.bounded ? anchor : baseline,
+          checkedThrough,
+        ),
+        plan,
+        checkedThrough,
+        bounded: rule.bounded,
+        exclude: (day, candidate) =>
+            candidate.seriesId == id &&
+            !candidate.day.isBefore(anchor) &&
+            !candidate.done,
+        omit: (day) =>
+            existing[day]?.done == true || existing[day]?.deleted == true,
+        accepted: accepted,
+        skipped: skipped,
+        cancelled: cancelled,
+        progress: progress,
+      );
+      for (final date in skipped.where(version.covers)) {
+        final before = existing[date];
+        if (before?.done == true || before?.deleted == true) continue;
+        changes.add((before, version.occurrence(date).change({'deleted': 1})));
+      }
+      for (final previous in existing.values) {
+        if (previous.day.isBefore(anchor) ||
+            previous.done ||
+            previous.deleted ||
+            skipped.contains(previous.day) ||
+            !version.covers(previous.day)) {
+          continue;
+        }
+        changes.add((previous, previous.change(version.fields)));
+      }
+      versions.add((null, version));
+      return changes;
+    }, versions: versions);
+  }
+
+  Iterable<DateTime> _occurrenceDates(
+    TaskSeries series,
+    DateTime first,
+    DateTime last,
+  ) sync* {
+    for (
+      var day = series.next(first);
+      day != null && !day.isAfter(last);
+      day = series.next(localDay(day, 1))
+    ) {
+      yield day;
+    }
+  }
+
+  Future<void> _verifyBatch(
+    TaskDraft draft,
+    Iterable<DateTime> dates,
+    TaskPlan plan,
+    DateTime through, {
+    required bool bounded,
+    bool Function(DateTime, Task)? exclude,
+    bool Function(DateTime)? omit,
+    Set<DatedConflict> accepted = const {},
+    Set<DateTime> skipped = const {},
+    bool Function()? cancelled,
+    void Function(int)? progress,
+  }) async {
+    final conflicts = <DatedConflict>{};
+    var proposed = 0, examined = 0;
+    for (final day in dates) {
+      if (++examined % 128 == 0) {
+        progress?.call(examined);
+        await Future<void>.delayed(Duration.zero);
+      }
+      if (cancelled?.call() == true) throw const ScheduleCheckCancelled();
+      if (skipped.contains(day) || omit?.call(day) == true) continue;
+      proposed++;
+      if (draft.startMinute == null) continue;
+      final nearby = [
+        for (final offset in [-1, 0, 1])
+          for (final task in plan.on(localDay(day, offset)))
+            if (exclude?.call(day, task) != true) task,
+      ];
+      for (final match in conflictsFor(day, draft, nearby)) {
+        final conflict = (proposed: day, existing: match);
+        if (!accepted.contains(conflict)) conflicts.add(conflict);
+      }
+    }
+    if (cancelled?.call() == true) throw const ScheduleCheckCancelled();
+    if (bounded && proposed == 0 && skipped.isNotEmpty) {
+      throw ArgumentError('The schedule has no remaining occurrences.');
+    }
+    if (conflicts.isNotEmpty) {
+      throw ScheduleBatchWarning(conflicts, proposed, through, bounded);
+    }
+  }
+
+  Future<bool> undo(String operation) async {
+    final versions = <(TaskSeries?, TaskSeries)>[];
+    final result = await _change(
+      'undo',
+      () async {
         final rows = await db
             .customSelect(
-              '''SELECT before_json, after_json, tasks.revision
-             FROM task_events JOIN tasks ON task_events.task_id = tasks.id
-             JOIN sync_outbox ON operation_id = sync_outbox.id
-             WHERE operation_id = ? AND sync_outbox.kind NOT IN ('move', 'copy')''',
+              """SELECT before_json, after_json, tasks.revision
+           FROM task_events JOIN tasks ON task_events.task_id = tasks.id
+           JOIN sync_outbox ON operation_id = sync_outbox.id
+           WHERE operation_id = ? AND sync_outbox.kind NOT IN ('move', 'copy')""",
               variables: [Variable(operation)],
             )
             .get();
         if (rows.any((row) => row.read<String>('revision') != operation)) {
           return [];
+        }
+        if (db.schemaVersion >= 10) {
+          final seriesRows = await db
+              .customSelect(
+                """SELECT before_json, after_json, task_series_versions.revision
+             FROM task_series_events JOIN task_series_versions ON version_id = task_series_versions.id
+             WHERE operation_id = ?""",
+                variables: [Variable(operation)],
+              )
+              .get();
+          if (seriesRows.any(
+            (row) => row.read<String>('revision') != operation,
+          )) {
+            return [];
+          }
+          for (final row in seriesRows) {
+            final after = TaskSeries(
+              _decode(row.read<String>('after_json'))!.data,
+            );
+            final before = _decode(row.readNullable<String>('before_json'));
+            versions.add((
+              after,
+              before == null
+                  ? after.change({'deleted': 1})
+                  : TaskSeries(before.data),
+            ));
+          }
         }
         return [
           for (final row in rows)
@@ -227,37 +429,59 @@ class TaskRepository {
                       .change({'deleted': 1}),
             ),
         ];
-      }, undoes: operation) !=
-      null;
+      },
+      undoes: operation,
+      versions: versions,
+    );
+    return result != null;
+  }
+
+  Future<void> _upsert(String table, Map<String, Object?> data) {
+    final columns = data.keys.toList();
+    return db.customStatement(
+      'INSERT INTO $table (${columns.join(', ')}) '
+      'VALUES (${List.filled(columns.length, '?').join(', ')}) '
+      'ON CONFLICT(id) DO UPDATE SET '
+      '${columns.where((name) => name != 'id').map((name) => '$name = excluded.$name').join(', ')}',
+      columns.map((column) => data[column]).toList(),
+    );
+  }
 
   Future<String?> _change(
     String kind,
     Future<List<(Task?, Task)>> Function() changes, {
     String? undoes,
+    List<(TaskSeries?, TaskSeries)> versions = const [],
   }) async {
     final operation = await db.transaction(() async {
       final entries = await changes();
-      if (entries.isEmpty) return null;
+      if (entries.isEmpty && versions.isEmpty) return null;
       final id = newRecordId();
       final now = _clock().toUtc().toIso8601String();
       await db.customStatement(
         'INSERT INTO sync_outbox(id, kind, occurred_at, undoes) VALUES (?, ?, ?, ?)',
         [id, kind, now, undoes],
       );
+      for (final (before, next) in versions) {
+        final after = next.change({'revision': id});
+        await _upsert('task_series_versions', after.data);
+        await db.customStatement(
+          'INSERT INTO task_series_events VALUES (?, ?, ?, ?)',
+          [
+            id,
+            after.version,
+            before == null ? null : jsonEncode(before.data),
+            jsonEncode(after.data),
+          ],
+        );
+      }
       for (final (before, next) in entries) {
         final after = next.change({
           'created_at': next.data['created_at'] ?? now,
           'updated_at': now,
           'revision': id,
         });
-        final columns = after.data.keys.toList();
-        await db.customStatement(
-          'INSERT INTO tasks (${columns.join(', ')}) '
-          'VALUES (${List.filled(columns.length, '?').join(', ')}) '
-          'ON CONFLICT(id) DO UPDATE SET '
-          '${columns.where((name) => name != 'id').map((name) => '$name = excluded.$name').join(', ')}',
-          columns.map((column) => after.data[column]).toList(),
-        );
+        await _upsert('tasks', after.data);
         await db.customStatement(
           'INSERT INTO task_events VALUES (?, ?, ?, ?, ?)',
           [

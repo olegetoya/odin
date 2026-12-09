@@ -40,8 +40,10 @@ Widget taskTrend(
   final windows = buckets(stats.elapsed(span));
   final values = windows.map(stats.taskCounts).toList();
   if (kind == ChartKind.histogram) {
+    final range = stats.elapsed(span);
     return histogram([
-      for (final entry in stats.facts.tasks.days.entries)
+      for (final entry
+          in stats.facts.tasks.between(range.start, range.end).entries)
         if (inSpan(entry.key, stats.elapsed(span)))
           entry.value.length.toDouble(),
     ], 'Tasks planned per day');

@@ -1358,7 +1358,9 @@ class _InsightsPageState extends State<InsightsPage> {
       end: end,
     );
     final maxCount = selected == _Heat.count
-        ? stats.facts.tasks.days.entries
+        ? stats.facts.tasks
+              .between(boardSpan.start, boardSpan.end)
+              .entries
               .where((e) => inSpan(e.key, boardSpan))
               .fold(1, (n, e) => math.max(n, stats.day(e.key).completeTasks))
         : 1;

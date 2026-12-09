@@ -6,6 +6,9 @@ import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
 import 'task.dart';
+import 'schedule_conflicts.dart';
+import 'task_series_menu.dart';
+import '../../core/day.dart';
 import 'task_dialogs.dart';
 import 'task_repository.dart';
 
@@ -32,10 +35,12 @@ class TaskPanel extends StatefulWidget {
     this.items,
     this.actions, {
     this.preview = false,
+    this.plan,
     super.key,
   });
 
   final bool preview;
+  final TaskPlan? plan;
 
   final DateTime day;
   final List<Task> items;
@@ -156,9 +161,95 @@ class _TaskPanelState extends State<TaskPanel> {
     );
   }
 
+  Future<void> _actOnTask(Task task, {required bool deleting}) async {
+    final plan = widget.plan;
+    final id = task.seriesId;
+    if (id == null || plan == null || task.day.isBefore(repo.today)) {
+      if (deleting) {
+        await widget.actions.run(
+          context,
+          () => repo.delete(task.day, {task.id}),
+          undoMessage: 'Task deleted',
+        );
+      } else {
+        await saveTask(task);
+      }
+      return;
+    }
+    final version = plan.series
+        .where((item) => item.id == id && item.covers(task.day))
+        .lastOrNull;
+    if (version == null) {
+      if (deleting) {
+        await widget.actions.run(
+          context,
+          () => repo.delete(task.day, {task.id}),
+          undoMessage: 'Task deleted',
+        );
+      } else {
+        await saveTask(task);
+      }
+      return;
+    }
+    final scope = await showDialog<DateTime>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(deleting ? 'Delete repeating task' : 'Edit repeating task'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, DateTime(0)),
+            child: const Text('This task only'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, task.day),
+            child: const Text('This and following tasks'),
+          ),
+          if (repo.today != task.day)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, repo.today),
+              child: const Text('All upcoming tasks in the series'),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || scope == null) return;
+    if (scope.year == 0) {
+      if (deleting) {
+        await widget.actions.run(
+          context,
+          () => repo.delete(task.day, {task.id}),
+          undoMessage: 'Task deleted',
+        );
+      } else {
+        await saveTask(task);
+      }
+    } else if (deleting) {
+      await stopTaskSeries(context, repo, version, scope);
+    } else {
+      await showTaskEditor(
+        context,
+        repo,
+        scope,
+        series: version,
+        effective: scope,
+      );
+    }
+  }
+
+  List<ScheduleConflict> _conflicts(Task task) {
+    final plan = widget.plan;
+    if (plan == null || task.startMinute == null || task.legacyTransferred) {
+      return [];
+    }
+    return conflictsFor(task.day, task.draft, [
+      for (final offset in [-1, 0, 1]) ...plan.on(localDay(task.day, offset)),
+    ], excludeId: task.id);
+  }
+
   Widget _row(Task task, int index) {
     final start = task.startMinute;
     final reminder = task.reminderMinutes;
+    final conflicts = _conflicts(task);
     return ListTile(
       key: ValueKey(task.id),
       contentPadding: EdgeInsets.zero,
@@ -188,24 +279,65 @@ class _TaskPanelState extends State<TaskPanel> {
           color: task.done ? secondary : null,
         ),
       ),
-      subtitle: start == null
+      subtitle: start == null && task.seriesId == null
           ? null
-          : Text(
-              [
-                formatTaskTime(
-                  context,
-                  start,
-                  task.endMinute,
-                  task.endsNextDay,
-                ),
-                if (reminder != null) '$reminder min before',
-              ].join(' · '),
+          : Wrap(
+              spacing: 5,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (task.seriesId != null)
+                  const Tooltip(
+                    message: 'Repeating task',
+                    child: Icon(Icons.repeat, size: 15),
+                  ),
+                if (start != null)
+                  Text(
+                    formatTaskTime(
+                      context,
+                      start,
+                      task.endMinute,
+                      task.endsNextDay,
+                    ),
+                  ),
+                if (reminder != null) Text('$reminder min before'),
+                if (conflicts.isNotEmpty)
+                  InkWell(
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('Schedule conflicts'),
+                        scrollable: true,
+                        content: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final other in conflicts)
+                              Text(
+                                '${other.title} · ${MaterialLocalizations.of(context).formatCompactDate(other.day)} · ${formatTaskTime(context, other.start, other.end, other.nextDay)}',
+                              ),
+                          ],
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Close'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 5),
+                      child: Text('Schedule conflict'),
+                    ),
+                  ),
+              ],
             ),
       onTap: selecting
           ? () => setState(() {
               if (!selected.add(task.id)) selected.remove(task.id);
             })
-          : () => saveTask(task),
+          : () => _actOnTask(task, deleting: false),
       trailing: selecting
           ? null
           : Row(
@@ -216,13 +348,9 @@ class _TaskPanelState extends State<TaskPanel> {
                   onSelected: (action) {
                     switch (action) {
                       case 'edit':
-                        saveTask(task);
+                        _actOnTask(task, deleting: false);
                       case 'delete':
-                        widget.actions.run(
-                          context,
-                          () => repo.delete(day, {task.id}),
-                          undoMessage: 'Task deleted',
-                        );
+                        _actOnTask(task, deleting: true);
                     }
                   },
                   itemBuilder: (_) => [

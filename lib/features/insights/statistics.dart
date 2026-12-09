@@ -109,7 +109,7 @@ class Statistics {
 
   late final first = [
     today,
-    ...facts.tasks.days.keys,
+    ...facts.tasks.firstCandidates,
     ...facts.history.daily.keys,
     ...facts.history.weekly.keys,
     for (final tracker in facts.trackers.trackers) tracker.start,
@@ -124,7 +124,7 @@ class Statistics {
   TaskCounts taskCounts(DateSpan range) => _taskCounts.putIfAbsent(range, () {
     var planned = 0, completed = 0;
     final span = elapsed(range);
-    final dates = facts.tasks.days;
+    final dates = facts.tasks.between(span.start, span.end);
     final length = calendarDays(span);
     final selected = length < dates.length
         ? Iterable<DateTime>.generate(
@@ -133,7 +133,7 @@ class Statistics {
           )
         : dates.keys.where((date) => inSpan(date, span));
     for (final date in selected) {
-      final entries = facts.tasks.on(date);
+      final entries = dates[date] ?? const [];
       planned += entries.length;
       completed += entries.where((task) => task.done).length;
     }

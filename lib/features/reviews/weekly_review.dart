@@ -155,6 +155,7 @@ class _WeekRouteState extends State<_WeekRoute> {
               selected,
               facts.tasks.on(selected),
               TaskActions(widget.workspace.tasks),
+              plan: facts.tasks,
               key: ValueKey(selected),
             ),
             Panel(

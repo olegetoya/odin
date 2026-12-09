@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/day_picker.dart';
 import '../../app/obsidian.dart';
 import 'schedule_conflicts.dart';
+import 'repeat_editor.dart';
+import 'task_series.dart';
+import '../../core/day.dart';
 import 'task.dart';
 import 'task_repository.dart';
 
@@ -11,17 +14,27 @@ Future<void> showTaskEditor(
   TaskRepository repository,
   DateTime day, {
   Task? task,
+  TaskSeries? series,
+  DateTime? effective,
 }) => showDialog<void>(
   context: context,
   barrierDismissible: false,
-  builder: (context) => _TaskEditor(repository, day, task),
+  builder: (context) => _TaskEditor(repository, day, task, series, effective),
 );
 
 class _TaskEditor extends StatefulWidget {
-  const _TaskEditor(this.repository, this.day, this.task);
+  const _TaskEditor(
+    this.repository,
+    this.day,
+    this.task,
+    this.series,
+    this.effective,
+  );
   final TaskRepository repository;
   final DateTime day;
   final Task? task;
+  final TaskSeries? series;
+  final DateTime? effective;
 
   @override
   State<_TaskEditor> createState() => _TaskEditorState();
@@ -29,14 +42,18 @@ class _TaskEditor extends StatefulWidget {
 
 class _TaskEditorState extends State<_TaskEditor> {
   final form = GlobalKey<FormState>();
+  TaskDraft? get original =>
+      widget.task?.draft ?? widget.series?.occurrence(widget.day).draft;
   late DateTime day = widget.task?.day ?? widget.day;
-  late String title = widget.task?.title ?? '';
-  late String reminder = widget.task?.reminderMinutes?.toString() ?? '';
-  late int? start = widget.task?.startMinute;
-  late int? end = widget.task?.endMinute;
-  late bool nextDay = widget.task?.endsNextDay ?? false;
-  late bool remind = widget.task?.reminderMinutes != null;
-  bool saving = false;
+  late String title = original?.title ?? '';
+  late String reminder = original?.reminderMinutes?.toString() ?? '';
+  late int? start = original?.startMinute;
+  late int? end = original?.endMinute;
+  late bool nextDay = original?.endsNextDay ?? false;
+  late bool remind = original?.reminderMinutes != null;
+  late RepeatRule? repeat = widget.series?.rule;
+  bool saving = false, cancelled = false;
+  int examined = 0;
   String? error;
 
   Future<void> save() async {
@@ -48,6 +65,13 @@ class _TaskEditorState extends State<_TaskEditor> {
       endsNextDay: nextDay,
       reminderMinutes: remind ? int.tryParse(reminder.trim()) : null,
     );
+    if (widget.series != null && repeat == null) {
+      setState(
+        () => error =
+            'Choose a repeat schedule, or stop the series from its menu.',
+      );
+      return;
+    }
     if (!draft.validTime) {
       setState(
         () => error = 'End time must follow the start, within 24 hours.',
@@ -56,20 +80,52 @@ class _TaskEditorState extends State<_TaskEditor> {
     }
     setState(() {
       saving = true;
+      cancelled = false;
+      examined = 0;
       error = null;
     });
     final accepted = <ScheduleConflict>{};
+    final batchAccepted = <DatedConflict>{};
+    final skipped = <DateTime>{};
     try {
       while (mounted) {
         try {
-          await widget.repository.saveScheduled(
-            day,
-            draft,
-            existing: widget.task,
-            accepted: accepted,
-          );
+          if (repeat case final rule?) {
+            await widget.repository.saveSeries(
+              rule,
+              draft,
+              seriesId: widget.series?.id,
+              effective: widget.effective,
+              accepted: batchAccepted,
+              skipped: skipped,
+              cancelled: () => cancelled || !mounted,
+              progress: (n) {
+                if (mounted) setState(() => examined = n);
+              },
+            );
+          } else {
+            await widget.repository.saveScheduled(
+              day,
+              draft,
+              existing: widget.task,
+              accepted: accepted,
+            );
+          }
           if (mounted) Navigator.pop(context);
           return;
+        } on ScheduleBatchWarning catch (warning) {
+          if (!mounted) return;
+          final decision = await _confirmBatchConflicts(
+            context,
+            warning,
+            editing: widget.series != null,
+          );
+          if (decision == null) return;
+          if (decision == _BatchDecision.skip) {
+            skipped.addAll(warning.conflicts.map((item) => item.proposed));
+          } else {
+            batchAccepted.addAll(warning.conflicts);
+          }
         } on ScheduleConflictWarning catch (warning) {
           if (!mounted) return;
           final allow = await showDialog<bool>(
@@ -111,6 +167,8 @@ class _TaskEditorState extends State<_TaskEditor> {
           accepted.addAll(warning.conflicts);
         }
       }
+    } on ScheduleCheckCancelled {
+      if (mounted) setState(() => error = 'Schedule check cancelled.');
     } catch (_) {
       if (mounted) {
         setState(() => error = 'Could not save this task. Try again.');
@@ -176,7 +234,13 @@ class _TaskEditorState extends State<_TaskEditor> {
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       scrollable: true,
-      title: Text(widget.task == null ? 'Add task' : 'Edit task'),
+      title: Text(
+        widget.series != null
+            ? 'Edit schedule'
+            : widget.task == null
+            ? 'Add task'
+            : 'Edit task',
+      ),
       content: SizedBox(
         width: 380,
         child: Form(
@@ -202,10 +266,17 @@ class _TaskEditorState extends State<_TaskEditor> {
                 subtitle: Text(
                   MaterialLocalizations.of(context).formatCompactDate(day),
                 ),
-                trailing: widget.task == null
+                trailing:
+                    widget.task == null &&
+                        widget.series == null &&
+                        repeat == null
                     ? const Icon(Icons.chevron_right)
                     : null,
-                onTap: widget.task != null || saving
+                onTap:
+                    widget.task != null ||
+                        widget.series != null ||
+                        repeat != null ||
+                        saving
                     ? null
                     : () async {
                         final date = await pickDay(context, day, 'Task date');
@@ -287,6 +358,36 @@ class _TaskEditorState extends State<_TaskEditor> {
                       ? 'Enter a nonnegative number of minutes'
                       : null,
                 ),
+              if (widget.task == null || widget.series != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Repeat'),
+                  subtitle: Text(repeat?.label ?? 'Never'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: saving
+                      ? null
+                      : () async {
+                          final choice = await pickRepeatRule(
+                            context,
+                            day,
+                            initial: repeat,
+                          );
+                          if (mounted && choice != null) {
+                            setState(() {
+                              repeat = choice.rule;
+                              if (repeat != null) day = repeat!.start;
+                            });
+                          }
+                        },
+                ),
+              if (repeat case final rule?)
+                Text(
+                  rule.total != null
+                      ? '${rule.total} scheduled occurrences'
+                      : 'Conflicts checked through ${MaterialLocalizations.of(context).formatCompactDate(localDay(rule.start.isAfter(widget.repository.today) ? rule.start : widget.repository.today, 29))}.',
+                  style: const TextStyle(color: secondary),
+                ),
+              if (saving && examined > 0) Text('Checked $examined dates'),
               if (error != null)
                 Text(
                   error!,
@@ -298,15 +399,99 @@ class _TaskEditorState extends State<_TaskEditor> {
       ),
       actions: [
         TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          onPressed: saving
+              ? (repeat == null ? null : () => setState(() => cancelled = true))
+              : () => Navigator.pop(context),
+          child: Text(saving ? 'Cancel check' : 'Cancel'),
         ),
         FilledButton(
           onPressed: saving ? null : save,
-          child: Text(widget.task == null ? 'Add task' : 'Save'),
+          child: Text(
+            widget.series != null || widget.task != null ? 'Save' : 'Add task',
+          ),
         ),
       ],
     ),
+  );
+}
+
+enum _BatchDecision { skip, allow }
+
+Future<_BatchDecision?> _confirmBatchConflicts(
+  BuildContext context,
+  ScheduleBatchWarning warning, {
+  bool editing = false,
+}) {
+  final dates = <DateTime, List<ScheduleConflict>>{};
+  for (final item in warning.conflicts) {
+    dates.putIfAbsent(item.proposed, () => []).add(item.existing);
+  }
+  final remaining = warning.proposed - dates.length;
+  return showDialog<_BatchDecision>(
+    context: context,
+    builder: (context) {
+      final localization = MaterialLocalizations.of(context);
+      return AlertDialog(
+        title: Text('${dates.length} schedule conflict dates'),
+        scrollable: true,
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [
+              if (!warning.bounded)
+                Text(
+                  'Checked through ${localization.formatCompactDate(warning.checkedThrough)}. Later dates may still conflict.',
+                ),
+              for (final entry in dates.entries.take(25)) ...[
+                Text(
+                  localization.formatMediumDate(entry.key),
+                  style: const TextStyle(color: secondary),
+                ),
+                for (final match in entry.value.take(5))
+                  Text(
+                    '${match.title} · ${formatTaskTime(context, match.start, match.end, match.nextDay)}'
+                    '${match.day == entry.key ? '' : ' (${localization.formatCompactDate(match.day)})'}'
+                    '\n${match.minutes == null ? 'Time overlaps' : '${match.minutes} min overlap'}',
+                  ),
+                if (entry.value.length > 5)
+                  Text('${entry.value.length - 5} more conflicts on this date'),
+              ],
+              if (dates.length > 25)
+                Text('${dates.length - 25} more conflict dates'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Change schedule'),
+          ),
+          TextButton(
+            onPressed: warning.bounded && remaining == 0
+                ? null
+                : () => Navigator.pop(context, _BatchDecision.skip),
+            child: Text(
+              warning.bounded
+                  ? 'Skip conflicting dates · $remaining remain'
+                  : 'Skip conflicting dates',
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, _BatchDecision.allow),
+            child: Text(
+              editing
+                  ? 'Save anyway'
+                  : warning.bounded
+                  ? 'Add all ${warning.proposed} anyway'
+                  : 'Add anyway',
+            ),
+          ),
+        ],
+      );
+    },
   );
 }
 

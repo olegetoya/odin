@@ -15,6 +15,7 @@ import '../reviews/review_workspace.dart';
 import '../reviews/weekly_review.dart';
 import '../tasks/task.dart';
 import '../tasks/task_panel.dart';
+import '../tasks/task_series_menu.dart';
 import '../today/dashboard.dart';
 import '../trackers/day_conditions.dart';
 import '../trackers/day_menu.dart';
@@ -63,6 +64,7 @@ class CalendarPage extends StatelessWidget {
           plan.on(selected),
           actions,
           preview: true,
+          plan: facts.tasks,
           key: ValueKey(('Calendar tasks', selected)),
         );
         final trackers = TodayTrackers(
@@ -182,6 +184,11 @@ class CalendarPage extends StatelessWidget {
               Wrap(
                 alignment: WrapAlignment.center,
                 children: [
+                  TextButton(
+                    onPressed: () =>
+                        showRepeatingTasks(context, actions.repository),
+                    child: const Text('Repeating tasks'),
+                  ),
                   TextButton(
                     onPressed: () => select(today),
                     child: const Text('Go to today'),

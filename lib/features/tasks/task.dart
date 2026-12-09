@@ -1,4 +1,5 @@
 import '../../core/day.dart';
+import 'task_series.dart';
 
 class TaskDraft {
   const TaskDraft(
@@ -43,6 +44,8 @@ class Task {
   int? get reminderMinutes => data['reminder_minutes'] as int?;
   int? get endMinute => data['end_minute'] as int?;
   bool get endsNextDay => data['ends_next_day'] == 1;
+  String? get seriesId => data['series_id'] as String?;
+  bool get deleted => data['deleted'] == 1;
   bool get legacyTransferred => data['moved_to'] != null;
   String get revision => data['revision'] as String;
   TaskDraft get draft => TaskDraft(
@@ -73,32 +76,84 @@ List<Task> displayTasks(List<Task> tasks) {
 }
 
 class TaskPlan {
-  TaskPlan(Iterable<Task> tasks) : days = Map.unmodifiable(_group(tasks));
+  TaskPlan(Iterable<Task> tasks, {this.series = const []})
+    : days = Map.unmodifiable(
+        _group(
+          tasks.where(
+            (task) =>
+                task.seriesId == null ||
+                task.done ||
+                series.any(
+                  (version) =>
+                      version.id == task.seriesId && version.covers(task.day),
+                ),
+          ),
+        ),
+      ),
+      _overrides = {
+        for (final task in tasks)
+          if (task.seriesId != null) task.id,
+      };
 
   final Map<DateTime, List<Task>> days;
+  final List<TaskSeries> series;
+  final Set<String> _overrides;
 
   static Map<DateTime, List<Task>> _group(Iterable<Task> tasks) {
     final grouped = <DateTime, List<Task>>{};
     for (final task in tasks) {
-      grouped.putIfAbsent(task.day, () => []).add(task);
+      if (!task.deleted) grouped.putIfAbsent(task.day, () => []).add(task);
     }
     return grouped.map((day, tasks) => MapEntry(day, List.unmodifiable(tasks)));
   }
 
-  List<Task> on(DateTime day) => days[localDay(day)] ?? const [];
+  List<Task> on(DateTime day) {
+    final date = localDay(day);
+    return [
+      ...?days[date],
+      for (final (index, version) in series.indexed)
+        if (version.covers(date) &&
+            !_overrides.contains(version.occurrenceId(date)))
+          version.occurrence(date).change({'position': (1 << 30) + index}),
+    ];
+  }
+
+  Iterable<DateTime> get firstCandidates sync* {
+    yield* days.keys;
+    for (final version in series) {
+      if (version.next(version.from) case final day?) yield day;
+    }
+  }
+
+  Map<DateTime, List<Task>> between(DateTime start, DateTime end) {
+    final first = localDay(start), last = localDay(end);
+    final result = <DateTime, List<Task>>{
+      for (final entry in days.entries)
+        if (!entry.key.isBefore(first) && !entry.key.isAfter(last))
+          entry.key: [...entry.value],
+    };
+    for (final (index, version) in series.indexed) {
+      for (
+        var day = version.next(first);
+        day != null && !day.isAfter(last);
+        day = version.next(localDay(day, 1))
+      ) {
+        if (!_overrides.contains(version.occurrenceId(day))) {
+          result
+              .putIfAbsent(day, () => [])
+              .add(
+                version.occurrence(day).change({'position': (1 << 30) + index}),
+              );
+        }
+      }
+    }
+    return result;
+  }
 
   double? completionOn(DateTime day) => _completion(on(day));
 
-  double? completion(DateTime start, DateTime end) {
-    final tasks = days.entries
-        .where(
-          (entry) =>
-              !entry.key.isBefore(localDay(start)) &&
-              !entry.key.isAfter(localDay(end)),
-        )
-        .expand((entry) => entry.value);
-    return _completion(tasks.toList());
-  }
+  double? completion(DateTime start, DateTime end) =>
+      _completion(between(start, end).values.expand((tasks) => tasks).toList());
 
   double? _completion(List<Task> tasks) => tasks.isEmpty
       ? null

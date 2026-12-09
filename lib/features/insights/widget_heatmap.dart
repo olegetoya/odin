@@ -53,7 +53,9 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
     final tracker = item == null ? null : stats.tracker(item, elapsed);
     final low = tracker?.minimum ?? 0;
     final high = source.general == GeneralSource.tasks
-        ? stats.facts.tasks.days.entries
+        ? stats.facts.tasks
+              .between(elapsed.start, elapsed.end)
+              .entries
               .where((e) => inSpan(e.key, elapsed))
               .fold(
                 1.0,

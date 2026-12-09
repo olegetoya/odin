@@ -15,6 +15,25 @@ class ScheduleConflictWarning implements Exception {
   final List<ScheduleConflict> conflicts;
 }
 
+typedef DatedConflict = ({DateTime proposed, ScheduleConflict existing});
+
+class ScheduleBatchWarning implements Exception {
+  const ScheduleBatchWarning(
+    this.conflicts,
+    this.proposed,
+    this.checkedThrough,
+    this.bounded,
+  );
+  final Set<DatedConflict> conflicts;
+  final int proposed;
+  final DateTime checkedThrough;
+  final bool bounded;
+}
+
+class ScheduleCheckCancelled implements Exception {
+  const ScheduleCheckCancelled();
+}
+
 int _minute(DateTime day, int minute) =>
     DateTime.utc(day.year, day.month, day.day).millisecondsSinceEpoch ~/ 60000 +
     minute;

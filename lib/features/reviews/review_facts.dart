@@ -189,7 +189,7 @@ class ReviewFacts {
   ) {
     final closedBefore = weekStart(today);
     final observed = {
-      ...tasks.days.keys,
+      ...tasks.firstCandidates,
       for (final entries in trackers.entries.values)
         for (final entry in entries.entries)
           if (entry.value.value != null && entry.value.value != false)
@@ -213,7 +213,8 @@ class ReviewFacts {
         const Duration(days: 7).inMilliseconds;
     var planned = 0;
     var completed = 0;
-    for (final entry in tasks.days.entries) {
+    for (final entry
+        in tasks.between(start, localDay(closedBefore, -1)).entries) {
       if (entry.key.isBefore(start) || !entry.key.isBefore(closedBefore)) {
         continue;
       }

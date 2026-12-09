@@ -192,6 +192,20 @@ class OdinDatabase extends GeneratedDatabase {
       'ALTER TABLE sickness_periods ADD COLUMN legacy_before TEXT',
       """UPDATE sickness_periods SET legacy_before = date('now', 'localtime')""",
     ],
+    [
+      'ALTER TABLE tasks ADD COLUMN series_id TEXT',
+      'CREATE INDEX task_series_occurrence ON tasks(series_id, day)',
+      """CREATE TABLE task_series_versions (
+        id TEXT PRIMARY KEY NOT NULL, series_id TEXT NOT NULL, effective_day TEXT NOT NULL,
+        until_day TEXT, rule_json TEXT NOT NULL, task_json TEXT NOT NULL,
+        revision TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+      )""",
+      'CREATE INDEX task_series_effective ON task_series_versions(series_id, effective_day)',
+      """CREATE TABLE task_series_events (
+        operation_id TEXT NOT NULL, version_id TEXT NOT NULL,
+        before_json TEXT, after_json TEXT NOT NULL, PRIMARY KEY (operation_id, version_id)
+      )""",
+    ],
   ];
 
   @override
