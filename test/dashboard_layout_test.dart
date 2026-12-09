@@ -152,7 +152,7 @@ void main() {
       }
       await openApp(tester, db);
       expect(find.text('Task 6'), findsOneWidget);
-      expect(find.text('Task 1'), findsNothing);
+      expect(find.text('Task 1'), findsOneWidget);
       expect(find.text('Tracker 5'), findsOneWidget);
       expect(find.text('Tracker 6'), findsNothing);
       expect(
@@ -197,17 +197,11 @@ void main() {
         tester.getTopLeft(tile(DashboardPanel.tasks)).dy,
         tester.getTopLeft(tile(DashboardPanel.trackers)).dy,
       );
-      final tasksFooter = find.text('Show all tasks');
-      final trackersFooter = find.text('Show all trackers');
-      expect(
-        tester.getCenter(tasksFooter).dy,
-        tester.getCenter(trackersFooter).dy,
-      );
-      await tap(tester, tasksFooter);
-      expect(
-        tester.getCenter(find.text('Show less')).dy,
-        tester.getCenter(trackersFooter).dy,
-      );
+      expect(find.byKey(const ValueKey(('tasks', false))), findsNothing);
+      final trackersFooter = find.byKey(const ValueKey(('trackers', false)));
+      expect(find.text('1 more'), findsOneWidget);
+      await tap(tester, trackersFooter);
+      expect(find.text('Tracker 6'), findsOneWidget);
       await tap(tester, find.text('Show less'));
       final newest = find.byKey(ValueKey(today));
       final size = tester.getSize(newest);
@@ -319,12 +313,12 @@ void main() {
       final compactHeight = tester
           .getSize(tile(DashboardPanel.trackers))
           .height;
-      await tap(tester, find.text('Show all tasks'));
+      await tap(tester, find.byKey(const ValueKey(('tasks', false))));
       expect(find.text('Finished earlier'), findsOneWidget);
       expect(find.text('Open item 5'), findsOneWidget);
       await tap(tester, find.text('Show less'));
       expect(find.text('Open item 5'), findsNothing);
-      await tap(tester, find.text('Show all trackers'));
+      await tap(tester, find.byKey(const ValueKey(('trackers', false))));
       expect(find.text('Habit 5'), findsOneWidget);
       expect(
         tester.getSize(tile(DashboardPanel.trackers)).height,
@@ -340,7 +334,7 @@ void main() {
       await tap(tester, find.widgetWithText(ListTile, 'Calendar'));
       expect(find.text('Open item 5'), findsNothing);
       expect(find.byTooltip('Add task'), findsOneWidget);
-      await tap(tester, find.text('Show all tasks'));
+      await tap(tester, find.byKey(const ValueKey(('tasks', false))));
       expect(find.text('Open item 5'), findsOneWidget);
       expect(find.byTooltip('Select tasks'), findsNothing);
     },

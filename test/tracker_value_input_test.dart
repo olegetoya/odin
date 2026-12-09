@@ -88,7 +88,7 @@ void main() {
       }
 
       expect(find.byType(TrackerValueInput), findsOneWidget);
-      await tap(find.text('Show all trackers'));
+      await tap(find.byKey(const ValueKey(('trackers', false))));
       expect(find.byType(TrackerValueInput), findsNWidgets(7));
       final cards = tester.widgetList<TrackerCard>(find.byType(TrackerCard));
       expect(
@@ -154,7 +154,7 @@ void main() {
       await tap(find.text('Undo'));
       expect(await value(TrackerKind.counter), 11);
       await tap(find.byType(NavigationDestination).at(0));
-      await tap(find.text('Show all trackers'));
+      await tap(find.byKey(const ValueKey(('trackers', false))));
 
       final duration = inside(TrackerKind.duration, find.byType(Slider));
       await tap(duration);
@@ -302,7 +302,7 @@ void main() {
       await tap(
         find.descendant(of: find.byType(Table), matching: find.text('7')),
       );
-      await tap(find.text('Show all trackers'));
+      await tap(find.byKey(const ValueKey(('trackers', false))));
       expect(find.byType(TrackerValueInput), findsNWidgets(7));
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
@@ -347,7 +347,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Show all trackers'), findsNothing);
+      expect(find.byKey(const ValueKey(('trackers', false))), findsNothing);
       final preview = find.text('999999 count');
       await tester.ensureVisible(preview);
       await tester.tap(preview);

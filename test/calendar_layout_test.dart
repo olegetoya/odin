@@ -55,7 +55,7 @@ void main() {
       expect(inOverview(find.text('N/A')), findsOneWidget);
       expect(find.text('Task 6'), findsNothing);
       expect(find.byTooltip('Select tasks'), findsNothing);
-      await tap(find.text('Show all tasks'));
+      await tap(find.byKey(const ValueKey(('tasks', false))));
       expect(find.text('Task 6'), findsOneWidget);
       await tap(find.text('Show less'));
       expect(find.text('Task 6'), findsNothing);

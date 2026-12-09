@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
+import '../../app/panel_preview.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
 import '../insights/statistics.dart';
@@ -183,25 +184,22 @@ class _CalendarPeriodTrackersState extends State<CalendarPeriodTrackers> {
               !(tracker.archived?.isBefore(span.start) ?? false),
         )
         .toList();
-    final count = OdinLayout.todayLimit;
+    if (trackers.length <= OdinLayout.todayLimit) expanded = false;
     return Panel(
       'Trackers',
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (trackers.isEmpty) const Text('No applicable trackers.'),
-          for (final tracker in trackers.take(
-            expanded ? trackers.length : count,
-          ))
+      const SizedBox.shrink(),
+      minimumHeaderHeight: 48,
+      buildPreview: (header) => PanelPreview(
+        header: header,
+        label: 'trackers',
+        rows: [
+          for (final tracker in trackers)
             _tracker(context, stats.tracker(tracker, span)),
         ],
+        empty: const Text('No applicable trackers.'),
+        expanded: expanded,
+        toggle: () => setState(() => expanded = !expanded),
       ),
-      footer: trackers.length > count
-          ? TextButton(
-              onPressed: () => setState(() => expanded = !expanded),
-              child: Text(expanded ? 'Show less' : 'Show all trackers'),
-            )
-          : null,
     );
   }
 

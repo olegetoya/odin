@@ -101,6 +101,8 @@ class Panel extends StatelessWidget {
     this.headerGap = 14,
     this.trailingTitleAction = false,
     this.titleStyle,
+    this.minimumHeaderHeight = 0,
+    this.buildPreview,
     super.key,
   });
   final String title;
@@ -110,7 +112,8 @@ class Panel extends StatelessWidget {
   final bool inlineDetail;
   final bool expandContent, trailingTitleAction;
   final TextStyle? titleStyle;
-  final double headerGap;
+  final double headerGap, minimumHeaderHeight;
+  final Widget Function(Widget header)? buildPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -132,33 +135,43 @@ class Panel extends StatelessWidget {
         : titleText;
     final action = titleAction;
     final content = Material(type: MaterialType.transparency, child: child);
+    final header = Padding(
+      padding: EdgeInsets.only(bottom: headerGap),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: minimumHeaderHeight),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          heightFactor: 1,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (action == null)
+                heading
+              else
+                Row(
+                  mainAxisSize: trailingTitleAction
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
+                  children: [
+                    if (trailingTitleAction)
+                      Expanded(child: heading)
+                    else
+                      Flexible(child: heading),
+                    action,
+                  ],
+                ),
+              if (!inlineDetail) ?count,
+            ],
+          ),
+        ),
+      ),
+    );
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 10,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (action == null)
-              heading
-            else
-              Row(
-                mainAxisSize: trailingTitleAction
-                    ? MainAxisSize.max
-                    : MainAxisSize.min,
-                children: [
-                  if (trailingTitleAction)
-                    Expanded(child: heading)
-                  else
-                    Flexible(child: heading),
-                  action,
-                ],
-              ),
-            if (!inlineDetail) ?count,
-          ],
-        ),
-        SizedBox(height: headerGap),
+        header,
         if (expandContent) Expanded(child: content) else content,
       ],
     );
@@ -170,7 +183,12 @@ class Panel extends StatelessWidget {
         border: Border.all(color: border, width: outline),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: footer == null
+      child: buildPreview != null
+          ? Material(
+              type: MaterialType.transparency,
+              child: buildPreview!(header),
+            )
+          : footer == null
           ? body
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,

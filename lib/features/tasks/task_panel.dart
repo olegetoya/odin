@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/completion_checkbox.dart';
 
 import '../../app/layout.dart';
+import '../../app/panel_preview.dart';
 
 import '../../app/obsidian.dart';
 import '../../app/undo.dart';
@@ -86,29 +87,13 @@ class _TaskPanelState extends State<TaskPanel> {
     final complete = items.where((task) => task.done).length;
     final limit = OdinLayout.todayLimit;
     if (items.length <= limit) expanded = false;
-    final ordered = items
-        .take(
-          !widget.preview || expanded
-              ? (range == null ? items.length : pageSize)
-              : limit,
-        )
-        .toList();
-    final disclosure = TextButton(
-      onPressed: () => setState(() {
-        expanded = !expanded;
-        pageSize = 50;
-      }),
-      child: Text(expanded ? 'Show less' : 'Show all tasks'),
-    );
-    return Panel(
-      'Tasks',
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (items.isEmpty) const Text('No tasks planned.'),
-          for (final (index, task) in ordered.indexed) ...[
+    final rows = [
+      for (final (index, task) in items.indexed)
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             if (range != null &&
-                (index == 0 || ordered[index - 1].day != task.day))
+                (index == 0 || items[index - 1].day != task.day))
               TextButton(
                 onPressed: () => widget.openDay?.call(task.day),
                 child: Text(
@@ -117,18 +102,40 @@ class _TaskPanelState extends State<TaskPanel> {
               ),
             _row(task),
           ],
-          if (expanded && ordered.length < items.length)
-            TextButton(
-              onPressed: () => setState(() => pageSize += 50),
-              child: const Text('Show more tasks'),
+        ),
+    ];
+    const empty = Text('No tasks planned.');
+    return Panel(
+      'Tasks',
+      widget.preview
+          ? const SizedBox.shrink()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: rows.isEmpty ? [empty] : rows,
             ),
-        ],
-      ),
+      buildPreview: !widget.preview
+          ? null
+          : (header) => PanelPreview(
+              header: header,
+              label: 'tasks',
+              rows: rows,
+              empty: empty,
+              expanded: expanded,
+              expandedRows: range == null ? null : pageSize,
+              toggle: () => setState(() {
+                expanded = !expanded;
+                pageSize = 50;
+              }),
+              morePage: TextButton(
+                onPressed: () => setState(() => pageSize += 50),
+                child: const Text('Show more tasks'),
+              ),
+            ),
       detail: range != null && range.start.isAfter(repo.today)
           ? '${items.length} planned'
           : '$complete / ${items.length}',
       inlineDetail: true,
-      footer: widget.preview && items.length > limit ? disclosure : null,
+      minimumHeaderHeight: 48,
       trailingTitleAction: true,
       titleAction: AddTaskButton(saveTask),
     );

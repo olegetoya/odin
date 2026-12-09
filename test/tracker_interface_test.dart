@@ -180,7 +180,7 @@ void main() {
       expect(tester.getSize(month).height, tester.getSize(day).height);
       final table = find.descendant(of: month, matching: find.byType(Table));
       expect(tester.getSize(table).width, 392);
-      await tap(tester, find.text('Show all trackers'));
+      await tap(tester, find.byKey(const ValueKey(('trackers', false))));
       expect(find.text('Daily'), findsOneWidget);
       expect(find.text('Measurement'), findsNothing);
       await tester.binding.setSurfaceSize(const Size(1600, 900));

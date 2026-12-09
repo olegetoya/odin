@@ -260,33 +260,16 @@ class _TaskEditorState extends State<_TaskEditor> {
     });
   }
 
-  Future<void> _clearStart() async {
-    if (end != null || remind) {
-      final clear = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Clear start time?'),
-          content: const Text('The end time and reminder will be cleared.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Clear time'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || clear != true) return;
-    }
+  void _clearTime() {
     setState(() {
-      start = null;
-      end = null;
-      nextDay = false;
-      remind = false;
-      reminder = '';
+      if (end != null) {
+        end = null;
+        nextDay = false;
+      } else {
+        start = null;
+        remind = false;
+        reminder = '';
+      }
       error = null;
     });
   }
@@ -347,45 +330,41 @@ class _TaskEditorState extends State<_TaskEditor> {
                         if (mounted && date != null) setState(() => day = date);
                       },
               ),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
                 children: [
-                  TextButton.icon(
-                    onPressed: saving ? null : () => _setTime(false),
-                    icon: const Icon(Icons.schedule),
-                    label: Text(
-                      start == null
-                          ? 'Set start time'
-                          : timeOfDay(start!).format(context),
+                  Expanded(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TextButton.icon(
+                          onPressed: saving ? null : () => _setTime(false),
+                          icon: const Icon(Icons.schedule),
+                          label: Text(
+                            start == null
+                                ? 'Set start time'
+                                : timeOfDay(start!).format(context),
+                          ),
+                        ),
+                        if (start != null) ...[
+                          TextButton(
+                            onPressed: saving ? null : () => _setTime(true),
+                            child: Text(
+                              end == null
+                                  ? 'Set end time'
+                                  : timeOfDay(end!).format(context),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  if (start != null) ...[
-                    TextButton(
-                      onPressed: saving ? null : () => _setTime(true),
-                      child: Text(
-                        end == null
-                            ? 'Set end time'
-                            : timeOfDay(end!).format(context),
-                      ),
-                    ),
-                    if (end != null)
-                      IconButton(
-                        tooltip: 'Clear end time',
-                        onPressed: saving
-                            ? null
-                            : () => setState(() {
-                                end = null;
-                                nextDay = false;
-                                error = null;
-                              }),
-                        icon: const Icon(Icons.close),
-                      ),
-                    IconButton(
-                      tooltip: 'Clear start time',
-                      onPressed: saving ? null : _clearStart,
-                      icon: const Icon(Icons.clear_all),
-                    ),
-                  ],
+                  IconButton(
+                    tooltip: end != null
+                        ? 'Clear end time'
+                        : 'Clear start time',
+                    onPressed: saving || start == null ? null : _clearTime,
+                    icon: const Icon(Icons.close),
+                  ),
                 ],
               ),
               if (end != null)
