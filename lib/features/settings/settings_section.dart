@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 
 class SettingsSection extends StatefulWidget {
@@ -26,15 +27,16 @@ class _SettingsSectionState extends State<SettingsSection> {
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(height: 1),
+        const Divider(height: 1, color: border),
         ...widget.rows,
         if (widget.more.isNotEmpty) ...[
           if (expanded) ...widget.more,
-          const Divider(height: 1),
+          const Divider(height: 1, color: border),
           Semantics(
             expanded: expanded,
             child: TextButton(
               onPressed: () => setState(() => expanded = !expanded),
+              style: TextButton.styleFrom(foregroundColor: secondary),
               child: Wrap(
                 alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -102,10 +104,9 @@ class SettingRow extends StatelessWidget {
                   spacing: 8,
                   children: [
                     Expanded(child: text),
-                    Flexible(
+                    Expanded(
                       child: Align(
                         alignment: AlignmentDirectional.centerEnd,
-                        widthFactor: 1,
                         child: control,
                       ),
                     ),
@@ -143,6 +144,7 @@ class SettingSwitch extends StatelessWidget {
   Widget build(BuildContext context) => SwitchListTile(
     contentPadding: EdgeInsets.zero,
     dense: true,
+    minTileHeight: OdinLayout.windows ? null : 48,
     title: Text(
       label,
       style: onChanged == null ? const TextStyle(color: secondary) : null,

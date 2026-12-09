@@ -172,6 +172,8 @@ Future<void> changeStreakFreeze(
                 DropdownButtonFormField<bool>(
                   initialValue: finite,
                   isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
                   decoration: const InputDecoration(labelText: 'Freeze mode'),
                   items: const [
                     DropdownMenuItem(

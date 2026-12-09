@@ -1,3 +1,12 @@
+# Adaptive Layout & Settings · E · Приёмка · 10 декабря 2026
+
+- `flutter analyze` без замечаний. Полный `flutter test` — 128 тестов прошли. Добавлены проверки одного действия очистки времени, состояния запланированного Freeze и естественного окончания, границ ячеек Calendar, раскрытий Settings и сохранения напоминаний.
+- В Windows запущены Development и Production. Today, Calendar, Trackers и Settings проверены при ширине окна 1100, 1448, 1920, 2100 и 2350 px. Отдельно сопоставлены Single day и Range при Shift+click, а также положение Freeze в заголовке Trackers обоих профилей.
+- Android Development проверен на эмуляторе Android 13. Проверены обычный и узкий viewport, шрифт 130%, прокрутка с закреплённым заголовком, раскрытые и недоступные напоминания, long press, выбор конца диапазона, View details и ввод в диалоге Freeze с клавиатурой.
+- Development APK установлен через `adb install -r` поверх `app.odin.odin.dev`. Полный дамп SQLite v11 Android совпал до и после установки, включая историю, настройки и закрепления Insights. Обе базы Windows прошли проверку целостности, сохранённые записи Insights Development доступны. Снимок Windows до обновления для полного сравнения отсутствует.
+- Сборка `flutter build apk --debug --flavor development -t lib/main_dev.dart`. Файл — `C:/ODIN/build/app/outputs/flutter-apk/app-development-debug.apk`. SHA-256 — `03bdd5ba2dd3fc772a5373f5271e81f373db0e5891edc44dd991d291a9055560`.
+- Срезы A–D — `84af75d`, `42ec76d`, `ac4bca6`, `00dffac`. Физический телефон и обновлённая Android Production-сборка не проверялись. Progression остаётся отдельным этапом.
+
 # Adaptive Layout & Settings · D · Settings и мобильный заголовок
 
 - Settings использует одну центрированную колонку до 760 логических px. Дополнительные параметры раскрываются независимо внутри категорий. Стиль отметок выбирается в компактном диалоге с предпросмотром.

@@ -62,4 +62,59 @@ void main() {
       expect(snapshot.conditions(DateTime(2026, 12, 9)).frozen, isFalse);
     },
   );
+  testWidgets(
+    'A future period uses the normal button and expires by calendar date',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var today = DateTime(2026, 12, 10);
+      final first = DateTime(2026, 12, 11);
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final tasks = TaskRepository(db, clock: () => today);
+      final trackers = TrackerRepository(db, clock: () => today);
+      await trackers.scheduleFreeze(
+        start: first,
+        through: first,
+        reason: 'Travel',
+      );
+      Future<void> render() async {
+        await tester.pumpWidget(
+          OdinApp(
+            today: today,
+            environment: Environment.production,
+            tasks: tasks,
+            trackers: trackers,
+            preferences: const {},
+            save: db.save,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await render();
+      final ordinary = find.byTooltip('Start Streak Freeze');
+      expect(ordinary, findsOneWidget);
+      expect(find.text('Frozen'), findsNothing);
+      await tester.ensureVisible(ordinary);
+      await tester.tap(ordinary);
+      await tester.pumpAndSettle();
+      expect(find.text('Scheduled Streak Freeze'), findsOneWidget);
+      expect(find.text('Travel'), findsOneWidget);
+      expect(find.text('Change dates'), findsOneWidget);
+      expect(find.text('Cancel scheduled freeze'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      today = first;
+      await render();
+      expect(find.text('Frozen'), findsOneWidget);
+      today = DateTime(2026, 12, 12);
+      await render();
+      expect(ordinary, findsOneWidget);
+      expect(find.text('Frozen'), findsNothing);
+      expect((await trackers.read()).conditions(first).frozen, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }

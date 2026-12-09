@@ -137,4 +137,55 @@ void main() {
     expect(CheckboxTheme.of(tester.element(systemCheck)).shape, isNull);
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  testWidgets(
+    'One clear action removes End before Start and keeps changes in the draft',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TaskRepository(db, clock: () => today);
+      await repo.add(today, [
+        const TaskDraft(
+          'Night task',
+          startMinute: 1380,
+          endMinute: 60,
+          endsNextDay: true,
+          reminderMinutes: 15,
+        ),
+      ]);
+      await tester.pumpWidget(
+        OdinApp(
+          today: today,
+          environment: Environment.production,
+          tasks: repo,
+          trackers: TrackerRepository(db, clock: () => today),
+          preferences: const {},
+          save: db.save,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Night task'));
+      final clearEnd = find.byTooltip('Clear end time');
+      final clearStart = find.byTooltip('Clear start time');
+      final nextDay = find.widgetWithText(CheckboxListTile, 'Ends next day');
+      final reminder = find.widgetWithText(CheckboxListTile, 'Reminder');
+      expect(clearStart, findsNothing);
+      expect(tester.widget<CheckboxListTile>(nextDay).value, isTrue);
+      await tap(tester, clearEnd);
+      expect(nextDay, findsNothing);
+      expect(tester.widget<CheckboxListTile>(reminder).value, isTrue);
+      await tap(tester, clearStart);
+      expect(reminder, findsNothing);
+      expect(find.text('Set start time'), findsOneWidget);
+      final persisted = (await repo.read()).on(today).single.draft;
+      expect(
+        (persisted.startMinute, persisted.endMinute, persisted.reminderMinutes),
+        (1380, 60, 15),
+      );
+      await tap(tester, find.text('Cancel'));
+      expect((await repo.read()).on(today).single.draft.endsNextDay, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }

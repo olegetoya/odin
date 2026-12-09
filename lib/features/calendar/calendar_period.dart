@@ -67,7 +67,7 @@ class CalendarPeriodOverview extends StatelessWidget {
         }
       }
     }
-    final dates = days == 1 ? endDate : '$startDateвЂ“$endDate';
+    final dates = days == 1 ? endDate : '$startDate\u2013$endDate';
     final selection = '$days ${days == 1 ? 'day' : 'days'} selected';
     final duration = timed == 0 ? 'N/A' : '${minutes ~/ 60}h ${minutes % 60}m';
     final accent = Theme.of(context).colorScheme.primary;

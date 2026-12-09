@@ -77,6 +77,3 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 }
-
-
-

@@ -52,36 +52,6 @@ class OdinScrollBehavior extends MaterialScrollBehavior {
   ) => child;
 }
 
-/// Keep children mounted when their columns wrap across a breakpoint.
-class PanelPair extends StatelessWidget {
-  const PanelPair(
-    this.first,
-    this.second, {
-    this.breakpoint = OdinLayout.pairBreakpoint,
-    super.key,
-  });
-  final Widget first;
-  final Widget second;
-  final double breakpoint;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final width = box.maxWidth >= breakpoint
-          ? (box.maxWidth - OdinLayout.gap) / 2
-          : box.maxWidth;
-      return Wrap(
-        spacing: OdinLayout.gap,
-        runSpacing: OdinLayout.gap,
-        children: [
-          SizedBox(width: width, child: first),
-          SizedBox(width: width, child: second),
-        ],
-      );
-    },
-  );
-}
-
 /// Measures both panels at their final widths, then extends the shorter one.
 /// The panels can contain shrink-wrapped lists that have no intrinsic height.
 class EqualHeightPanels extends MultiChildRenderObjectWidget {
