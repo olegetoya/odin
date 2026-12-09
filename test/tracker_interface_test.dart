@@ -8,6 +8,7 @@ import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/trackers/streak_display.dart';
 import 'package:odin/features/trackers/tracker.dart';
 import 'package:odin/features/trackers/tracker_card.dart';
+import 'package:odin/features/trackers/tracker_icon_picker.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
 final today = DateTime(2026, 12, 9);
@@ -66,6 +67,13 @@ void main() {
       await tap(tester, find.text('Edit tracker'));
       await tap(tester, find.text('Icon · Book'));
       final dialog = find.byType(Dialog).last;
+      final dialogRect = tester.getRect(
+        find.byWidget(tester.widget<Dialog>(dialog).child!),
+      );
+      expect(dialogRect.width, closeTo(360 * .92, .001));
+      expect(dialogRect.height, closeTo(780 * .65, .001));
+      expect(dialogRect.center.dx, closeTo(180, .001));
+      expect(dialogRect.center.dy, closeTo(390, .001));
       final headers = [
         'General',
         'Sports',
@@ -83,6 +91,8 @@ void main() {
       );
       expect(glyphs, hasLength(100));
       for (final glyph in glyphs) {
+        expect(glyph.width, 24);
+        expect(glyph.height, 24);
         expect(
           glyph.colorFilter,
           const ColorFilter.mode(Color(0xffe6bc74), BlendMode.srcIn),
@@ -102,7 +112,18 @@ void main() {
             .first,
       );
       expect(selection(TrackerIcon.book).properties.selected, isTrue);
+      final title = tester.getRect(find.text('Choose icon'));
+      final cancel = tester.getRect(find.text('Cancel').last);
+      final confirm = tester.getRect(find.text('Select icon'));
+      final lifestyle = tester.getTopLeft(find.text('Lifestyle'));
       await tap(tester, cell(TrackerIcon.pets));
+      expect(
+        tester.getTopLeft(find.text('Lifestyle')).dy,
+        lessThan(lifestyle.dy),
+      );
+      expect(tester.getRect(find.text('Choose icon')), title);
+      expect(tester.getRect(find.text('Cancel').last), cancel);
+      expect(tester.getRect(find.text('Select icon')), confirm);
       expect(selection(TrackerIcon.book).properties.selected, isFalse);
       expect(selection(TrackerIcon.pets).properties.selected, isTrue);
       await tap(tester, find.text('Select icon'));
@@ -118,6 +139,66 @@ void main() {
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'Icon picker keeps a bounded modal and adapts square cells to the viewport',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(1000, 650));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => chooseTrackerIcon(context, TrackerIcon.check),
+              child: const Text('Open picker'),
+            ),
+          ),
+        ),
+      );
+      await tap(tester, find.text('Open picker'));
+      final dialog = find.byType(Dialog);
+      Finder panel() => find.byWidget(tester.widget<Dialog>(dialog).child!);
+      final windows =
+          Theme.of(tester.element(dialog)).platform == TargetPlatform.windows;
+      final preferredWidth = windows ? 440.0 : 420.0;
+      expect(tester.getSize(panel()).width, preferredWidth);
+      expect(tester.getSize(panel()).height, windows ? 520.0 : 650 * .65);
+
+      await tester.binding.setSurfaceSize(const Size(1680, 980));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(panel()).width, preferredWidth);
+      expect(tester.getSize(panel()).height, windows ? 520.0 : 980 * .65);
+      expect(tester.getCenter(panel()), const Offset(840, 490));
+
+      final generalIcons = TrackerIcon.values
+          .where((icon) => icon.category == 'General')
+          .toList();
+      Finder cell(int index) => find.byKey(ValueKey(generalIcons[index]));
+      expect(tester.getSize(cell(0)), const Size(48, 48));
+      expect(tester.getTopLeft(cell(0)).dy, tester.getTopLeft(cell(6)).dy);
+      expect(
+        tester.getTopLeft(cell(7)).dy,
+        greaterThan(tester.getTopLeft(cell(0)).dy),
+      );
+
+      await tester.binding.setSurfaceSize(const Size(360, 480));
+      await tester.pumpAndSettle();
+      final size = tester.getSize(cell(0));
+      expect(size.width, inInclusiveRange(44, 48));
+      expect(size.height, size.width);
+      expect(tester.getTopLeft(cell(0)).dy, tester.getTopLeft(cell(5)).dy);
+      expect(
+        tester.getTopLeft(cell(6)).dy,
+        greaterThan(tester.getTopLeft(cell(0)).dy),
+      );
+      expect(find.text('Select icon').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   testWidgets(

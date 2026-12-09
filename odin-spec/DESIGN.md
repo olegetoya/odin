@@ -24,7 +24,7 @@ Android Today stacks a horizontal Task completion card, Activity Board, Tasks an
 
 Tracker cards use a 20 px accent icon, title and type, bounded controls, one actions menu and a drag handle on Trackers. The habit checkbox and flame with its current count share the primary row. The weekly meter and optional Best and Total appear below. Use four-logical-pixel card corners and subtle borders. Windows Trackers wraps one to three columns and caps each card at 530 logical pixels. Today uses the same cards within its panel.
 
-The icon picker uses one vertical scroll area with six category headings and adaptive square cells. All 100 outlines are from [Lucide 0.577.0](https://github.com/lucide-icons/lucide/tree/0.577.0), bundled with their ISC and Feather MIT notices. Each glyph uses the current accent. A selected cell adds an accent border and a translucent accent fill. Cancel and Select icon stay below the scrolling area. Show empty, error and loading states.
+The icon picker is a centered modal with a dimmed backdrop. Its preferred size on Windows is 440 × 520 logical pixels. On Android it uses 92% of the available width up to 420 logical pixels and 65% of the available height. Choose icon, Cancel and Select icon stay fixed around one vertically scrolling catalog. Its six category sections use 6–7 columns when space permits, with 44–48 logical pixel square cells and 24 logical pixel glyphs. All 100 outlines are from [Lucide 0.577.0](https://github.com/lucide-icons/lucide/tree/0.577.0), bundled with their ISC and Feather MIT notices. Each glyph uses the current accent. A selected cell adds an accent border and a translucent accent fill. Show empty, error and loading states.
 
 ## Motion and haptics
 

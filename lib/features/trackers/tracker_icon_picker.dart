@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,7 +31,32 @@ Future<TrackerIcon?> chooseTrackerIcon(
   TrackerIcon icon,
 ) => showDialog<TrackerIcon>(
   context: context,
-  builder: (_) => _TrackerIconPicker(icon),
+  builder: (_) => LayoutBuilder(
+    builder: (context, box) {
+      final insets = MediaQuery.viewInsetsOf(context);
+      final width = math.max(0.0, box.maxWidth - insets.horizontal);
+      final height = math.max(0.0, box.maxHeight - insets.vertical);
+      return Dialog(
+        alignment: Alignment.center,
+        insetPadding: EdgeInsets.zero,
+        constraints: const BoxConstraints(),
+        backgroundColor: surface,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: border),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: SizedBox(
+          width: OdinLayout.windows
+              ? math.min(440, width * .92)
+              : math.min(420, width * .92),
+          height: OdinLayout.windows
+              ? math.min(520, height * .92)
+              : height * .65,
+          child: _TrackerIconPicker(icon),
+        ),
+      );
+    },
+  ),
 );
 
 class _TrackerIconPicker extends StatefulWidget {
@@ -43,6 +70,7 @@ class _TrackerIconPicker extends StatefulWidget {
 
 class _TrackerIconPickerState extends State<_TrackerIconPicker> {
   final initialCell = GlobalKey();
+  final catalog = ScrollController();
   late TrackerIcon selected = widget.initial;
 
   @override
@@ -59,46 +87,58 @@ class _TrackerIconPickerState extends State<_TrackerIconPicker> {
   }
 
   @override
+  void dispose() {
+    catalog.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
     final categories = TrackerIcon.values.map((icon) => icon.category).toSet();
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-      backgroundColor: background,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-      child: SizedBox(
-        width: OdinLayout.windows ? 550 : 400,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Choose icon',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close icon picker',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+              Expanded(
+                child: Text(
+                  'Choose icon',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ),
-              const Divider(color: border),
-              Flexible(
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    const gap = 5.0;
-                    final columns = ((box.maxWidth + gap) / (40 + gap))
-                        .floor()
-                        .clamp(1, OdinLayout.windows ? 10 : 7);
-                    final side = (box.maxWidth - (columns - 1) * gap) / columns;
-                    return SingleChildScrollView(
+              IconButton(
+                tooltip: 'Close icon picker',
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          const Divider(color: border),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                const gap = 5.0;
+                final gridWidth = math.max(0.0, box.maxWidth - 8);
+                final columns = ((gridWidth + gap) / (44 + gap)).floor().clamp(
+                  1,
+                  7,
+                );
+                final side = math.min(
+                  48.0,
+                  (gridWidth - (columns - 1) * gap) / columns,
+                );
+                return ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: false),
+                  child: Scrollbar(
+                    controller: catalog,
+                    thumbVisibility: true,
+                    child: SingleChildScrollView(
+                      controller: catalog,
+                      padding: const EdgeInsets.only(right: 8, bottom: 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -136,9 +176,9 @@ class _TrackerIconPickerState extends State<_TrackerIconPicker> {
                                           color: icon == selected
                                               ? Color.alphaBlend(
                                                   accent.withValues(alpha: .13),
-                                                  surface,
+                                                  raised,
                                                 )
-                                              : surface,
+                                              : raised,
                                           shape: RoundedRectangleBorder(
                                             side: BorderSide(
                                               color: icon == selected
@@ -159,7 +199,7 @@ class _TrackerIconPickerState extends State<_TrackerIconPicker> {
                                             child: Center(
                                               child: TrackerGlyph(
                                                 icon,
-                                                size: 23,
+                                                size: 24,
                                               ),
                                             ),
                                           ),
@@ -172,29 +212,29 @@ class _TrackerIconPickerState extends State<_TrackerIconPicker> {
                           ],
                         ],
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const Divider(color: border),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
               ),
-              const Divider(color: border),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, selected),
-                    child: const Text('Select icon'),
-                  ),
-                ],
+              FilledButton(
+                onPressed: () => Navigator.pop(context, selected),
+                child: const Text('Select icon'),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
