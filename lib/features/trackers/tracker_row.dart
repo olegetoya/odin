@@ -128,7 +128,10 @@ class TrackerRow extends StatelessWidget {
         TrackerKind.boolean => 44.0,
         TrackerKind.numeric => 124.0,
         TrackerKind.counter => _counterWidth,
-        TrackerKind.limit => OdinLayout.windows ? _limitWidth : 168.0,
+        TrackerKind.limit =>
+          OdinLayout.windows
+              ? _limitWidth
+              : 88 + MediaQuery.textScalerOf(context).scale(96),
         TrackerKind.time => 103.0,
         TrackerKind.rating => 58.0,
         TrackerKind.duration => 78.0,

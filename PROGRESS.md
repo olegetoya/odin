@@ -1,3 +1,12 @@
+# Task & Tracker Polish · D · Приёмка · 9 декабря 2026
+
+- `flutter analyze` без замечаний. Полный `flutter test` — 122 теста прошли после финальных правок.
+- Windows Development запущен. Визуально проверены Today, парные панели, Calendar Single day и Range, Trackers, Appearance и Insights при работе с окнами шириной 1100, 1448 и 2100 px.
+- Android 13 проверен на эмуляторе. Отдельный профиль с фикстурами использован для длинных названий, длинного списка, Arctic, шрифта 130%, явного нуля, пустого значения и активного Freeze. В основном профиле проверены запуск, другой акцент и прежнее закрепление на Today. Физический телефон не подключён.
+- Профили Windows и Android открыли SQLite v11 и прошли проверку целостности. На Android сравнение до и после подтвердило сохранение фактов, предпочтений и закреплений. На Windows между снимками появились новые пользовательские операции ввода, поэтому полное равенство снимков записей и предпочтений не заявляется. Миграция активного и ранее архивированного Boolean с сохранением значений проверена отдельно на файле v10.
+- Android Development APK собран командой `flutter build apk --debug --flavor development -t lib/main_dev.dart` и установлен поверх `app.odin.odin.dev`. Файл — `C:/ODIN/build/app/outputs/flutter-apk/app-development-debug.apk`.
+- Срезы A–C — `2022024`, `65ec014`, `9e0ca87`. Коммит приёмки — `Verify Task and Tracker Polish delivery`. Progression остаётся отдельным этапом.
+
 # Task & Tracker Polish · C · Оформление и Settings
 
 - Android Today выводит те же полосы и счётчики Task completion, что и Windows. В парных панелях Windows кнопки раскрытия выровнены по нижней границе.

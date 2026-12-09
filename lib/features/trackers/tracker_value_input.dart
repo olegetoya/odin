@@ -291,7 +291,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${tracker.title}  ?  $rating / 10'),
+              Text('${tracker.title}  \u00b7  $rating / 10'),
               Slider(
                 value: rating.toDouble(),
                 min: 1,

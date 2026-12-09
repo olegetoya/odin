@@ -68,6 +68,7 @@ class _AppearanceState extends State<Appearance> {
         const SizedBox(height: 8),
         LayoutBuilder(
           builder: (context, box) {
+            final accent = Theme.of(context).colorScheme.primary;
             final columns = box.maxWidth >= 430 ? 4 : 2;
             const gap = 8.0;
             final width = (box.maxWidth - (columns - 1) * gap) / columns;
@@ -81,6 +82,15 @@ class _AppearanceState extends State<Appearance> {
                     child: ChoiceChip(
                       selected: widget.completionStyle == style,
                       showCheckmark: false,
+                      selectedColor: accent.withValues(alpha: .14),
+                      side: BorderSide(
+                        color: widget.completionStyle == style
+                            ? accent
+                            : border,
+                      ),
+                      labelStyle: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
                       onSelected: (_) =>
                           widget.change(completionStylePreference, style.index),
                       label: Column(

@@ -23,6 +23,8 @@ SQLite v6 stores the ordered Today panel IDs and width choices in one profile-lo
 
 Task times are wall-clock minutes on a local calendar date. Recurrence advances calendar days and keeps the original minutes across DST and time zone changes. Durations and conflicts operate on those local wall-clock coordinates, including the next date for overnight intervals. Event timestamps stay UTC. Future notification delivery will need an explicit policy for a skipped or ambiguous wall time.
 
+SQLite v11 archives active legacy Boolean definitions and keeps their IDs, entries, event history and widget configurations. The storage boundary archives incoming active Boolean definitions, and the tracker repository rejects new edits to the legacy type.
+
 ## GitHub sync and backup
 
 Separate repositories: `odin` (code/releases; public or private to be decided) and user-owned private `odin-data` (encrypted data only). Proposed GitHub Contents or Git Data API; fine-grained PAT restricted to data repo with required contents permissions, stored in OS secure storage. Do not hardcode a token, request tokens in chat or expose them in logs. Provide reconnect and token rotation.

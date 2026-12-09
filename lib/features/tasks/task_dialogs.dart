@@ -448,7 +448,7 @@ class _TaskEditorState extends State<_TaskEditor> {
                 Text(
                   'Series starts ${MaterialLocalizations.of(context).formatCompactDate(rule.start)}'
                   '${rule.last == null ? ' with no end date' : ' through ${MaterialLocalizations.of(context).formatCompactDate(rule.last!)}'}'
-                  '${rule.total == null ? '' : ' ? ${rule.total} scheduled occurrences'}',
+                  '${rule.total == null ? '' : ' \u00b7 ${rule.total} scheduled occurrences'}',
                   style: const TextStyle(color: secondary),
                 ),
                 if (!rule.bounded)
