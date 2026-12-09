@@ -133,11 +133,12 @@ void main() {
         tester,
         find.descendant(of: find.byType(Table), matching: find.text('7')),
       );
-      expect(find.text('Perfect · Recorded'), findsOneWidget);
+      expect(find.text('Perfect day'), findsOneWidget);
+      await tap(tester, find.byTooltip('Day actions'));
       await tap(tester, find.text('Edit daily review'));
       await tap(tester, checkbox);
       await tap(tester, find.byTooltip('Back'));
-      expect(find.text('Partial · Recorded'), findsOneWidget);
+      expect(find.text('Partial'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -165,6 +166,7 @@ void main() {
       expect((await repository.read()).daily, isEmpty);
       await tap(tester, find.text('Review missed days'));
       await tap(tester, find.text('09.12.2026'));
+      await tap(tester, find.byTooltip('Day actions'));
       await tap(tester, find.text('Quick check-in'));
       await tap(tester, find.text('Average'));
       final note = find.byWidgetPredicate(
@@ -186,9 +188,8 @@ void main() {
         (await repository.read()).daily[localDay(now, -1)]?.completedAt,
         isNull,
       );
-      await tap(tester, find.text('Weekly review'));
-      expect(find.text('0 / 0 tasks complete · N/A'), findsOneWidget);
-      await tap(tester, find.text('Plan next week'));
+      await tap(tester, find.byTooltip('Day actions'));
+      await tap(tester, find.text('Weekly planning'));
       expect(find.byType(ChoiceChip), findsNWidgets(7));
       await tap(tester, find.byTooltip('Task actions'));
       await tap(tester, find.text('Quick add'));

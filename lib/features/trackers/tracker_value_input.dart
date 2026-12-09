@@ -6,6 +6,12 @@ import '../../app/obsidian.dart';
 import '../tasks/task_dialogs.dart';
 import 'tracker.dart';
 
+typedef TrackerValueLayout = Widget Function(
+  Widget value,
+  Widget? progress,
+  Widget? error,
+);
+
 /// Edits a single tracker value. The caller owns persistence and the day.
 class TrackerValueInput extends StatefulWidget {
   const TrackerValueInput({
@@ -15,6 +21,7 @@ class TrackerValueInput extends StatefulWidget {
     required this.onAdjust,
     required this.onToggle,
     this.limit,
+    this.layout,
     super.key,
   });
 
@@ -22,6 +29,7 @@ class TrackerValueInput extends StatefulWidget {
   final Object? value;
   final num? limit;
   final ValueChanged<Object?> onSave;
+  final TrackerValueLayout? layout;
 
   /// Applies a relative step to the latest stored value.
   final ValueChanged<int> onAdjust;
@@ -33,7 +41,7 @@ class TrackerValueInput extends StatefulWidget {
 
 class _TrackerValueInputState extends State<TrackerValueInput> {
   final _primary = TextEditingController();
-  final _minutes = TextEditingController();
+  final _textScroll = ScrollController();
   Timer? _timer;
   bool _dirty = false;
   bool _focused = false;
@@ -59,6 +67,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     if (_composing || text == _committedText) return;
     _committedText = text;
     _changed(text);
+    if (!_focused) _resetTextViewport();
   }
 
   @override
@@ -77,15 +86,16 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   void dispose() {
     _flush(showError: false);
     _primary.dispose();
-    _minutes.dispose();
+    _textScroll.dispose();
     super.dispose();
   }
 
   void _writeFields(Object? value) {
     if (kind == TrackerKind.duration) {
       final minutes = value as int?;
-      _primary.text = minutes == null ? '' : (minutes ~/ 60).toString();
-      _minutes.text = minutes == null ? '' : (minutes % 60).toString();
+      _primary.text = minutes == null
+          ? ''
+          : '${minutes ~/ 60}:${(minutes % 60).toString().padLeft(2, '0')}';
     } else {
       final text = value is num ? _number(value) : value?.toString() ?? '';
       if (kind == TrackerKind.text) _committedText = text;
@@ -97,17 +107,18 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     final text = (kind == TrackerKind.text ? _committedText : _primary.text)
         .trim();
     if (kind == TrackerKind.duration) {
-      final minuteText = _minutes.text.trim();
-      if (text.isEmpty && minuteText.isEmpty) return (value: null, error: null);
-      final hours = text.isEmpty ? 0 : int.tryParse(text);
-      final minutes = minuteText.isEmpty ? 0 : int.tryParse(minuteText);
-      if (hours == null ||
+      if (text.isEmpty) return (value: null, error: null);
+      final parts = text.split(':');
+      final hours = parts.length == 1 ? 0 : int.tryParse(parts.first.trim());
+      final minutes = int.tryParse(parts.last.trim());
+      if (parts.length > 2 ||
+          hours == null ||
           hours < 0 ||
           hours > 24 ||
           minutes == null ||
           minutes < 0 ||
-          minutes > 59 ||
-          (hours == 24 && minutes != 0)) {
+          (parts.length == 2 && minutes > 59) ||
+          hours * 60 + minutes > 1440) {
         return (value: null, error: 'Enter a duration from 0 to 24 hours.');
       }
       return (value: hours * 60 + minutes, error: null);
@@ -179,6 +190,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   @override
   Widget build(BuildContext context) {
     final value = widget.value;
+    final selected = _sliding?.round() ?? value;
     final control = switch (kind) {
       TrackerKind.boolean ||
       TrackerKind.daily ||
@@ -199,24 +211,15 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         unit: tracker.unit.label,
       ),
       TrackerKind.counter || TrackerKind.limit => _counter(value as num?),
-      TrackerKind.duration => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _slider(value as int?, min: 0, max: 1440, divisions: 96),
-          Row(
-            children: [
-              Expanded(child: _field(_primary, 'Hours', hint: '–')),
-              const SizedBox(width: 8),
-              Expanded(child: _field(_minutes, 'Minutes', hint: '–')),
-            ],
-          ),
-        ],
+      TrackerKind.duration => _field(
+        _primary,
+        'Duration (hours and minutes)',
+        hint: 'h:mm',
+        keyboard: TextInputType.datetime,
       ),
-      TrackerKind.rating => _slider(
-        value as int?,
-        min: 1,
-        max: 10,
-        divisions: 9,
+      TrackerKind.rating => Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Text(selected == null ? '—' : '$selected / 10'),
       ),
       TrackerKind.time => Align(
         alignment: Alignment.centerLeft,
@@ -240,60 +243,169 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         multiline: true,
       ),
     };
-    return Focus(
-      onFocusChange: (focused) {
-        _focused = focused;
-        if (!focused) _flush();
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          control,
-          if (_error case final String error)
-            Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-        ],
+    final progress = switch (kind) {
+      TrackerKind.duration => _slider(
+        selected as int?,
+        min: 0,
+        max: 1440,
+        divisions: 96,
       ),
+      TrackerKind.rating => _slider(
+        selected as int?,
+        min: 1,
+        max: 10,
+        divisions: 9,
+      ),
+      _ => null,
+    };
+    final error = switch (_error) {
+      final String message => Text(
+        message,
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+      null => null,
+    };
+    final editableValue = Focus(
+      onFocusChange: (focused) {
+        if (mounted) setState(() => _focused = focused);
+        if (!focused) {
+          _flush();
+          _resetTextViewport();
+        }
+      },
+      child: control,
     );
+    return widget.layout?.call(editableValue, progress, error) ??
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [editableValue, ?progress, ?error],
+        );
+  }
+
+  void _resetTextViewport() {
+    if (kind != TrackerKind.text || _composing) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focused || _composing) return;
+      _primary.selection = const TextSelection.collapsed(offset: 0);
+      if (_textScroll.hasClients) _textScroll.jumpTo(0);
+    });
   }
 
   Widget _counter(num? value) {
     final limit = widget.limit;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final attempted = _dirty ? _parse().value : value;
+    final over = limit != null && attempted is num && attempted > limit;
+    final style = IconButton.styleFrom(
+      fixedSize: const Size.square(44),
+      minimumSize: const Size.square(44),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
+    );
+    return Row(
       children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'Decrease ${tracker.title}',
-              onPressed: () => _adjust(-1),
-              icon: const Icon(Icons.remove, size: 18),
-            ),
-            Expanded(
-              child: _field(
-                _primary,
-                'Count',
-                keyboard: TextInputType.numberWithOptions(
-                  decimal: tracker.unit != TrackerUnit.count,
+        IconButton(
+          tooltip: 'Decrease ${tracker.title}',
+          style: style,
+          onPressed: () => _adjust(-1),
+          icon: const Icon(Icons.remove, size: 18),
+        ),
+        Expanded(
+          child: limit != null
+              ? _limitField(limit, over)
+              : _field(
+                  _primary,
+                  'Count',
+                  hint: '—',
+                  alignment: TextAlign.center,
+                  keyboard: TextInputType.numberWithOptions(
+                    decimal: tracker.unit != TrackerUnit.count,
+                  ),
+                ),
+        ),
+        IconButton(
+          tooltip: 'Increase ${tracker.title}',
+          style: style,
+          onPressed: () => _adjust(1),
+          icon: const Icon(Icons.add, size: 18),
+        ),
+      ],
+    );
+  }
+
+  Widget _limitField(num limit, bool over) {
+    final theme = Theme.of(context);
+    final warning = theme.colorScheme.error;
+    final style = theme.textTheme.bodyLarge!;
+    final scale = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final denominator = _limitLabel(tracker, limit);
+    double widthOf(String text, double min, double max) =>
+        (TextPainter.computeWidth(
+                  text: TextSpan(text: text, style: style),
+                  textScaler: scale,
+                  textDirection: direction,
+                ) +
+                2)
+            .clamp(min, max);
+    final digits = _primary.text.isEmpty ? '—' : _primary.text;
+    final separator = Text('/', style: style.copyWith(color: secondary));
+    final goal = Tooltip(
+      message: denominator,
+      child: Text(
+        denominator,
+        style: style.copyWith(color: secondary),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    return InputDecorator(
+      isFocused: _focused,
+      decoration: InputDecoration(
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 5, vertical: 9),
+        enabledBorder: over
+            ? OutlineInputBorder(borderSide: BorderSide(color: warning))
+            : null,
+        focusedBorder: over
+            ? OutlineInputBorder(
+                borderSide: BorderSide(color: warning, width: 2),
+              )
+            : null,
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        spacing: 4,
+        children: [
+          Flexible(
+            child: SizedBox(
+              width: widthOf(digits, 15, 54),
+              child: Semantics(
+                label:
+                    '${tracker.title}, limit $denominator${over ? ', over limit' : ''}',
+                child: TextField(
+                  controller: _primary,
+                  style: over ? style.copyWith(color: warning) : style,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.numberWithOptions(
+                    decimal: tracker.unit != TrackerUnit.count,
+                  ),
+                  decoration: const InputDecoration.collapsed(
+                    hintText: '—',
+                    border: InputBorder.none,
+                  ),
+                  onChanged: _changed,
+                  onSubmitted: (_) => _flush(),
                 ),
               ),
             ),
-            IconButton(
-              tooltip: 'Increase ${tracker.title}',
-              onPressed: () => _adjust(1),
-              icon: const Icon(Icons.add, size: 18),
-            ),
-          ],
-        ),
-        if (limit != null)
-          Text(
-            'Limit ${_number(limit)} ${tracker.unit.label}'
-            '${value != null && value > limit ? ' · Over limit' : ''}',
-            style: const TextStyle(color: secondary),
           ),
-      ],
+          separator,
+          Flexible(child: goal),
+        ],
+      ),
     );
   }
 
@@ -303,31 +415,38 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     required int max,
     required int divisions,
   }) {
+    final theme = Theme.of(context);
     final draft = _dirty ? _parse().value as int? : value;
-    final selected = _sliding?.round() ?? draft;
-    return Row(
-      children: [
-        Expanded(
-          child: Semantics(
-            label: tracker.title,
-            child: Slider(
-              min: min.toDouble(),
-              max: max.toDouble(),
-              divisions: divisions,
-              value: (selected ?? (kind == TrackerKind.rating ? 5 : 0))
-                  .toDouble(),
-              label: selected == null
-                  ? null
-                  : trackerValue(context, tracker, selected),
-              semanticFormatterCallback: (value) =>
-                  trackerValue(context, tracker, value.round()),
-              onChanged: (value) => setState(() => _sliding = value),
-              onChangeEnd: (value) => _replace(value.round()),
-            ),
-          ),
+    return SliderTheme(
+      data: theme.sliderTheme.copyWith(
+        trackHeight: 4,
+        trackShape: const RoundedRectSliderTrackShape(),
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        tickMarkShape: SliderTickMarkShape.noTickMark,
+        inactiveTrackColor: progressTrack,
+        activeTrackColor: theme.colorScheme.primary,
+      ),
+      child: Semantics(
+        label: tracker.title,
+        value: draft == null ? 'No entry' : null,
+        child: Slider(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          min: min.toDouble(),
+          max: max.toDouble(),
+          divisions: divisions,
+          value: (draft ?? min).toDouble(),
+          semanticFormatterCallback: (value) =>
+              trackerValue(context, tracker, value.round()),
+          onChanged: (value) => setState(() {
+            _timer?.cancel();
+            _dirty = false;
+            _error = null;
+            _sliding = value;
+            if (kind == TrackerKind.duration) _writeFields(value.round());
+          }),
+          onChangeEnd: (value) => _replace(value.round()),
         ),
-        Flexible(child: Text(trackerValue(context, tracker, selected))),
-      ],
+      ),
     );
   }
 
@@ -338,23 +457,49 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     String unit = '',
     String hint = 'No entry',
     bool multiline = false,
-  }) => Semantics(
-    label: '${tracker.title} $label',
-    child: TextField(
-      controller: controller,
-      keyboardType: keyboard,
-      minLines: 1,
-      maxLines: multiline ? 3 : 1,
-      decoration: InputDecoration(
-        labelText: unit.isEmpty ? label : '$label ($unit)',
-        hintText: hint,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+    TextAlign alignment = TextAlign.start,
+  }) {
+    final trailing = unit.isEmpty ? null : unit;
+    return Semantics(
+      label: '${tracker.title} $label',
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboard,
+        minLines: 1,
+        maxLines: multiline ? 3 : 1,
+        textAlign: alignment,
+        scrollController: multiline ? _textScroll : null,
+        decoration: InputDecoration(
+          hintText: multiline ? 'Write a note' : hint,
+          suffixIconConstraints: const BoxConstraints(),
+          suffixIcon: trailing == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 7),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 48),
+                    child: Tooltip(
+                      message: trailing,
+                      child: Text(
+                        trailing,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: secondary),
+                      ),
+                    ),
+                  ),
+                ),
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: kind == TrackerKind.counter ? 5 : 8,
+            vertical: 10,
+          ),
+        ),
+        onChanged: kind == TrackerKind.text ? null : _changed,
+        onSubmitted: (_) => _flush(),
       ),
-      onChanged: kind == TrackerKind.text ? null : _changed,
-      onSubmitted: (_) => _flush(),
-    ),
-  );
+    );
+  }
 }
 
 String _number(num value) =>
@@ -362,7 +507,22 @@ String _number(num value) =>
     ? value.round().toString()
     : value.toString();
 
-String trackerValue(BuildContext context, Tracker tracker, Object? value) {
+String _limitLabel(Tracker tracker, num limit) => [
+  _number(limit),
+  if (tracker.unit != TrackerUnit.count && tracker.unit.label.isNotEmpty)
+    tracker.unit.label,
+].join(' ');
+
+String trackerValue(
+  BuildContext context,
+  Tracker tracker,
+  Object? value, {
+  num? limit,
+}) {
+  if (limit != null) {
+    final current = value is num ? _number(value) : '—';
+    return '$current / ${_limitLabel(tracker, limit)}';
+  }
   if (value == null && tracker.kind.checkable) value = false;
   if (value == null) return 'No entry';
   if (value is bool) {

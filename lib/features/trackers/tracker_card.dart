@@ -10,17 +10,28 @@ class TrackerCard extends StatelessWidget {
     this.control,
     this.actions,
     this.detail,
+    this.progress,
     this.stacked = false,
     this.onTrackersPage = false,
     super.key,
   });
 
   final Tracker tracker;
-  final Widget? control, actions, detail;
+  final Widget? control, actions, detail, progress;
   final bool stacked;
   final bool onTrackersPage;
   static const maxDesktopWidth = 530.0;
   static const minTrackersPageHeight = 86.0;
+
+  String? get _subtitle => switch (tracker.kind) {
+    TrackerKind.daily => 'Daily',
+    TrackerKind.weekly => 'Weekly',
+    TrackerKind.numeric when onTrackersPage => 'Measurement',
+    TrackerKind.counter when onTrackersPage => 'Count',
+    TrackerKind.text when onTrackersPage => 'Note',
+    _ when onTrackersPage => tracker.kind.label,
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) => Container(
@@ -28,7 +39,12 @@ class TrackerCard extends StatelessWidget {
     constraints: onTrackersPage
         ? const BoxConstraints(minHeight: minTrackersPageHeight)
         : null,
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    padding: EdgeInsets.fromLTRB(
+      10,
+      6,
+      10,
+      tracker.kind == TrackerKind.text ? 10 : 6,
+    ),
     decoration: BoxDecoration(
       color: surface,
       border: Border.all(color: border),
@@ -66,16 +82,20 @@ class TrackerCard extends StatelessWidget {
                     children: [
                       Text(
                         tracker.title,
-                        maxLines: 2,
+                        maxLines: tracker.kind == TrackerKind.counter ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      Text(
-                        tracker.kind.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: secondary, fontSize: 11),
-                      ),
+                      if (_subtitle case final subtitle?)
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: secondary,
+                            fontSize: 11,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -90,6 +110,11 @@ class TrackerCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 25),
               child: detail!,
+            ),
+          if (progress != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: progress!,
             ),
         ],
       ),

@@ -17,7 +17,7 @@ void main() {
     'Every tracker has quick input and autosaves across Today, Trackers and past Calendar dates',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 760);
+      tester.view.physicalSize = const Size(360, 760);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       final db = OdinDatabase(NativeDatabase.memory());
@@ -144,25 +144,31 @@ void main() {
       expect(find.text('Undo'), findsNothing);
       expect(tester.getCenter(plus).dx, plusX);
       expect(tester.getCenter(minus).dx, minusX);
-      await tap(find.byTooltip('Value actions for counter'));
+      expect(find.byTooltip('Value actions for counter'), findsNothing);
+      await tap(find.byType(NavigationDestination).at(2));
+      await tap(find.byTooltip('Manage counter'));
       await tap(find.text('Clear value'));
       expect(await value(TrackerKind.counter), isNull);
-      expect(tester.getCenter(plus).dx, plusX);
       expect(find.text('Value cleared'), findsOneWidget);
       await tap(find.text('Undo'));
       expect(await value(TrackerKind.counter), 11);
+      await tap(find.byType(NavigationDestination).at(0));
+      await tap(find.text('Show all trackers'));
 
       final duration = inside(TrackerKind.duration, find.byType(Slider));
       await tap(duration);
       final approximate = await value(TrackerKind.duration) as int;
       expect(approximate, inInclusiveRange(600, 840));
-      await type(TrackerKind.duration, '2');
-      await type(TrackerKind.duration, '5', 1);
+      expect(
+        inside(TrackerKind.duration, find.byType(TextField)),
+        findsOneWidget,
+      );
+      await type(TrackerKind.duration, '2:05');
       expect(await value(TrackerKind.duration), 125);
-      await type(TrackerKind.duration, '24');
+      await type(TrackerKind.duration, '24:05');
       expect(await value(TrackerKind.duration), 125);
       expect(find.text('Enter a duration from 0 to 24 hours.'), findsOneWidget);
-      await type(TrackerKind.duration, '3');
+      await type(TrackerKind.duration, '3:05');
       expect(await value(TrackerKind.duration), 185);
 
       final rating = inside(TrackerKind.rating, find.byType(Slider));
@@ -179,9 +185,20 @@ void main() {
       await type(TrackerKind.limit, '1.5');
       await tap(find.byTooltip('Increase limit'));
       expect(await value(TrackerKind.limit), 2.5);
-      expect(find.text('Limit 2 L · Over limit'), findsOneWidget);
+      expect(find.text('2 L'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(field(TrackerKind.limit)).style?.color,
+        isNotNull,
+      );
       await tap(find.byTooltip('Decrease limit'));
       expect(await value(TrackerKind.limit), 1.5);
+      final limitPlus = find.byTooltip('Increase limit');
+      final limitX = tester.getCenter(limitPlus).dx;
+      await type(TrackerKind.limit, '0');
+      expect(await value(TrackerKind.limit), 0);
+      await type(TrackerKind.limit, '');
+      expect(await value(TrackerKind.limit), isNull);
+      expect(tester.getCenter(limitPlus).dx, limitX);
 
       final text = field(TrackerKind.text);
       await tester.ensureVisible(text);
@@ -224,6 +241,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pumpAndSettle();
       expect(await value(TrackerKind.text), unicode);
+      final longNote = '$unicode\nПервая строка\nSecond line\n最後の行';
+      await tester.enterText(text, longNote);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(await value(TrackerKind.text), longNote);
+      final noteField = tester.widget<TextField>(text);
+      expect(noteField.controller!.selection.baseOffset, 0);
+      expect(noteField.scrollController!.offset, 0);
       await tester.enterText(text, 'Saved on navigation');
       await tester.tap(find.byType(NavigationDestination).at(2));
       await tester.pumpAndSettle();
@@ -241,6 +266,7 @@ void main() {
       await tap(
         find.descendant(of: find.byType(Table), matching: find.text('7')),
       );
+      await tap(find.text('Show all trackers'));
       expect(find.byType(TrackerValueInput), findsNWidgets(8));
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,

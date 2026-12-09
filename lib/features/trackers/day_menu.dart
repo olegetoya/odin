@@ -15,6 +15,7 @@ class DayMenu extends StatelessWidget {
     required this.repository,
     this.freeze,
     this.freezeEnabled = true,
+    this.extraActions = const [],
     super.key,
   });
 
@@ -24,11 +25,12 @@ class DayMenu extends StatelessWidget {
   final TrackerRepository repository;
   final TrackerSnapshot? freeze;
   final bool freezeEnabled;
+  final List<({String label, VoidCallback run})> extraActions;
 
   @override
   Widget build(BuildContext context) {
     final editable = !day.isBefore(today);
-    return PopupMenuButton<_DayAction>(
+    return PopupMenuButton<Object>(
       tooltip: 'Day actions',
       icon: const Icon(Icons.more_horiz),
       itemBuilder: (_) => [
@@ -52,8 +54,15 @@ class DayMenu extends StatelessWidget {
             enabled: editable,
             child: const Text('Cancel rest day'),
           ),
+        if (extraActions.isNotEmpty) const PopupMenuDivider(),
+        for (final (index, action) in extraActions.indexed)
+          PopupMenuItem(value: index, child: Text(action.label)),
       ],
       onSelected: (action) async {
+        if (action is int) {
+          extraActions[action].run();
+          return;
+        }
         if (action == _DayAction.freeze) {
           await changeStreakFreeze(context, freeze!, repository);
           return;

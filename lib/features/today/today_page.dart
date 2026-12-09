@@ -227,6 +227,23 @@ class _TodayPageState extends State<TodayPage> {
           else
             _DashboardGrid(
               tiles: shown,
+              buildPair: editing
+                  ? null
+                  : (first, second, firstWidth, secondWidth) {
+                      if (!((first == DashboardPanel.tasks &&
+                              second == DashboardPanel.trackers) ||
+                          (first == DashboardPanel.trackers &&
+                              second == DashboardPanel.tasks))) {
+                        return null;
+                      }
+                      return _equalTaskPanels(
+                        first,
+                        second,
+                        today,
+                        firstWidth,
+                        secondWidth,
+                      );
+                    },
               buildPanel: (_, tile) {
                 final index = tiles.indexOf(tile);
                 final panel = _panel(tile.panel, today);
@@ -456,18 +473,42 @@ class _TodayPageState extends State<TodayPage> {
           );
         },
       ),
-      Row(
-        spacing: OdinLayout.gap,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final panel in [DashboardPanel.tasks, DashboardPanel.trackers])
-            Expanded(key: ValueKey(panel), child: _panel(panel, today)),
-        ],
+      LayoutBuilder(
+        builder: (_, box) {
+          const first = DashboardPanel.tasks;
+          const second = DashboardPanel.trackers;
+          if (box.maxWidth < OdinLayout.pairBreakpoint) {
+            return Column(
+              spacing: OdinLayout.gap,
+              children: [_panel(first, today), _panel(second, today)],
+            );
+          }
+          final width = (box.maxWidth - OdinLayout.gap) / 2;
+          return _equalTaskPanels(first, second, today, width, width);
+        },
       ),
     ],
   );
 
-  Widget _panel(DashboardPanel panel, DateTime today) {
+  Widget _equalTaskPanels(
+    DashboardPanel first,
+    DashboardPanel second,
+    DateTime today,
+    double firstWidth,
+    double secondWidth,
+  ) => EqualHeightPanels(
+    first: KeyedSubtree(
+      key: ValueKey(first),
+      child: _panel(first, today, panelWidth: firstWidth),
+    ),
+    second: KeyedSubtree(
+      key: ValueKey(second),
+      child: _panel(second, today, panelWidth: secondWidth),
+    ),
+    secondWidth: secondWidth,
+  );
+
+  Widget _panel(DashboardPanel panel, DateTime today, {double? panelWidth}) {
     final TodayPage(:now, :facts, :workspace, :actions, :openDay) = widget;
     return switch (panel) {
       DashboardPanel.tasks => TaskPanel(
@@ -481,6 +522,7 @@ class _TodayPageState extends State<TodayPage> {
         today,
         facts.trackers,
         workspace.trackers,
+        panelWidth: panelWidth,
         key: ValueKey((TodayTrackers, today)),
       ),
       DashboardPanel.summary => Summary(
@@ -513,17 +555,38 @@ class _TodayPageState extends State<TodayPage> {
 }
 
 class _DashboardGrid extends StatelessWidget {
-  const _DashboardGrid({required this.tiles, required this.buildPanel});
+  const _DashboardGrid({
+    required this.tiles,
+    required this.buildPanel,
+    this.buildPair,
+  });
   final List<DashboardTile> tiles;
   final Widget Function(int, DashboardTile) buildPanel;
+  final Widget? Function(
+    DashboardPanel first,
+    DashboardPanel second,
+    double firstWidth,
+    double secondWidth,
+  )?
+  buildPair;
 
   @override
-  Widget build(BuildContext context) => DashboardGrid([
-    for (final (index, tile) in tiles.indexed)
-      (
-        id: ValueKey(tile.panel),
-        width: tile.width,
-        child: buildPanel(index, tile),
-      ),
-  ]);
+  Widget build(BuildContext context) => DashboardGrid(
+    [
+      for (final (index, tile) in tiles.indexed)
+        (
+          id: ValueKey(tile.panel),
+          width: tile.width,
+          child: buildPanel(index, tile),
+        ),
+    ],
+    buildPair: buildPair == null
+        ? null
+        : (first, second, firstWidth, secondWidth) => buildPair!(
+            (first as ValueKey<DashboardPanel>).value,
+            (second as ValueKey<DashboardPanel>).value,
+            firstWidth,
+            secondWidth,
+          ),
+  );
 }

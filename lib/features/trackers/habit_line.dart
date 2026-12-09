@@ -73,11 +73,14 @@ class _HabitLineState extends State<HabitLine> {
                 style: const TextStyle(fontSize: 11, color: secondary),
                 maxLines: compact ? 1 : null,
               ),
-              LinearProgressIndicator(
-                value: (progress.weekCount / progress.weekTarget)
-                    .clamp(0, 1)
-                    .toDouble(),
-                minHeight: 4,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: LinearProgressIndicator(
+                  value: (progress.weekCount / progress.weekTarget)
+                      .clamp(0, 1)
+                      .toDouble(),
+                  minHeight: 4,
+                ),
               ),
             ],
           )
@@ -105,24 +108,13 @@ class _HabitLineState extends State<HabitLine> {
               'Starts ${MaterialLocalizations.of(context).formatMediumDate(tracker.start)}',
               style: const TextStyle(color: secondary),
             )
-          : meter == null && compact
+          : compact
           ? null
-          : Column(
-              spacing: 4,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!compact)
-                  Text(
-                    'Best: ${progress.best} ${weekly ? 'weeks' : 'days'} · Total: ${progress.total}',
-                    style: const TextStyle(color: secondary, fontSize: 12),
-                  ),
-                if (meter != null)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 260),
-                    child: meter,
-                  ),
-              ],
+          : Text(
+              'Best: ${progress.best} ${weekly ? 'weeks' : 'days'} · Total: ${progress.total}',
+              style: const TextStyle(color: secondary, fontSize: 12),
             ),
+      progress: meter,
     );
   }
 

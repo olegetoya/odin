@@ -28,28 +28,20 @@ class _TrackerEditor extends StatefulWidget {
 
 class _TrackerEditorState extends State<_TrackerEditor> {
   final form = GlobalKey<FormState>();
-  Map<String, Object?> get defaults => widget.snapshot.defaults;
   TrackerGoal? get goal =>
       widget.snapshot.goals[widget.tracker?.id]?.lastOrNull;
 
   late String title = widget.tracker?.title ?? '';
-  late TrackerKind kind =
-      widget.tracker?.kind ??
-      TrackerKind.values.byName(defaults['kind'] as String? ?? 'daily');
-  late TrackerUnit unit =
-      widget.tracker?.unit ??
-      TrackerUnit.values.byName(
-        defaults['unit'] as String? ?? kind.units.first.name,
-      );
-  late TrackerIcon icon =
-      widget.tracker?.icon ?? TrackerIcon.fromId(defaults['icon']);
+  late TrackerKind kind = widget.tracker?.kind ?? TrackerKind.daily;
+  late TrackerUnit unit = widget.tracker?.unit ?? kind.units.first;
+  late TrackerIcon icon = widget.tracker?.icon ?? TrackerIcon.check;
   late DateTime start = widget.tracker?.start ?? widget.today;
-  late int target = goal?.target ?? (defaults['target'] as int? ?? 1);
-  late String xp = (goal?.completionXp ?? defaults['completion_xp'] ?? 10)
+  late int target = goal?.target ?? TrackerDraft.defaultTarget;
+  late String xp = (goal?.completionXp ?? TrackerDraft.defaultCompletionXp)
       .toString();
-  late String weeklyXp = (goal?.weeklyXp ?? defaults['weekly_xp'] ?? 25)
+  late String weeklyXp = (goal?.weeklyXp ?? TrackerDraft.defaultWeeklyXp)
       .toString();
-  late String limit = (goal?.limit ?? defaults['limit_value'] ?? '').toString();
+  late String limit = (goal?.limit ?? '').toString();
 
   num? get parsedLimit => unit == TrackerUnit.count
       ? int.tryParse(limit.trim())
@@ -71,8 +63,12 @@ class _TrackerEditorState extends State<_TrackerEditor> {
         unit: unit,
         start: start,
         target: target,
-        completionXp: kind.habit ? int.parse(xp.trim()) : 10,
-        weeklyXp: kind == TrackerKind.weekly ? int.parse(weeklyXp.trim()) : 25,
+        completionXp: kind.habit
+            ? int.parse(xp.trim())
+            : TrackerDraft.defaultCompletionXp,
+        weeklyXp: kind == TrackerKind.weekly
+            ? int.parse(weeklyXp.trim())
+            : TrackerDraft.defaultWeeklyXp,
         limit: kind == TrackerKind.limit ? parsedLimit : null,
       ),
     );
@@ -159,6 +155,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                   ),
                 if (kind.habit)
                   TextFormField(
+                    key: const ValueKey('completion XP'),
                     initialValue: xp,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
@@ -169,6 +166,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                   ),
                 if (kind == TrackerKind.weekly)
                   TextFormField(
+                    key: const ValueKey('weekly XP'),
                     initialValue: weeklyXp,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
@@ -179,6 +177,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                   ),
                 if (kind == TrackerKind.limit)
                   TextFormField(
+                    key: const ValueKey('daily limit'),
                     initialValue: limit,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,

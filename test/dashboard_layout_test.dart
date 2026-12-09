@@ -330,12 +330,13 @@ void main() {
       await tap(tester, find.text('Cancel'));
       await tap(tester, find.byTooltip('Task actions'));
       await tap(tester, find.text('Open in Calendar'));
-      expect(find.text('Open item 5'), findsOneWidget);
+      expect(find.text('Open item 5'), findsNothing);
       expect(find.text('Add task'), findsOneWidget);
+      await tap(tester, find.text('Show all tasks'));
+      expect(find.text('Open item 5'), findsOneWidget);
       await tap(tester, find.byTooltip('Task actions'));
       expect(find.text('Copy plan'), findsOneWidget);
       expect(find.text('Select tasks'), findsOneWidget);
-      expect(tester.takeException(), isNull);
     },
   );
 

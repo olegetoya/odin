@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class OdinLayout {
@@ -60,4 +61,103 @@ class PanelPair extends StatelessWidget {
       );
     },
   );
+}
+
+/// Measures both panels at their final widths, then extends the shorter one.
+/// The panels can contain shrink-wrapped lists that have no intrinsic height.
+class EqualHeightPanels extends MultiChildRenderObjectWidget {
+  EqualHeightPanels({
+    required Widget first,
+    required Widget second,
+    required this.secondWidth,
+    super.key,
+  }) : super(children: [first, second]);
+
+  final double secondWidth;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _EqualHeightRenderBox(secondWidth);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _EqualHeightRenderBox).secondWidth = secondWidth;
+  }
+}
+
+class _PanelParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _EqualHeightRenderBox extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _PanelParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _PanelParentData> {
+  _EqualHeightRenderBox(this._secondWidth);
+  double _secondWidth;
+
+  set secondWidth(double value) {
+    if (_secondWidth == value) return;
+    _secondWidth = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _PanelParentData) {
+      child.parentData = _PanelParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final width = constraints.maxWidth;
+    final firstWidth = width - OdinLayout.gap - _secondWidth;
+    final first = firstChild!;
+    final second = lastChild!;
+    first.layout(
+      BoxConstraints.tightFor(width: firstWidth),
+      parentUsesSize: true,
+    );
+    second.layout(
+      BoxConstraints.tightFor(width: _secondWidth),
+      parentUsesSize: true,
+    );
+    final height = constraints.constrainHeight(
+      first.size.height > second.size.height
+          ? first.size.height
+          : second.size.height,
+    );
+    if (first.size.height != height) {
+      first.layout(
+        BoxConstraints(
+          minWidth: firstWidth,
+          maxWidth: firstWidth,
+          minHeight: height,
+        ),
+        parentUsesSize: true,
+      );
+    }
+    if (second.size.height != height) {
+      second.layout(
+        BoxConstraints(
+          minWidth: _secondWidth,
+          maxWidth: _secondWidth,
+          minHeight: height,
+        ),
+        parentUsesSize: true,
+      );
+    }
+    (second.parentData! as _PanelParentData).offset = Offset(
+      firstWidth + OdinLayout.gap,
+      0,
+    );
+    size = Size(width, height);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }

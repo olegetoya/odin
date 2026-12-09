@@ -85,7 +85,9 @@ void main() {
       expect(find.text('Rest from tasks'), findsOneWidget);
       await tap(find.byTooltip('Day actions'));
       final restActions = tester.widgetList<PopupMenuItem>(
-        find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+        find.byWidgetPredicate(
+          (widget) => widget is PopupMenuItem && widget.value is! int,
+        ),
       );
       expect(restActions, hasLength(2));
       expect(restActions.every((item) => !item.enabled), isTrue);

@@ -58,7 +58,7 @@ class DailyReviewCard extends StatelessWidget {
                 ),
                 if (enabled && !summary.completed)
                   TextButton(
-                    onPressed: () => _quickCheckIn(context, workspace, day),
+                    onPressed: () => openQuickCheckIn(context, workspace, day),
                     child: const Text('Quick check-in'),
                   ),
               ],
@@ -282,7 +282,7 @@ class _DailyFormState extends State<_DailyForm> {
   }
 }
 
-Future<void> _quickCheckIn(
+Future<void> openQuickCheckIn(
   BuildContext context,
   ReviewWorkspace workspace,
   DateTime day,

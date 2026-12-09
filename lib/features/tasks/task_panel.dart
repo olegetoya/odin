@@ -50,10 +50,12 @@ class TaskPanel extends StatefulWidget {
     this.items,
     this.actions, {
     this.openCalendar,
+    this.preview = false,
     super.key,
   });
 
   final VoidCallback? openCalendar;
+  final bool preview;
 
   final DateTime day;
   final List<Task> items;
@@ -121,12 +123,20 @@ class _TaskPanelState extends State<TaskPanel> {
     final items = displayTasks(widget.items);
     final active = items.where((task) => task.movedTo == null).toList();
     final complete = active.where((task) => task.done).toList();
-    final moved = items.where((task) => task.movedTo != null).toList();
-    final ordered = active;
+    final limit = OdinLayout.todayLimit;
+    if (items.length <= limit) expanded = false;
+    final visible = items.take(
+      (!compact && !widget.preview) || expanded || selecting
+          ? items.length
+          : limit,
+    );
+    final ordered = visible.where((task) => task.movedTo == null).toList();
+    final moved = visible.where((task) => task.movedTo != null);
+    final disclosure = TextButton(
+      onPressed: () => setState(() => expanded = !expanded),
+      child: Text(expanded ? 'Show less' : 'Show all tasks'),
+    );
     if (compact) {
-      final limit = OdinLayout.todayLimit;
-      if (items.length <= limit) expanded = false;
-      final visible = items.take(expanded ? items.length : limit);
       return Panel(
         'Tasks',
         Column(
@@ -135,11 +145,7 @@ class _TaskPanelState extends State<TaskPanel> {
             if (items.isEmpty) const Text('No tasks planned.'),
             for (final task in visible)
               if (task.movedTo == null) _row(task, 0) else _moved(task),
-            if (items.length > limit)
-              TextButton(
-                onPressed: () => setState(() => expanded = !expanded),
-                child: Text(expanded ? 'Show less' : 'Show all tasks'),
-              ),
+            if (items.length > limit) disclosure,
           ],
         ),
         detail: '${complete.length} / ${items.length}',
@@ -248,14 +254,15 @@ class _TaskPanelState extends State<TaskPanel> {
               ],
             ),
           if (items.isEmpty) const Text('No tasks planned.'),
-          if (active.isNotEmpty)
+          if (ordered.isNotEmpty)
             ReorderableListView(
+              primary: false,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               buildDefaultDragHandles: false,
               onReorderItem: (from, to) {
                 final task = ordered[from];
-                final remaining = [...ordered]..removeAt(from);
+                final remaining = [...active]..removeAt(from);
                 final index = remaining
                     .take(to)
                     .where(
@@ -274,6 +281,7 @@ class _TaskPanelState extends State<TaskPanel> {
               ],
             ),
           for (final task in moved) _moved(task),
+          if (widget.preview && !selecting && items.length > limit) disclosure,
         ],
       ),
       detail: '${complete.length} / ${items.length}',

@@ -48,7 +48,7 @@ void main() {
         await tester.tap(find.text('Calendar').last);
         await tester.pumpAndSettle();
         expect(find.text('December 2026'), findsOneWidget);
-        expect(find.text('100% of tasks complete'), findsOneWidget);
+        expect(find.text('1 / 1 tasks completed'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -95,6 +95,8 @@ void main() {
       expect(find.byTooltip('Hold and drag to reorder'), findsNothing);
       await tap(find.text('Calendar'));
       final secondHandle = find.byTooltip('Hold and drag to reorder').last;
+      await tester.ensureVisible(secondHandle);
+      await tester.pumpAndSettle();
       final start = tester.getCenter(secondHandle);
       final target = tester.getCenter(
         find.byTooltip('Hold and drag to reorder').first,
@@ -118,6 +120,7 @@ void main() {
         tester.getTopLeft(find.text('First')).dy,
         lessThan(tester.getTopLeft(find.text('Second')).dy),
       );
+      await tap(find.byTooltip('Day actions'));
       await tap(find.text('View daily review'));
       await tap(find.text('Move unfinished tasks'));
       await tap(find.text('OK'));
@@ -128,14 +131,14 @@ void main() {
       await tap(find.byTooltip('Back'));
       expect(find.text('1 / 2'), findsOneWidget);
 
-      expect(find.text('50% of tasks complete'), findsOneWidget);
+      expect(find.text('1 / 2 tasks completed'), findsOneWidget);
       await tap(find.text('Task history'));
       expect(find.textContaining('Moved to'), findsWidgets);
       await tap(find.text('Close'));
       await tap(find.byTooltip('Next month'));
       expect(find.text('January 2027'), findsOneWidget);
       await tap(find.text('Go to today'));
-      expect(find.text('50% of tasks complete'), findsOneWidget);
+      expect(find.text('1 / 2 tasks completed'), findsOneWidget);
 
       await tap(find.text('Undo'));
       expect((await tasks.read()).on(DateTime(2026, 12, 8)), isEmpty);
@@ -143,9 +146,9 @@ void main() {
       await tap(find.text('Select tasks'));
       await tap(find.text('Select all'));
       await tap(find.text('Delete selected'));
-      expect(find.text('No plan'), findsOneWidget);
+      expect(find.text('0 / 0 tasks completed'), findsOneWidget);
       await tap(find.text('Undo'));
-      expect(find.text('50% of tasks complete'), findsOneWidget);
+      expect(find.text('1 / 2 tasks completed'), findsOneWidget);
     },
   );
 

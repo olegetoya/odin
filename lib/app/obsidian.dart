@@ -94,6 +94,7 @@ class Panel extends StatelessWidget {
     this.detail,
     this.titleAction,
     this.expandContent = false,
+    this.headerGap = 14,
     super.key,
   });
   final String title;
@@ -101,6 +102,7 @@ class Panel extends StatelessWidget {
   final Widget child;
   final Widget? titleAction;
   final bool expandContent;
+  final double headerGap;
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +145,7 @@ class Panel extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: headerGap),
           if (expandContent) Expanded(child: content) else content,
         ],
       ),

@@ -10,6 +10,9 @@ import 'review_repository.dart';
 import 'review_screen.dart';
 import 'review_workspace.dart';
 
+DateTime latestWeeklyReview(DateTime now) =>
+    localDay(weekStart(now), now.weekday == DateTime.sunday ? 0 : -7);
+
 class WeeklyReviewLinks extends StatelessWidget {
   const WeeklyReviewLinks(
     this.now,
@@ -32,7 +35,7 @@ class WeeklyReviewLinks extends StatelessWidget {
         TextButton.icon(
           icon: const Icon(Icons.article_outlined),
           label: Text(review ? 'Weekly review' : 'Weekly review history'),
-          onPressed: () => _openWeekly(
+          onPressed: () => openWeekly(
             context,
             workspace,
             now,
@@ -44,13 +47,13 @@ class WeeklyReviewLinks extends StatelessWidget {
         TextButton.icon(
           icon: const Icon(Icons.calendar_view_week),
           label: const Text('Weekly planning'),
-          onPressed: () => _openWeekly(context, workspace, now, planning: true),
+          onPressed: () => openWeekly(context, workspace, now, planning: true),
         ),
     ],
   );
 }
 
-Future<void> _openWeekly(
+Future<void> openWeekly(
   BuildContext context,
   ReviewWorkspace workspace,
   DateTime now, {
@@ -79,10 +82,7 @@ class _WeekRouteState extends State<_WeekRoute> {
       widget.firstWeek ??
       (widget.planning ? localDay(weekStart(widget.now), 7) : _latestReview);
   late DateTime selected = week;
-  DateTime get _latestReview => localDay(
-    weekStart(widget.now),
-    widget.now.weekday == DateTime.sunday ? 0 : -7,
-  );
+  DateTime get _latestReview => latestWeeklyReview(widget.now);
 
   void _switch(int offset) => setState(() {
     week = localDay(week, offset);
@@ -262,7 +262,7 @@ class _WeeklyFormState extends State<_WeeklyForm> {
               ),
             ),
             TextButton(
-              onPressed: () => _openWeekly(
+              onPressed: () => openWeekly(
                 context,
                 widget.workspace,
                 widget.now,

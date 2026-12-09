@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
@@ -8,10 +10,19 @@ import '../trackers/tracker_repository.dart';
 import '../trackers/tracker_row.dart';
 
 class TodayTrackers extends StatefulWidget {
-  const TodayTrackers(this.day, this.data, this.repository, {super.key});
+  const TodayTrackers(
+    this.day,
+    this.data,
+    this.repository, {
+    this.panelWidth,
+    this.calendarToday,
+    super.key,
+  });
   final DateTime day;
   final TrackerSnapshot data;
   final TrackerRepository repository;
+  final double? panelWidth;
+  final DateTime? calendarToday;
 
   @override
   State<TodayTrackers> createState() => _TodayTrackersState();
@@ -22,18 +33,32 @@ class _TodayTrackersState extends State<TodayTrackers> {
 
   @override
   Widget build(BuildContext context) {
-    final TodayTrackers(:day, :data, :repository) = widget;
+    final TodayTrackers(:day, :data, :repository, :panelWidth, :calendarToday) =
+        widget;
+    final onToday = calendarToday == null;
+    final cardWidth = panelWidth == null
+        ? null
+        : math.min(
+            TrackerCard.maxDesktopWidth,
+            panelWidth - 2 * (Panel.inset + Panel.outline),
+          );
     final listed = data.trackers
-        .where((tracker) => tracker.archived == null && tracker.covers(day))
+        .where(
+          (tracker) =>
+              (!onToday || tracker.archived == null) && tracker.covers(day),
+        )
         .toList();
     final limit = OdinLayout.todayLimit;
     if (listed.length <= limit) expanded = false;
     return Panel(
-      'Today’s trackers',
+      onToday ? 'Today’s trackers' : 'Trackers',
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (listed.isEmpty) const Text('No active trackers.'),
+          if (listed.isEmpty)
+            Text(
+              onToday ? 'No active trackers.' : 'No trackers for this date.',
+            ),
           for (final tracker in listed.take(expanded ? listed.length : limit))
             ConstrainedBox(
               key: ValueKey((tracker.id, day)),
@@ -43,11 +68,13 @@ class _TodayTrackersState extends State<TodayTrackers> {
               child: TrackerRow(
                 tracker: tracker,
                 day: day,
-                today: day,
+                today: calendarToday ?? day,
                 data: data,
                 repository: repository,
-                compact: !expanded,
+                compact: onToday && !expanded,
+                onToday: onToday,
                 showHabitStats: false,
+                cardWidth: cardWidth,
               ),
             ),
           if (listed.length > limit)

@@ -199,35 +199,27 @@ void main() {
       },
     );
 
-    test(
-      'Archive, ordering, smart defaults and undo preserve data for past dates',
-      () async {
-        final first = await create(
-          draft(TrackerKind.numeric, unit: TrackerUnit.kilograms),
-        );
-        final second = await create(
-          draft(TrackerKind.weekly, target: 3, xp: 15),
-        );
-        final order = await repository.reorder(second.id, 0);
-        expect((await repository.read()).trackers.first.id, second.id);
-        expect(await repository.undo(order!), isTrue);
-        await repository.setValue(first.id, day(1), 0);
-        final archive = await repository.archive(first.id);
-        now = day(21);
-        var data = await repository.read();
-        expect(data.trackers.first.archived, day(20));
-        expect(data.entry(first, day(1))?.value, 0);
-        expect(data.defaults['kind'], 'weekly');
-        expect(data.defaults['target'], 3);
-        expect(data.defaults['completion_xp'], 15);
-        expect(await repository.setValue(first.id, day(21), 15), isNull);
-        await repository.setValue(first.id, day(1), 2.5);
-        expect(await repository.undo(archive!), isTrue);
-        data = await repository.read();
-        expect(data.trackers.first.archived, isNull);
-        expect(data.entry(first, day(1))?.value, 2.5);
-      },
-    );
+    test('Archive, ordering and undo preserve data for past dates', () async {
+      final first = await create(
+        draft(TrackerKind.numeric, unit: TrackerUnit.kilograms),
+      );
+      final second = await create(draft(TrackerKind.weekly, target: 3, xp: 15));
+      final order = await repository.reorder(second.id, 0);
+      expect((await repository.read()).trackers.first.id, second.id);
+      expect(await repository.undo(order!), isTrue);
+      await repository.setValue(first.id, day(1), 0);
+      final archive = await repository.archive(first.id);
+      now = day(21);
+      var data = await repository.read();
+      expect(data.trackers.first.archived, day(20));
+      expect(data.entry(first, day(1))?.value, 0);
+      expect(await repository.setValue(first.id, day(21), 15), isNull);
+      await repository.setValue(first.id, day(1), 2.5);
+      expect(await repository.undo(archive!), isTrue);
+      data = await repository.read();
+      expect(data.trackers.first.archived, isNull);
+      expect(data.entry(first, day(1))?.value, 2.5);
+    });
 
     test(
       'Counter steps accumulate and typed values are stored once per day',

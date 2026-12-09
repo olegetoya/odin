@@ -14,44 +14,6 @@ import 'tracker_repository.dart';
 import 'tracker_row.dart';
 import 'tracker_value_input.dart';
 
-class TrackerPanel extends StatelessWidget {
-  const TrackerPanel({
-    required this.day,
-    required this.today,
-    required this.data,
-    required this.repository,
-    super.key,
-  });
-
-  final DateTime day;
-  final DateTime today;
-  final TrackerSnapshot data;
-  final TrackerRepository repository;
-
-  @override
-  Widget build(BuildContext context) {
-    final listed = data.trackers.where((tracker) => tracker.covers(day));
-    return Panel(
-      'Trackers',
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (listed.isEmpty) const Text('No trackers for this date.'),
-          for (final tracker in listed)
-            TrackerRow(
-              key: ValueKey((tracker.id, day)),
-              tracker: tracker,
-              day: day,
-              today: today,
-              data: data,
-              repository: repository,
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class TrackersPage extends StatefulWidget {
   const TrackersPage(
     this.today,

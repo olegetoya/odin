@@ -100,9 +100,6 @@ class TrackerRepository {
             ),
           );
     }
-    final defaults = await db
-        .customSelect('SELECT data_json FROM tracker_defaults WHERE slot = 1')
-        .getSingleOrNull();
     return TrackerSnapshot(
       trackers: trackers.map(_tracker).toList(growable: false),
       entries: entries,
@@ -119,7 +116,6 @@ class TrackerRepository {
             row['reason'] as String?,
           ),
       ],
-      defaults: _decodeRow(defaults?.data['data_json']) ?? const {},
     );
   });
 
@@ -167,11 +163,6 @@ class TrackerRepository {
           'SELECT COALESCE(MAX(position), -1) + 1 AS position FROM trackers',
         )
         .getSingle();
-    await db.customStatement(
-      '''INSERT INTO tracker_defaults VALUES (1, ?)
-         ON CONFLICT(slot) DO UPDATE SET data_json = excluded.data_json''',
-      [jsonEncode(draft.defaults)],
-    );
     return [
       _Change(_Entity.tracker, null, {
         'id': id,

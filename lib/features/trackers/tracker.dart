@@ -1,7 +1,7 @@
 import '../../core/day.dart';
 
 enum TrackerKind {
-  boolean('Boolean'),
+  boolean('Yes/No'),
   daily('Daily habit'),
   weekly('Weekly habit'),
   numeric('Numeric'),
@@ -209,15 +209,19 @@ enum RestScope {
 }
 
 class TrackerDraft {
+  static const defaultTarget = 1;
+  static const defaultCompletionXp = 10;
+  static const defaultWeeklyXp = 30;
+
   const TrackerDraft({
     required this.title,
     required this.kind,
     required this.icon,
     required this.unit,
     required this.start,
-    this.target = 1,
-    this.completionXp = 10,
-    this.weeklyXp = 25,
+    this.target = defaultTarget,
+    this.completionXp = defaultCompletionXp,
+    this.weeklyXp = defaultWeeklyXp,
     this.limit,
   });
 
@@ -230,16 +234,6 @@ class TrackerDraft {
   final int completionXp;
   final int weeklyXp;
   final num? limit;
-
-  Map<String, Object?> get defaults => {
-    'kind': kind.name,
-    'icon': icon.name,
-    'unit': unit.name,
-    'target': target,
-    'completion_xp': completionXp,
-    'weekly_xp': weeklyXp,
-    'limit_value': limit,
-  };
 }
 
 class Tracker {
@@ -322,7 +316,6 @@ class TrackerSnapshot {
     required this.goals,
     required this.restDays,
     required this.illness,
-    required this.defaults,
   });
 
   final List<Tracker> trackers;
@@ -330,7 +323,6 @@ class TrackerSnapshot {
   final Map<String, List<TrackerGoal>> goals;
   final Map<DateTime, RestScope> restDays;
   final List<IllnessPeriod> illness;
-  final Map<String, Object?> defaults;
 
   bool get freezeActive => illness.any((period) => period.end == null);
 

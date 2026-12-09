@@ -192,13 +192,18 @@ void main() {
       }
 
       await tap(find.text('Calendar'));
+      await tap(find.byTooltip('Day actions'));
       expect(find.text('Weekly planning'), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
       await tap(
         find.descendant(of: find.byType(Table), matching: find.text('8')),
       );
+      await tap(find.byTooltip('Day actions'));
       await tap(find.text('Edit daily review'));
       expect(find.text('Existing reflection'), findsOneWidget);
       await tap(find.byTooltip('Back'));
+      await tap(find.byTooltip('Day actions'));
       await tap(find.text('Weekly review history'));
       expect(find.text('Week recorded'), findsOneWidget);
       await tap(find.byTooltip('Back'));
