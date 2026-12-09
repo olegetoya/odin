@@ -263,14 +263,6 @@ class _OdinAppState extends State<OdinApp> {
                                     ),
                                   ),
                                 ),
-                                if (page == 2 &&
-                                    facts != null &&
-                                    freezeEnabled(facts.history.preferences))
-                                  StreakFreezeButton(
-                                    facts.trackers,
-                                    widget.trackers,
-                                    compact: !desktop,
-                                  ),
                                 if (demo && desktop)
                                   const Text(
                                     'Development workspace',
@@ -278,6 +270,15 @@ class _OdinAppState extends State<OdinApp> {
                                       color: secondary,
                                       fontSize: 12,
                                     ),
+                                  ),
+                                if (page == 2 &&
+                                    facts != null &&
+                                    freezeEnabled(facts.history.preferences))
+                                  StreakFreezeButton(
+                                    facts.trackers,
+                                    widget.trackers,
+                                    day: widget.today,
+                                    compact: !desktop,
                                   ),
                                 if (!desktop)
                                   IconButton(

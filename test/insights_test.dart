@@ -111,8 +111,9 @@ void main() {
     );
     clock = day(2);
     await repo.setFreeze(true, reason: '休息');
-    await repo.setFreeze(false);
     await repo.archive(boolean.id);
+    clock = day(3);
+    await repo.setFreeze(false);
     clock = day(14);
     await repo.setValue(weekly.id, day(7), true);
     await repo.setValue(weekly.id, day(8), true);

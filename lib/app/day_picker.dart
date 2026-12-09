@@ -7,9 +7,10 @@ Future<DateTime?> pickDay(
   DateTime initial,
   String title, {
   DateTime? exclude,
+  DateTime? earliest,
   DateTime? shortcutsFrom,
 }) {
-  final first = DateTime(1);
+  final first = earliest == null ? DateTime(1) : localDay(earliest);
   final last = DateTime(9999, 12, 31);
   bool allowed(DateTime day) =>
       !day.isBefore(first) && !day.isAfter(last) && day != exclude;

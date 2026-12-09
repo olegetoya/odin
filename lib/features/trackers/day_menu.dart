@@ -33,7 +33,7 @@ class DayMenu extends StatelessWidget {
           PopupMenuItem(
             value: -1,
             child: Text(
-              freeze!.freezeActive
+              freeze!.activeFreeze(today) != null
                   ? 'End Streak Freeze'
                   : 'Start Streak Freeze',
             ),
@@ -44,7 +44,7 @@ class DayMenu extends StatelessWidget {
       ],
       onSelected: (index) {
         if (index == -1) {
-          changeStreakFreeze(context, freeze!, repository);
+          changeStreakFreeze(context, freeze!, repository, today);
         } else {
           extraActions[index].run();
         }

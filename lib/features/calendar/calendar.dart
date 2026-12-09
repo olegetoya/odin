@@ -511,10 +511,7 @@ class _CalendarPageState extends State<CalendarPage> {
               style: TextStyle(color: secondary, fontSize: 12),
             ),
           if (period != null)
-            FreezeIndicator(
-              period,
-              active: period.end == null && selected == today,
-            ),
+            FreezeIndicator(period, active: selected == today),
           const Divider(color: border, height: 12),
           if (compact)
             Row(

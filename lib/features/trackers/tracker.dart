@@ -316,7 +316,12 @@ class TrackerSnapshot {
   final Set<DateTime> legacyProtection;
   final List<IllnessPeriod> illness;
 
-  bool get freezeActive => illness.any((period) => period.end == null);
+  IllnessPeriod? activeFreeze(DateTime day) =>
+      illness.where((period) => period.contains(localDay(day))).firstOrNull;
+
+  IllnessPeriod? scheduledFreeze(DateTime day) => illness
+      .where((period) => period.start.isAfter(localDay(day)))
+      .firstOrNull;
 
   Object? value(Tracker tracker, DateTime day) =>
       entry(tracker, day)?.value ?? (tracker.kind.checkable ? false : null);

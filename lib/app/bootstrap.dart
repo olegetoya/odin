@@ -34,7 +34,7 @@ class Bootstrap extends StatefulWidget {
   State<Bootstrap> createState() => _BootstrapState();
 }
 
-class _BootstrapState extends State<Bootstrap> {
+class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
   late final environment = appFlavor == null
       ? widget.environment
       : Environment.values.byName(appFlavor!);
@@ -76,18 +76,32 @@ class _BootstrapState extends State<Bootstrap> {
   @override
   void initState() {
     super.initState();
-    dayClock = Timer.periodic(const Duration(seconds: 30), (_) {
-      final current = DateTime.now();
-      if (current.minute != today.minute ||
-          current.hour != today.hour ||
-          current.day != today.day) {
-        setState(() => today = current);
-      }
-    });
+    WidgetsBinding.instance.addObserver(this);
+    dayClock = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _refreshClock(),
+    );
+  }
+
+  void _refreshClock() {
+    final current = DateTime.now();
+    if (current.year != today.year ||
+        current.month != today.month ||
+        current.day != today.day ||
+        current.hour != today.hour ||
+        current.minute != today.minute) {
+      setState(() => today = current);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshClock();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     dayClock?.cancel();
     _launchLogo?.picture.dispose();
     db.close();

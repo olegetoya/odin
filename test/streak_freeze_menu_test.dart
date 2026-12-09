@@ -57,8 +57,8 @@ void main() {
       await tap(find.widgetWithText(NavigationDestination, 'Trackers'));
       expect(find.byTooltip('Start Streak Freeze'), findsNothing);
       final snapshot = await trackers.read();
-      expect(snapshot.freezeActive, isFalse);
-      expect(snapshot.conditions(day).frozen, isTrue);
+      expect(snapshot.activeFreeze(day), isNull);
+      expect(snapshot.conditions(day).frozen, isFalse);
       expect(snapshot.conditions(DateTime(2026, 12, 9)).frozen, isFalse);
     },
   );

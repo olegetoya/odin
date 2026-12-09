@@ -171,18 +171,87 @@ void main() {
       await repository.setFreeze(false);
       expect(await repository.setFreeze(false), isNull);
       final conditions = await repository.read();
-      expect(conditions.freezeActive, isFalse);
-      expect(conditions.conditions(day(9)).frozen, isTrue);
+      expect(conditions.activeFreeze(now), isNull);
+      expect(conditions.conditions(day(9)).frozen, isFalse);
       expect(conditions.conditions(day(10)).frozen, isFalse);
       now = day(10);
       await repository.setValue(daily.id, now, true);
-      expect((await progress(daily)).current, 2);
+      expect((await progress(daily)).current, 1);
       now = day(14);
       await repository.setValue(weekly.id, now, true);
       final stats = await progress(weekly);
       expect((stats.current, stats.best, stats.total), (3, 3, 3));
       expect((await repository.read()).illness, hasLength(1));
     });
+
+    test(
+      'Scheduled freeze uses inclusive local dates and ends without a write',
+      () async {
+        now = day(0);
+        await repository.scheduleFreeze(
+          start: day(1),
+          through: day(3),
+          reason: 'Travel',
+        );
+        expect((await repository.read()).activeFreeze(now), isNull);
+        expect(
+          (await repository.read()).scheduledFreeze(now)?.reason,
+          'Travel',
+        );
+        await expectLater(
+          repository.scheduleFreeze(start: day(2)),
+          throwsStateError,
+        );
+        await expectLater(
+          repository.scheduleFreeze(start: day(-1)),
+          throwsArgumentError,
+        );
+        now = day(1);
+        expect((await repository.read()).activeFreeze(now), isNotNull);
+        now = day(3);
+        expect((await repository.read()).activeFreeze(now), isNotNull);
+        now = day(4);
+        final reloaded = TrackerRepository(db, clock: () => now);
+        expect((await reloaded.read()).activeFreeze(now), isNull);
+        expect((await reloaded.read()).conditions(day(3)).frozen, isTrue);
+      },
+    );
+
+    test(
+      'Cancellation, replacement and disabling preserve only elapsed dates',
+      () async {
+        now = day(0);
+        await repository.scheduleFreeze(start: day(2));
+        await repository.endFreeze(start: day(2), scheduled: true);
+        expect((await repository.read()).illness, isEmpty);
+        await repository.scheduleFreeze(start: day(2));
+        await repository.scheduleFreeze(
+          start: day(1),
+          through: day(4),
+          replacing: day(2),
+        );
+        now = day(1);
+        await repository.endFreeze();
+        expect((await repository.read()).illness, isEmpty);
+        await repository.scheduleFreeze(start: now, through: day(4));
+        await repository.scheduleFreeze(start: day(5));
+        now = day(3);
+        expect(await repository.setFreezeEnabled(false), isFalse);
+        expect(
+          await repository.setFreezeEnabled(false, endActive: true),
+          isTrue,
+        );
+        final snapshot = await repository.read();
+        expect(snapshot.illness, hasLength(1));
+        expect(snapshot.conditions(day(2)).frozen, isTrue);
+        expect(snapshot.conditions(day(3)).frozen, isFalse);
+        expect(snapshot.scheduledFreeze(now), isNull);
+        await expectLater(
+          repository.scheduleFreeze(start: now),
+          throwsStateError,
+        );
+      },
+    );
 
     test('Archive, ordering and undo preserve data for past dates', () async {
       final first = await create(

@@ -361,16 +361,36 @@ class TrackerRepository {
     ];
   });
 
+  DateTime get today => localDay(_clock());
+
+  Future<List<_Row>> _currentFreezes(DateTime date) async => [
+    for (final row in await _rows(
+      _Entity.illness,
+      'deleted = 0 ORDER BY start_day',
+    ))
+      if (_optionalDate(row, 'end_day')?.isAfter(date) ?? true) row,
+  ];
+
+  _Change _endFreeze(_Row row, DateTime date) => _Change(
+    _Entity.illness,
+    row,
+    _date(row, 'start_day').isBefore(date)
+        ? {...row, 'end_day': dayKey(date)}
+        : {...row, 'deleted': 1},
+  );
+
   Future<bool> setFreezeEnabled(bool enabled, {bool endActive = false}) async {
     final changed = await db.transaction(() async {
-      final active = await _one(
-        _Entity.illness,
-        'deleted = 0 AND end_day IS NULL',
-        [],
-      );
-      if (!enabled && active != null) {
+      final current = await _currentFreezes(today);
+      if (!enabled && current.isNotEmpty) {
         if (!endActive) return false;
-        await setFreeze(false);
+        await _commit(
+          'illness',
+          (date) async => [
+            for (final row in await _currentFreezes(date))
+              _endFreeze(row, date),
+          ],
+        );
       }
       await db.save(freezePreference, enabled ? 1 : 0);
       return true;
@@ -379,39 +399,76 @@ class TrackerRepository {
     return changed;
   }
 
-  Future<String?> setFreeze(bool enabled, {String? reason}) => _commit(
-    'illness',
-    (today) async {
-      if (enabled && !freezeEnabled(await db.preferences())) return [];
-      final text = reason?.trim();
-      final active = await _one(
-        _Entity.illness,
-        'deleted = 0 AND end_day IS NULL',
-        [],
-      );
-      if ((active != null) == enabled) return [];
-      final end = dayKey(localDay(today, 1));
-      if (active != null) {
-        return [
-          _Change(_Entity.illness, active, {...active, 'end_day': end}),
-        ];
+  Future<String?> setFreeze(bool enabled, {String? reason}) =>
+      enabled ? scheduleFreeze(start: today, reason: reason) : endFreeze();
+
+  Future<String?> scheduleFreeze({
+    required DateTime start,
+    DateTime? through,
+    String? reason,
+    DateTime? replacing,
+  }) => _commit('illness', (date) async {
+    final first = localDay(start);
+    final last = through == null ? null : localDay(through);
+    if (first.isBefore(date) ||
+        first.year > 9999 ||
+        (last != null && (last.isBefore(first) || last.year > 9999))) {
+      throw ArgumentError('Choose a valid date range starting today or later.');
+    }
+    if (!freezeEnabled(await db.preferences())) {
+      throw StateError('Streak Freeze is disabled.');
+    }
+    final current = await _currentFreezes(date);
+    final prior = replacing == null
+        ? null
+        : current
+              .where(
+                (row) =>
+                    _date(row, 'start_day') == replacing &&
+                    replacing.isAfter(date),
+              )
+              .firstOrNull;
+    if (replacing != null && prior == null) {
+      throw StateError('The scheduled freeze has already changed or started.');
+    }
+    final end = last == null ? null : localDay(last, 1);
+    for (final row in current) {
+      if (identical(row, prior)) continue;
+      final otherStart = _date(row, 'start_day');
+      final otherEnd = _optionalDate(row, 'end_day');
+      if ((end == null || otherStart.isBefore(end)) &&
+          (otherEnd == null || first.isBefore(otherEnd))) {
+        if (replacing == null &&
+            first == date &&
+            otherStart == first &&
+            otherEnd == end)
+          return [];
+        throw StateError('The dates overlap an existing Streak Freeze.');
       }
-      final recent = await _one(
-        _Entity.illness,
-        'deleted = 0 AND end_day = ?',
-        [Variable(end)],
-      );
-      return [
-        _Change(_Entity.illness, recent, {
-          'id': recent?['id'] ?? newRecordId(),
-          'start_day': recent?['start_day'] ?? dayKey(today),
-          'end_day': null,
-          if (db.schemaVersion >= 9) 'legacy_before': recent?['legacy_before'],
-          'reason': text == null || text.isEmpty ? (recent?['reason']) : text,
-        }),
-      ];
-    },
-  );
+      if (first.isAfter(date) && otherStart.isAfter(date)) {
+        throw StateError('Change the existing scheduled Streak Freeze first.');
+      }
+    }
+    final text = reason?.trim();
+    return [
+      _Change(_Entity.illness, prior, {
+        'id': prior?['id'] ?? newRecordId(),
+        'start_day': dayKey(first),
+        'end_day': end == null ? null : dayKey(end),
+        'reason': text == null || text.isEmpty ? null : text,
+      }),
+    ];
+  });
+
+  Future<String?> endFreeze({DateTime? start, bool scheduled = false}) =>
+      _commit('illness', (date) async {
+        final row = (await _currentFreezes(date)).where((row) {
+          final first = _date(row, 'start_day');
+          return (start == null || first == start) &&
+              scheduled == first.isAfter(date);
+        }).firstOrNull;
+        return row == null ? [] : [_endFreeze(row, date)];
+      });
 
   Future<bool> undo(String operation) async =>
       await _commit('undo', (today) async {
@@ -438,18 +495,8 @@ class TrackerRepository {
             if (tracker?['kind'] == TrackerKind.boolean.name) return [];
           }
           if (entity == _Entity.rest) return [];
-          if (entity == _Entity.illness &&
-              current['end_day'] != dayKey(localDay(today, 1)) &&
-              current['start_day'] != dayKey(today)) {
-            return [];
-          }
+          if (entity == _Entity.illness) return [];
           final before = _decodeRow(event.data['before_json']);
-          if (entity == _Entity.illness &&
-              before?['deleted'] == 0 &&
-              before?['end_day'] == null &&
-              !freezeEnabled(await db.preferences())) {
-            return [];
-          }
           if (entity == _Entity.tracker && before == null) {
             final entry = await _one(_Entity.entry, 'tracker_id = ? LIMIT 1', [
               Variable(id),

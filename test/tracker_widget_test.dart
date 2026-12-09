@@ -64,12 +64,12 @@ void main() {
       await tap(find.text('Start Streak Freeze'));
       await tester.enterText(find.byType(TextField), '休息 · Отдых');
       await tap(find.text('Start freeze'));
-      expect((await repository.read()).freezeActive, isTrue);
+      expect((await repository.read()).activeFreeze(today), isNotNull);
       expect((await repository.read()).illness.single.reason, '休息 · Отдых');
       await tap(find.byTooltip('Day actions'));
       await tap(find.text('End Streak Freeze'));
       await tap(find.text('End freeze'));
-      expect((await repository.read()).freezeActive, isFalse);
+      expect((await repository.read()).activeFreeze(today), isNull);
       expect(find.text('Undo'), findsNothing);
 
       await tap(find.byType(NavigationDestination).at(2));

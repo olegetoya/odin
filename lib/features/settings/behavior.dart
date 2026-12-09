@@ -47,9 +47,9 @@ class BehaviorSettings extends StatelessWidget {
         final confirm = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('End active Streak Freeze?'),
+            title: const Text('Disable Streak Freeze?'),
             content: const Text(
-              'Habits resume tomorrow. This freeze remains in your history.',
+              'This ends any active freeze today and cancels scheduled protection. Earlier protected dates stay in your history.',
             ),
             actions: [
               TextButton(
