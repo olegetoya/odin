@@ -71,6 +71,7 @@ class TrackersPage extends StatefulWidget {
 
 class _TrackersPageState extends State<TrackersPage> {
   bool showArchived = false;
+  final _cardKeys = <String, GlobalKey>{};
   TrackerRepository get repository => widget.repository;
 
   Future<void> _edit([Tracker? tracker]) async {
@@ -81,24 +82,18 @@ class _TrackersPageState extends State<TrackersPage> {
       tracker,
     );
     if (!mounted || draft == null) return;
-    await runUndoableChange(
+    await runChange(
       context,
-      tracker == null ? 'Tracker created' : 'Tracker updated',
       () => tracker == null
           ? repository.create(draft)
           : repository.edit(tracker.id, draft),
-      repository.undo,
     );
   }
 
-  void _reorder(String id, int index) => runUndoableChange(
-    context,
-    'Tracker order updated',
-    () => repository.reorder(id, index),
-    repository.undo,
-  );
+  void _reorder(String id, int index) =>
+      runChange(context, () => repository.reorder(id, index));
 
-  Widget _row(Tracker tracker, Widget? handle) => TrackerRow(
+  Widget _row(Tracker tracker, Widget? handle, {double? width}) => TrackerRow(
     key: ValueKey(tracker.id),
     tracker: tracker,
     day: widget.today,
@@ -106,16 +101,17 @@ class _TrackersPageState extends State<TrackersPage> {
     data: widget.data,
     repository: repository,
     handle: handle,
+    onTrackersPage: true,
+    cardWidth: width,
     actions: [
       (label: 'Edit tracker', run: () => _edit(tracker)),
       (label: 'History', run: () => _history(tracker)),
       (
         label: 'Archive tracker',
-        run: () => runUndoableChange(
+        run: () => runChange(
           context,
-          'Tracker archived',
           () => repository.archive(tracker.id),
-          repository.undo,
+          undo: (message: 'Tracker archived', restore: repository.undo),
         ),
       ),
     ],
@@ -124,67 +120,85 @@ class _TrackersPageState extends State<TrackersPage> {
   Widget _desktopGrid(List<Tracker> listed) => LayoutBuilder(
     builder: (context, box) {
       const gap = OdinLayout.gap;
-      final columns = box.maxWidth >= 1120
-          ? 3
-          : box.maxWidth >= 696
+      final columns =
+          listed.length >= 6 &&
+              box.maxWidth >= TrackerRow.minDesktopColumnWidth * 2 + gap
           ? 2
           : 1;
       final width = math.min(
         TrackerCard.maxDesktopWidth,
         (box.maxWidth - (columns - 1) * gap) / columns,
       );
-      return Wrap(
-        spacing: gap,
-        runSpacing: 4,
-        children: [
-          for (final (index, tracker) in listed.indexed)
-            SizedBox(
-              key: ValueKey(('tracker grid', tracker.id)),
-              width: width,
-              child: DragTarget<String>(
-                onWillAcceptWithDetails: (details) =>
-                    details.data != tracker.id &&
-                    listed.any((t) => t.id == details.data),
-                onAcceptWithDetails: (details) => _reorder(details.data, index),
-                builder: (context, candidates, _) => DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(4),
-                    color: candidates.isEmpty
-                        ? null
-                        : Theme.of(context).colorScheme.primary,
-                  ),
-                  child: _row(
-                    tracker,
-                    listed.length <= 1
-                        ? null
-                        : Draggable<String>(
-                            data: tracker.id,
-                            maxSimultaneousDrags: 1,
-                            feedback: Material(
-                              color: raised,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: width),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Text(
-                                    tracker.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            child: const Tooltip(
-                              message: 'Drag to reorder',
-                              child: SizedBox(
-                                width: 28,
-                                height: 48,
-                                child: Icon(Icons.drag_handle, size: 20),
+      Widget card(int index) {
+        final tracker = listed[index];
+        return SizedBox(
+          key: _cardKeys.putIfAbsent(tracker.id, GlobalKey.new),
+          width: width,
+          child: DragTarget<String>(
+            onWillAcceptWithDetails: (details) =>
+                details.data != tracker.id &&
+                listed.any((t) => t.id == details.data),
+            onAcceptWithDetails: (details) => _reorder(details.data, index),
+            builder: (context, candidates, _) => DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4),
+                color: candidates.isEmpty
+                    ? null
+                    : Theme.of(context).colorScheme.primary,
+              ),
+              child: _row(
+                tracker,
+                listed.length <= 1
+                    ? null
+                    : Draggable<String>(
+                        data: tracker.id,
+                        maxSimultaneousDrags: 1,
+                        feedback: Material(
+                          color: raised,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: width),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                tracker.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
-                  ),
-                ),
+                        ),
+                        child: const Tooltip(
+                          message: 'Drag to reorder',
+                          child: SizedBox(
+                            width: 28,
+                            height: 48,
+                            child: Icon(Icons.drag_handle, size: 20),
+                          ),
+                        ),
+                      ),
+                width: width,
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Column(
+        spacing: 4,
+        children: [
+          for (var start = 0; start < listed.length; start += columns)
+            IntrinsicHeight(
+              child: Row(
+                spacing: gap,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (
+                    var index = start;
+                    index < math.min(start + columns, listed.length);
+                    index++
+                  )
+                    card(index),
+                ],
               ),
             ),
         ],
@@ -194,6 +208,11 @@ class _TrackersPageState extends State<TrackersPage> {
 
   @override
   Widget build(BuildContext context) {
+    _cardKeys.removeWhere(
+      (id, _) => !widget.data.trackers.any(
+        (tracker) => tracker.id == id && tracker.archived == null,
+      ),
+    );
     final listed = widget.data.trackers
         .where((tracker) => (tracker.archived != null) == showArchived)
         .toList();

@@ -92,10 +92,5 @@ class DayMenu extends StatelessWidget {
   }
 
   Future<void> _save(BuildContext context, RestScope? scope) =>
-      runUndoableChange(
-        context,
-        scope == null ? 'Rest day cancelled' : 'Rest day set',
-        () => repository.setRest(day, scope),
-        repository.undo,
-      );
+      runChange(context, () => repository.setRest(day, scope));
 }

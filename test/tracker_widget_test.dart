@@ -46,6 +46,7 @@ void main() {
       await tap(find.text('Add tracker'));
       await tester.enterText(find.byType(TextFormField).first, 'Read');
       await tap(find.text('Create tracker'));
+      expect(find.text('Undo'), findsNothing);
 
       await tap(find.text('Today'));
       await tap(check());
@@ -55,8 +56,8 @@ void main() {
       expect(tester.widget<Checkbox>(check()).value, isTrue);
       await tap(check());
       expect(tester.widget<Checkbox>(check()).value, isFalse);
-      await tap(find.text('Undo'));
-      expect(tester.widget<Checkbox>(check()).value, isTrue);
+      expect(find.text('Undo'), findsNothing);
+      await tap(check());
 
       await tap(find.byTooltip('Day actions'));
       await tap(find.text('Set rest day'));
@@ -74,11 +75,13 @@ void main() {
       await tap(find.byTooltip('Day actions'));
       await tap(find.text('End Streak Freeze'));
       expect((await repository.read()).freezeActive, isFalse);
+      expect(find.text('Undo'), findsNothing);
 
       await tap(find.byType(NavigationDestination).at(2));
       await tap(find.byTooltip('Manage Read'));
       await tap(find.text('Archive tracker'));
       expect(find.text('No active trackers.'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
       await tap(find.text('Show archived'));
       await tap(find.byTooltip('History for Read'));
       expect(find.text('Done'), findsOneWidget);

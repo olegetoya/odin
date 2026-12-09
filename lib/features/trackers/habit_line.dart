@@ -19,6 +19,7 @@ class HabitLine extends StatefulWidget {
     required this.repository,
     this.compact = false,
     this.management,
+    this.onTrackersPage = false,
     super.key,
   });
 
@@ -28,6 +29,7 @@ class HabitLine extends StatefulWidget {
   final TrackerSnapshot data;
   final TrackerRepository repository;
   final bool compact;
+  final bool onTrackersPage;
   final Widget? management;
 
   @override
@@ -84,16 +86,15 @@ class _HabitLineState extends State<HabitLine> {
       semanticLabel: 'Complete ${tracker.title}',
       value: checked,
       onChanged: editable
-          ? (_) => runUndoableChange(
+          ? (_) => runChange(
               context,
-              'Entry updated',
               () => repository.toggleHabit(tracker.id, day, _completedToday),
-              repository.undo,
             )
           : null,
     );
     return TrackerCard(
       tracker: tracker,
+      onTrackersPage: widget.onTrackersPage,
       control: Row(
         mainAxisSize: MainAxisSize.min,
         children: [checkbox, ?streak],

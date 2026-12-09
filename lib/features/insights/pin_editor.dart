@@ -166,9 +166,6 @@ Future<void> pinChart(
   final messenger = ScaffoldMessenger.of(context);
   try {
     await config.addPin(pin);
-    if (messenger.mounted) {
-      messenger.showSnackBar(const SnackBar(content: Text('Pinned to Today')));
-    }
   } catch (_) {
     if (messenger.mounted) {
       messenger.showSnackBar(

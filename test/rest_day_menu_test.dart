@@ -79,8 +79,7 @@ void main() {
       await tap(find.text('Cancel rest day'));
       expect(find.text('Rest from tasks'), findsNothing);
       expect((await trackers.read()).conditions(tomorrow).rest, isNull);
-      await tap(find.text('Undo'));
-      expect(find.text('Rest from tasks'), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
 
       await select('7');
       expect(find.text('Rest from tasks'), findsOneWidget);

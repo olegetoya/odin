@@ -11,17 +11,23 @@ class TrackerCard extends StatelessWidget {
     this.actions,
     this.detail,
     this.stacked = false,
+    this.onTrackersPage = false,
     super.key,
   });
 
   final Tracker tracker;
   final Widget? control, actions, detail;
   final bool stacked;
+  final bool onTrackersPage;
   static const maxDesktopWidth = 530.0;
+  static const minTrackersPageHeight = 86.0;
 
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 6),
+    constraints: onTrackersPage
+        ? const BoxConstraints(minHeight: minTrackersPageHeight)
+        : null,
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     decoration: BoxDecoration(
       color: surface,

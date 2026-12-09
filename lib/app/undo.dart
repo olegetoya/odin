@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-Future<void> runUndoableChange(
-  BuildContext context,
+typedef UndoFeedback = ({
   String message,
-  Future<String?> Function() change,
-  Future<bool> Function(String) undo,
-) => showUndoableChange(ScaffoldMessenger.of(context), message, change, undo);
+  Future<bool> Function(String) restore,
+});
+
+Future<void> runChange(
+  BuildContext context,
+  Future<String?> Function() change, {
+  UndoFeedback? undo,
+}) => saveChange(ScaffoldMessenger.of(context), change, undo: undo);
 
 final _offers = Expando<_UndoOffer>();
 
@@ -51,15 +55,14 @@ class _UndoMessageState extends State<_UndoMessage> {
   Widget build(BuildContext context) => Text(widget.message);
 }
 
-Future<void> showUndoableChange(
+Future<void> saveChange(
   ScaffoldMessengerState messenger,
-  String message,
-  Future<String?> Function() change,
-  Future<bool> Function(String) undo,
-) async {
+  Future<String?> Function() change, {
+  UndoFeedback? undo,
+}) async {
   try {
     final operation = await change();
-    if (!messenger.mounted || operation == null) return;
+    if (!messenger.mounted || operation == null || undo == null) return;
     _offers[messenger]?.cancel();
     messenger.clearSnackBars();
     messenger.removeCurrentSnackBar();
@@ -67,7 +70,7 @@ Future<void> showUndoableChange(
     _offers[messenger] = offer;
     final controller = messenger.showSnackBar(
       SnackBar(
-        content: _UndoMessage(message, offer, () {
+        content: _UndoMessage(undo.message, offer, () {
           if (!offer.active || !messenger.mounted) return;
           offer.cancel();
           messenger.removeCurrentSnackBar();
@@ -79,7 +82,7 @@ Future<void> showUndoableChange(
             if (!offer.active || offer.elapsed.elapsed >= _undoWindow) return;
             offer.cancel();
             try {
-              if (await undo(operation)) return;
+              if (await undo.restore(operation)) return;
             } catch (_) {
               if (messenger.mounted) {
                 messenger.showSnackBar(

@@ -202,24 +202,24 @@ void main() {
   );
 
   testWidgets(
-    'Windows tracker grid caps widths and supports dragging between rows and columns',
+    'Windows tracker grid follows count and width limits, aligns rows and preserves drag order',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1000, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final repo = TrackerRepository(db, clock: () => today);
-      for (var index = 0; index < 5; index++) {
-        await repo.create(
-          TrackerDraft(
-            title: 'Tracker $index',
-            kind: index == 0 ? TrackerKind.daily : TrackerKind.weekly,
-            icon: TrackerIcon.fitness,
-            unit: TrackerUnit.unitless,
-            start: today,
-          ),
-        );
-      }
+      Future<String?> add(int index, TrackerKind kind) => repo.create(
+        TrackerDraft(
+          title: 'Tracker $index',
+          kind: kind,
+          icon: TrackerIcon.fitness,
+          unit: kind.units.first,
+          start: today,
+          limit: kind == TrackerKind.limit ? 25 : null,
+        ),
+      );
+      await add(0, TrackerKind.daily);
       await openApp(tester, db);
       Finder card(int index) => find.byWidgetPredicate(
         (widget) =>
@@ -241,7 +241,33 @@ void main() {
       expect(tester.getCenter(streak).dy, tester.getCenter(checkbox).dy);
       expect(find.textContaining('Best:'), findsNothing);
       await tap(tester, find.widgetWithText(ListTile, 'Trackers'));
+      expect(tester.getSize(card(0)).width, TrackerCard.maxDesktopWidth);
+      await add(1, TrackerKind.counter);
+      await add(2, TrackerKind.weekly);
+      await add(3, TrackerKind.boolean);
+      await add(4, TrackerKind.limit);
+      await tester.binding.setSurfaceSize(const Size(2200, 1000));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(card(0)).dx, tester.getTopLeft(card(4)).dx);
+      expect(tester.getSize(card(0)).height, tester.getSize(card(1)).height);
+      expect(tester.getSize(card(1)).width, TrackerCard.maxDesktopWidth);
+
+      await add(5, TrackerKind.numeric);
+      await tester.binding.setSurfaceSize(const Size(980, 1000));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(card(0)).dx, tester.getTopLeft(card(1)).dx);
+      await tester.binding.setSurfaceSize(const Size(1000, 1000));
+      await tester.pumpAndSettle();
       expect(tester.getTopLeft(card(0)).dy, tester.getTopLeft(card(1)).dy);
+      expect(tester.getSize(card(0)).height, tester.getSize(card(1)).height);
+      expect(tester.getSize(card(2)).height, tester.getSize(card(3)).height);
+      expect(
+        tester.getSize(card(2)).height,
+        greaterThan(tester.getSize(card(0)).height),
+      );
+      for (final index in [1, 4]) {
+        expect(tester.widget<TrackerCard>(card(index)).stacked, isFalse);
+      }
       expect(
         tester.getTopLeft(card(2)).dy,
         greaterThan(tester.getTopLeft(card(1)).dy),
@@ -261,10 +287,15 @@ void main() {
         'Tracker 3',
         'Tracker 0',
         'Tracker 4',
+        'Tracker 5',
       ]);
+      for (var index = 6; index < 10; index++) {
+        await add(index, TrackerKind.counter);
+      }
       await tester.binding.setSurfaceSize(const Size(2200, 1000));
       await tester.pumpAndSettle();
-      expect(tester.getTopLeft(card(1)).dy, tester.getTopLeft(card(3)).dy);
+      expect(tester.getTopLeft(card(1)).dy, tester.getTopLeft(card(2)).dy);
+      expect(tester.getTopLeft(card(3)).dx, tester.getTopLeft(card(1)).dx);
       expect(tester.getSize(card(1)).width, TrackerCard.maxDesktopWidth);
       expect(tester.takeException(), isNull);
     },

@@ -136,6 +136,9 @@ void main() {
       await tasks.add(today, [
         for (var i = 1; i < 7; i++) TaskDraft('Task $i'),
       ]);
+      await tasks.complete((await tasks.read()).on(today).first, true);
+      await tasks.add(DateTime(2026, 12, 1), [const TaskDraft('Earlier task')]);
+      await tasks.add(DateTime(2026, 12, 9), [const TaskDraft('Future task')]);
       for (var i = 1; i < 7; i++) {
         await repo.create(
           TrackerDraft(
@@ -148,8 +151,8 @@ void main() {
         );
       }
       await openApp(tester, db);
-      expect(find.text('Task 5'), findsOneWidget);
-      expect(find.text('Task 6'), findsNothing);
+      expect(find.text('Task 6'), findsOneWidget);
+      expect(find.text('Task 1'), findsNothing);
       expect(find.text('Tracker 5'), findsOneWidget);
       expect(find.text('Tracker 6'), findsNothing);
       expect(
@@ -168,6 +171,20 @@ void main() {
       final narrowCount = cells().evaluate().length;
       final board = tile(DashboardPanel.activity);
       final summary = tile(DashboardPanel.summary);
+      expect(tester.getSize(summary).width, 230);
+      expect(tester.getSize(board).height, tester.getSize(summary).height);
+      expect(find.text('1 / 6 tasks'), findsOneWidget);
+      expect(find.text('1 / 7 tasks'), findsOneWidget);
+      final bars = find.descendant(
+        of: summary,
+        matching: find.byType(LinearProgressIndicator),
+      );
+      expect(
+        tester
+            .widgetList<LinearProgressIndicator>(bars)
+            .map((bar) => bar.value),
+        [1 / 6, 1 / 7],
+      );
       expect(
         tester.getRect(board).right,
         lessThan(tester.getRect(summary).left),
@@ -187,6 +204,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1590, 850));
       await tester.pumpAndSettle();
       expect(cells().evaluate().length, greaterThan(narrowCount));
+      expect(tester.getSize(summary).width, 230);
+      expect(tester.getSize(board).height, tester.getSize(summary).height);
       expect(tester.getSize(newest), size);
       expect(
         tester.getRect(board).right,
@@ -197,6 +216,30 @@ void main() {
         lessThan(tester.getRect(summary).left),
       );
       expect(find.byType(TrackerCard), findsNWidgets(5));
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'Windows summary shows N/A and empty tracks when the plan is empty',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 650));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await openApp(tester, db);
+
+      final summary = tile(DashboardPanel.summary);
+      Finder inside(Finder matching) =>
+          find.descendant(of: summary, matching: matching);
+      expect(inside(find.text('N/A')), findsNWidgets(2));
+      expect(inside(find.text('0 / 0 tasks')), findsNWidgets(2));
+      expect(inside(find.byType(LinearProgressIndicator)), findsNothing);
+      expect(
+        tester.getSize(summary).height,
+        tester.getSize(tile(DashboardPanel.activity)).height,
+      );
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),

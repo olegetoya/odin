@@ -212,7 +212,6 @@ class _DailyFormState extends State<_DailyForm> {
                     value: task.done,
                     onChanged: (value) => actions.run(
                       context,
-                      'Task updated',
                       () => widget.workspace.tasks.complete(task, value!),
                     ),
                   ),

@@ -75,10 +75,5 @@ Future<void> changeStreakFreeze(
     );
     if (!context.mounted || reason == null) return;
   }
-  await runUndoableChange(
-    context,
-    enabled ? 'Streak Freeze active' : 'Habits resume tomorrow',
-    () => repository.setFreeze(enabled, reason: reason),
-    repository.undo,
-  );
+  await runChange(context, () => repository.setFreeze(enabled, reason: reason));
 }

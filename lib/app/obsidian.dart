@@ -93,12 +93,14 @@ class Panel extends StatelessWidget {
     this.child, {
     this.detail,
     this.titleAction,
+    this.expandContent = false,
     super.key,
   });
   final String title;
   final String? detail;
   final Widget child;
   final Widget? titleAction;
+  final bool expandContent;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +109,7 @@ class Panel extends StatelessWidget {
       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
     );
     final action = titleAction;
+    final content = Material(type: MaterialType.transparency, child: child);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(inset),
@@ -141,7 +144,7 @@ class Panel extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Material(type: MaterialType.transparency, child: child),
+          if (expandContent) Expanded(child: content) else content,
         ],
       ),
     );

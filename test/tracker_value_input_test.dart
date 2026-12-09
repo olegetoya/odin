@@ -119,8 +119,7 @@ void main() {
         expect(await value(kind), isNull);
         expect(tester.widget<Checkbox>(check).value, isFalse);
       }
-      await tap(find.text('Undo'));
-      expect(await value(TrackerKind.weekly), isTrue);
+      expect(find.text('Undo'), findsNothing);
 
       await type(TrackerKind.numeric, '0');
       expect(await value(TrackerKind.numeric), 0);
@@ -142,12 +141,16 @@ void main() {
       await tester.tap(minus);
       await tester.pumpAndSettle();
       expect(await value(TrackerKind.counter), 11);
+      expect(find.text('Undo'), findsNothing);
       expect(tester.getCenter(plus).dx, plusX);
       expect(tester.getCenter(minus).dx, minusX);
       await tap(find.byTooltip('Value actions for counter'));
       await tap(find.text('Clear value'));
       expect(await value(TrackerKind.counter), isNull);
       expect(tester.getCenter(plus).dx, plusX);
+      expect(find.text('Value cleared'), findsOneWidget);
+      await tap(find.text('Undo'));
+      expect(await value(TrackerKind.counter), 11);
 
       final duration = inside(TrackerKind.duration, find.byType(Slider));
       await tap(duration);

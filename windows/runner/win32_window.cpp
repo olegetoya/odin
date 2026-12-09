@@ -18,7 +18,7 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
-constexpr int kMinWidth = 1000;
+constexpr int kMinWidth = 1100;
 constexpr int kMinHeight = 650;
 constexpr const wchar_t kPlacementKey[] = L"Software\\ODIN\\Window";
 

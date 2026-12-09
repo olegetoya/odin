@@ -422,21 +422,39 @@ class _TodayPageState extends State<TodayPage> {
   Widget _windowsDashboard(DateTime today) => Column(
     spacing: OdinLayout.gap,
     children: [
-      Row(
-        key: const ValueKey('Windows first dashboard row'),
-        spacing: OdinLayout.gap,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final (panel, flex) in [
-            (DashboardPanel.activity, 2),
-            (DashboardPanel.summary, 1),
-          ])
-            Expanded(
-              key: ValueKey(panel),
-              flex: flex,
-              child: _panel(panel, today),
+      LayoutBuilder(
+        builder: (context, box) {
+          const summaryWidth = 230.0;
+          final boardWidth = box.maxWidth - summaryWidth - OdinLayout.gap;
+          return IntrinsicHeight(
+            child: Row(
+              key: const ValueKey('Windows first dashboard row'),
+              spacing: OdinLayout.gap,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  key: const ValueKey(DashboardPanel.activity),
+                  child: ActivityBoard(
+                    widget.facts.tasks,
+                    today,
+                    widget.openDay,
+                    fitWeeks: true,
+                    availableWidth: boardWidth,
+                  ),
+                ),
+                SizedBox(
+                  key: const ValueKey(DashboardPanel.summary),
+                  width: summaryWidth,
+                  child: Summary(
+                    Statistics.cached(widget.facts, widget.now),
+                    vertical: true,
+                    expand: true,
+                  ),
+                ),
+              ],
             ),
-        ],
+          );
+        },
       ),
       Row(
         spacing: OdinLayout.gap,
@@ -466,8 +484,7 @@ class _TodayPageState extends State<TodayPage> {
         key: ValueKey((TodayTrackers, today)),
       ),
       DashboardPanel.summary => Summary(
-        facts.tasks,
-        today,
+        Statistics.cached(facts, now),
         vertical: OdinLayout.windows,
       ),
       DashboardPanel.activity => ActivityBoard(

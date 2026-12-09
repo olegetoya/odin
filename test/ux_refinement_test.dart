@@ -170,14 +170,25 @@ void main() {
           ),
         ),
       );
-      Future<void> change(String id) async {
-        await showUndoableChange(messenger, id, () async => id, (id) async {
-          undone.add(id);
-          return true;
-        });
+      Future<void> change(String id, {bool offerUndo = true}) async {
+        await saveChange(
+          messenger,
+          () async => id,
+          undo: offerUndo
+              ? (
+                  message: id,
+                  restore: (id) async {
+                    undone.add(id);
+                    return true;
+                  },
+                )
+              : null,
+        );
         await tester.pumpAndSettle();
       }
 
+      await change('Quiet', offerUndo: false);
+      expect(find.byType(SnackBar), findsNothing);
       await change('First');
       final staleAction = tester
           .widget<SnackBarAction>(find.byType(SnackBarAction))
@@ -186,6 +197,8 @@ void main() {
       expect(find.text('First'), findsNothing);
       staleAction();
       expect(undone, isEmpty);
+      await change('Independent', offerUndo: false);
+      expect(find.text('Second'), findsOneWidget);
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
       expect(undone, ['Second']);
@@ -199,6 +212,12 @@ void main() {
       expect(find.text('Undo'), findsNothing);
       expiredAction();
       expect(undone, ['Second']);
+      await saveChange(messenger, () async => throw StateError('failed'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not save the change. Try again.'),
+        findsOneWidget,
+      );
     },
   );
 

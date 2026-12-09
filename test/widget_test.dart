@@ -91,6 +91,7 @@ void main() {
       await tester.pump();
       await tap(find.text('Add tasks'));
       expect(find.text('0 / 2'), findsOneWidget);
+      expect(find.text('Tasks added'), findsOneWidget);
       expect(find.byTooltip('Hold and drag to reorder'), findsNothing);
       await tap(find.text('Calendar'));
       final secondHandle = find.byTooltip('Hold and drag to reorder').last;
@@ -112,6 +113,7 @@ void main() {
         matching: find.byType(ListTile),
       );
       await tap(find.descendant(of: check, matching: find.byType(Checkbox)));
+      expect(find.text('Tasks added'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('First')).dy,
         lessThan(tester.getTopLeft(find.text('Second')).dy),

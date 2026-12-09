@@ -21,6 +21,8 @@ class TrackerRow extends StatelessWidget {
     this.showHabitStats = true,
     this.actions = const [],
     this.handle,
+    this.onTrackersPage = false,
+    this.cardWidth,
     super.key,
   });
 
@@ -32,6 +34,12 @@ class TrackerRow extends StatelessWidget {
   final bool showHabitStats;
   final List<TrackerAction> actions;
   final Widget? handle;
+  final bool onTrackersPage;
+  final double? cardWidth;
+
+  static const _counterWidth = 178.0;
+  static const _inlineWithHandle = 192.0;
+  static const minDesktopColumnWidth = _counterWidth + _inlineWithHandle;
 
   bool get editable => tracker.covers(day) && !day.isAfter(today);
 
@@ -39,20 +47,18 @@ class TrackerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = data.value(tracker, day);
     final messenger = ScaffoldMessenger.of(context);
-    Future<void> save(Object? next) => showUndoableChange(
-      messenger,
-      'Entry updated',
-      () => repository.setValue(tracker.id, day, next),
-      repository.undo,
-    );
+    Future<void> save(Object? next) =>
+        saveChange(messenger, () => repository.setValue(tracker.id, day, next));
     final menu = [
       ...actions,
       if (editable && !tracker.kind.checkable)
         (
           label: 'Clear value',
-          run: () {
-            save(null);
-          },
+          run: () => saveChange(
+            messenger,
+            () => repository.setValue(tracker.id, day, null),
+            undo: (message: 'Value cleared', restore: repository.undo),
+          ),
         ),
     ];
     final trailing = menu.isEmpty && handle == null
@@ -87,6 +93,7 @@ class TrackerRow extends StatelessWidget {
         repository: repository,
         management: trailing,
         compact: compact || !showHabitStats,
+        onTrackersPage: onTrackersPage,
       );
     }
     Widget input(TrackerSnapshot snapshot) => TrackerValueInput(
@@ -95,22 +102,17 @@ class TrackerRow extends StatelessWidget {
       value: snapshot.value(tracker, day),
       limit: snapshot.goal(tracker, day)?.limit,
       onSave: save,
-      onToggle: () => showUndoableChange(
+      onToggle: () =>
+          saveChange(messenger, () => repository.toggle(tracker.id, day)),
+      onAdjust: (delta) => saveChange(
         messenger,
-        'Entry updated',
-        () => repository.toggle(tracker.id, day),
-        repository.undo,
-      ),
-      onAdjust: (delta) => showUndoableChange(
-        messenger,
-        'Count updated',
         () => repository.increment(tracker.id, day, delta),
-        repository.undo,
       ),
     );
     if (!editable) {
       return TrackerCard(
         tracker: tracker,
+        onTrackersPage: onTrackersPage,
         actions: trailing,
         detail: Text(
           !tracker.covers(day)
@@ -120,75 +122,77 @@ class TrackerRow extends StatelessWidget {
         ),
       );
     }
-    return LayoutBuilder(
-      builder: (context, box) {
-        final kind = tracker.kind;
-        final width = switch (kind) {
-          TrackerKind.boolean => 44.0,
-          TrackerKind.numeric => 124.0,
-          TrackerKind.counter || TrackerKind.limit => 178.0,
-          TrackerKind.time => 103.0,
-          TrackerKind.rating => 188.0,
-          TrackerKind.duration || TrackerKind.text => 228.0,
-          _ => 148.0,
-        };
-        // Reserve space for the title, icon and both possible trailing actions.
-        final fits = box.maxWidth >= width + (handle == null ? 154 : 192);
-        final modal =
-            compact &&
-            kind != TrackerKind.boolean &&
-            kind != TrackerKind.time &&
-            (kind == TrackerKind.text || !fits);
-        final control = modal
-            ? ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 105),
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                  ),
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: Text(tracker.title),
-                      scrollable: true,
-                      content: SizedBox(
-                        width: 290,
-                        child: StreamBuilder(
-                          stream: repository.watch(),
-                          initialData: data,
-                          builder: (context, snapshot) =>
-                              input(snapshot.data ?? data),
-                        ),
+    Widget card(double availableWidth) {
+      final kind = tracker.kind;
+      final width = switch (kind) {
+        TrackerKind.boolean => 44.0,
+        TrackerKind.numeric => 124.0,
+        TrackerKind.counter || TrackerKind.limit => _counterWidth,
+        TrackerKind.time => 103.0,
+        TrackerKind.rating => 188.0,
+        TrackerKind.duration || TrackerKind.text => 228.0,
+        _ => 148.0,
+      };
+      // Reserve space for the title, icon and both possible trailing actions.
+      final fits =
+          availableWidth >= width + (handle == null ? 154 : _inlineWithHandle);
+      final modal =
+          compact &&
+          kind != TrackerKind.boolean &&
+          kind != TrackerKind.time &&
+          (kind == TrackerKind.text || !fits);
+      final control = modal
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 105),
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                ),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: Text(tracker.title),
+                    scrollable: true,
+                    content: SizedBox(
+                      width: 290,
+                      child: StreamBuilder(
+                        stream: repository.watch(),
+                        initialData: data,
+                        builder: (context, snapshot) =>
+                            input(snapshot.data ?? data),
                       ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Done'),
-                        ),
-                      ],
                     ),
-                  ),
-                  child: Text(
-                    value == null
-                        ? 'Set value'
-                        : trackerValue(context, tracker, value),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Done'),
+                      ),
+                    ],
                   ),
                 ),
-              )
-            : SizedBox(
-                width: width.clamp(0, box.maxWidth - 22),
-                child: input(data),
-              );
-        return TrackerCard(
-          tracker: tracker,
-          control: control,
-          actions: trailing,
-          stacked:
-              !modal && !kind.checkable && kind != TrackerKind.time && !fits,
-        );
-      },
-    );
+                child: Text(
+                  value == null
+                      ? 'Set value'
+                      : trackerValue(context, tracker, value),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            )
+          : SizedBox(
+              width: width.clamp(0, availableWidth - 22),
+              child: input(data),
+            );
+      return TrackerCard(
+        tracker: tracker,
+        onTrackersPage: onTrackersPage,
+        control: control,
+        actions: trailing,
+        stacked: !modal && !kind.checkable && kind != TrackerKind.time && !fits,
+      );
+    }
+
+    if (cardWidth case final width?) return card(width);
+    return LayoutBuilder(builder: (_, box) => card(box.maxWidth));
   }
 }

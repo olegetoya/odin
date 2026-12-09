@@ -17,9 +17,15 @@ class TaskActions {
 
   Future<void> run(
     BuildContext context,
-    String message,
-    Future<String?> Function() change,
-  ) => runUndoableChange(context, message, change, repository.undo);
+    Future<String?> Function() change, {
+    String? undoMessage,
+  }) => runChange(
+    context,
+    change,
+    undo: undoMessage == null
+        ? null
+        : (message: undoMessage, restore: repository.undo),
+  );
 
   Future<void> move(BuildContext context, DateTime day, Set<String> ids) async {
     final target = await pickDay(
@@ -30,7 +36,11 @@ class TaskActions {
       shortcutsFrom: repository.today,
     );
     if (!context.mounted || target == null || target == day) return;
-    await run(context, 'Tasks moved', () => repository.move(day, target, ids));
+    await run(
+      context,
+      () => repository.move(day, target, ids),
+      undoMessage: ids.length == 1 ? 'Task moved' : 'Tasks moved',
+    );
   }
 }
 
@@ -67,7 +77,6 @@ class _TaskPanelState extends State<TaskPanel> {
     if (!mounted || draft == null) return;
     await widget.actions.run(
       context,
-      task == null ? 'Task added' : 'Task updated',
       () => task == null ? repo.add(day, [draft]) : repo.edit(task, draft),
     );
   }
@@ -77,8 +86,8 @@ class _TaskPanelState extends State<TaskPanel> {
     if (mounted && drafts != null) {
       await widget.actions.run(
         context,
-        'Tasks added',
         () => repo.add(day, drafts),
+        undoMessage: drafts.length > 1 ? 'Tasks added' : null,
       );
     }
   }
@@ -91,7 +100,7 @@ class _TaskPanelState extends State<TaskPanel> {
       exclude: day,
     );
     if (!mounted || source == null) return;
-    await widget.actions.run(context, 'Plan copied', () async {
+    await widget.actions.run(context, () async {
       final result = await repo.copy(source, day);
       if (mounted && result == null) {
         ScaffoldMessenger.of(
@@ -99,7 +108,7 @@ class _TaskPanelState extends State<TaskPanel> {
         ).showSnackBar(const SnackBar(content: Text('No tasks on that date.')));
       }
       return result;
-    });
+    }, undoMessage: 'Plan copied');
   }
 
   void endSelection() => setState(() {
@@ -187,8 +196,8 @@ class _TaskPanelState extends State<TaskPanel> {
                           endSelection();
                           widget.actions.run(
                             context,
-                            'Tasks deleted',
                             () => repo.delete(day, pickedIds),
+                            undoMessage: 'Tasks deleted',
                           );
                         },
                   child: const Text('Delete selected'),
@@ -257,7 +266,6 @@ class _TaskPanelState extends State<TaskPanel> {
                     .length;
                 widget.actions.run(
                   context,
-                  'Order updated',
                   () => repo.reorder(day, task.id, index, sameStart: true),
                 );
               },
@@ -300,11 +308,7 @@ class _TaskPanelState extends State<TaskPanel> {
               () => value! ? selected.add(task.id) : selected.remove(task.id),
             );
           } else {
-            widget.actions.run(
-              context,
-              'Task updated',
-              () => repo.complete(task, value!),
-            );
+            widget.actions.run(context, () => repo.complete(task, value!));
           }
         },
       ),
@@ -348,8 +352,8 @@ class _TaskPanelState extends State<TaskPanel> {
                       case 'delete':
                         widget.actions.run(
                           context,
-                          'Task deleted',
                           () => repo.delete(day, {task.id}),
+                          undoMessage: 'Task deleted',
                         );
                     }
                   },
