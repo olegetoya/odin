@@ -1,24 +1,24 @@
 # Statistics & Goals · 11 декабря 2026
 
-- База этапа — \`bd98951\` и фактическое рабочее дерево. Сохранены пять стандартных панелей аналитики, Widget settings, обратимое размещение, отчёты, архив трекеров, общий tooltip, Activity Board, прямой ввод Android Counter и Limit. Key metrics, Advanced settings и Yes/No уже отсутствовали. В исходниках оставались Combined sources, включая редактор и сохранённые определения.
+- База этапа — `bd98951` и фактическое рабочее дерево. Сохранены пять стандартных панелей аналитики, Widget settings, обратимое размещение, отчёты, архив трекеров, общий tooltip, Activity Board, прямой ввод Android Counter и Limit. Key metrics, Advanced settings и Yes/No уже отсутствовали. В исходниках оставались Combined sources, включая редактор и сохранённые определения.
 - Statistics сохраняет прежние ключи раскладки. Create custom analysis использует шесть фиксированных плиток, общий источник для Period comparison, расчёт с учётом Group by и Running total внутри Line chart. После удаления Text осталось 22 пресета. Исторический Limit, Moving average и основной ряд имеют независимые стили. Карточка стрика использует существующее пламя.
 - Goals заменяет прежнюю вкладку Progress и использует общие галерею, редактор и сетку. В каталоге 20 вариантов. Факты, локальные даты, срок и направление определяют статус. Истёкшие цели можно продлить или архивировать. Активные закрепления Today и Statistics ссылаются на исходную цель. Архив сохраняет результат и снимает активные размещения.
 - SQLite v13 удаляет только Text и зависимые данные, несовместимые определения и Combined sources. Сохранённые cumulative и совместимые heatmap становятся Line chart с Running total и Activity Board. В смешанном Period comparison остаются допустимые строки. SQLite v14 переносит цели отдельно, сохраняя ID, фиксированные даты, целевое значение, отображение и ссылки. Для прежних целей с относительным периодом границы фиксируются по дате миграции. Несовместимый Last recorded value показывается в архиве с причиной.
 
 ## Проверки Statistics & Goals
 
-- \`dart format lib test\` завершён. \`flutter analyze --no-pub\` без замечаний. \`flutter test --no-pub\` — 164 теста прошли. Проверены допустимые визуализации, пресеты, смена состава Period comparison, Limit и Running total, семантические цвета, ввод длительности, 48 часов, коррекция истории, продление, фиксированный бюджет, архив и миграция с повторным открытием.
-- Копии Windows Development, Windows Production и Android Development обновились с v12 до v14. \`PRAGMA integrity_check\` вернула \`ok\`, \`foreign_key_check\` не вернула нарушений. Данные оставшихся трекеров, задачи, отчёты и локальные настройки совпали с исходными копиями. Удалено по одному Text в Windows Development и Android Development. В Windows Development одна прежняя цель сохранена отдельно. Синтетическая v12 с тремя прежними целями проверена на двух платформах. Чистые базы и повторное открытие проверены тестами.
-- Изолированные Windows Development Profile и Production Release запущены. Проверены окна 1100, 1448 и 1580 логических пикселей. Проверены Statistics и стандартный Completed tasks, галерея, редактор с ограниченными плитками, Silver с порогом и Moving average, Goals и архив. Android 13 x86_64 запущен под отдельным QA-пользователем. Проверены ширины 343, 360, 393 и 411 px с текстом 100% и 130%, включая исправление переноса Statistics на 343 px. Скриншоты синтетического набора в \`%TEMP%/odin-statistics-goals-qa\`. Физический POCO X4 Pro и системное масштабирование текста Windows не проверялись.
-- Сборки произведены со входными точками \`lib/main_dev.dart\` и \`lib/main.dart\`. Windows требует файлы рядом с \`odin.exe\`, включая приложение в \`data/app.so\`.
+- `dart format lib test` завершён. `flutter analyze --no-pub` без замечаний. `flutter test --no-pub` — 164 теста прошли. Проверены допустимые визуализации, пресеты, смена состава Period comparison, Limit и Running total, семантические цвета, ввод длительности, 48 часов, коррекция истории, продление, фиксированный бюджет, архив и миграция с повторным открытием.
+- Копии Windows Development, Windows Production и Android Development обновились с v12 до v14. `PRAGMA integrity_check` вернула `ok`, `foreign_key_check` не вернула нарушений. Данные оставшихся трекеров, задачи, отчёты и локальные настройки совпали с исходными копиями. Удалено по одному Text в Windows Development и Android Development. В Windows Development одна прежняя цель сохранена отдельно. Синтетическая v12 с тремя прежними целями проверена на двух платформах. Чистые базы и повторное открытие проверены тестами.
+- Изолированные Windows Development Profile и Production Release запущены. Проверены окна 1100, 1448 и 1580 логических пикселей. Проверены Statistics и стандартный Completed tasks, галерея, редактор с ограниченными плитками, Silver с порогом и Moving average, Goals и архив. Android 13 x86_64 запущен под отдельным QA-пользователем. Проверены ширины 343, 360, 393 и 411 px с текстом 100% и 130%, включая исправление переноса Statistics на 343 px. Скриншоты синтетического набора в `%TEMP%/odin-statistics-goals-qa`. Физический POCO X4 Pro и системное масштабирование текста Windows не проверялись.
+- Сборки произведены со входными точками `lib/main_dev.dart` и `lib/main.dart`. Windows требует файлы рядом с `odin.exe`, включая приложение в `data/app.so`.
 
 | Артефакт | SHA-256 |
 | --- | --- |
-| \`build/windows/x64/runner/Profile/odin.exe\` | \`18B38BAF1A59822302A80409640EC97B8F61EAE44191081C3B69965B2CEF5375\` |
-| \`build/windows/x64/runner/Profile/data/app.so\` | \`08A77582DF3B7F25ADD842C276E7BEE0EDBE203CC445979F3F934C3F4F3A060A\` |
-| \`build/windows/x64/runner/Release/odin.exe\` | \`9571961646962A07A8FD2AD62C3EF14D9B114E832F096F1FE5CE36A9391038A4\` |
-| \`build/windows/x64/runner/Release/data/app.so\` | \`6FA025A2BF396C1F7BF7B6B30BADD6A45DBC37A18410F1730A0B8502BF8179E5\` |
-| \`build/app/outputs/flutter-apk/app-development-debug.apk\` | \`54406E6FB13E4E60598E6D6384543D9A372BE6EC17741A37D906DD8BC958B55F\` |
+| `build/windows/x64/runner/Profile/odin.exe` | `18B38BAF1A59822302A80409640EC97B8F61EAE44191081C3B69965B2CEF5375` |
+| `build/windows/x64/runner/Profile/data/app.so` | `08A77582DF3B7F25ADD842C276E7BEE0EDBE203CC445979F3F934C3F4F3A060A` |
+| `build/windows/x64/runner/Release/odin.exe` | `9571961646962A07A8FD2AD62C3EF14D9B114E832F096F1FE5CE36A9391038A4` |
+| `build/windows/x64/runner/Release/data/app.so` | `6FA025A2BF396C1F7BF7B6B30BADD6A45DBC37A18410F1730A0B8502BF8179E5` |
+| `build/app/outputs/flutter-apk/app-development-debug.apk` | `54406E6FB13E4E60598E6D6384543D9A372BE6EC17741A37D906DD8BC958B55F` |
 
 # Android Tracker UI · 11 декабря 2026
 
