@@ -227,16 +227,20 @@ class OdinDatabase extends GeneratedDatabase {
     [
       'DROP TRIGGER archive_legacy_boolean_insert',
       'DROP TRIGGER archive_legacy_boolean_update',
-      r"""DELETE FROM tracker_events WHERE
+      r"""CREATE TEMP TABLE retired_tracker_events AS
+         SELECT operation_id, entity, record_id FROM tracker_events WHERE
          (entity = 'tracker' AND record_id IN (SELECT id FROM trackers WHERE kind = 'boolean'))
          OR (entity IN ('entry', 'goal') AND
-           (SELECT id FROM trackers WHERE kind = 'boolean' AND
-            id = json_extract(tracker_events.after_json, '$.tracker_id')) IS NOT NULL)""",
-      """UPDATE sync_outbox SET undoes = NULL WHERE undoes IN
-         (SELECT id FROM sync_outbox WHERE kind LIKE 'tracker.%'
-          AND NOT EXISTS (SELECT 1 FROM tracker_events WHERE operation_id = sync_outbox.id))""",
-      """DELETE FROM sync_outbox WHERE kind LIKE 'tracker.%'
-         AND NOT EXISTS (SELECT 1 FROM tracker_events WHERE operation_id = sync_outbox.id)""",
+           json_extract(after_json, '$.tracker_id') IN (SELECT id FROM trackers WHERE kind = 'boolean'))""",
+      """DELETE FROM tracker_events WHERE (operation_id, entity, record_id) IN
+         (SELECT operation_id, entity, record_id FROM retired_tracker_events)""",
+      """DELETE FROM retired_tracker_events
+         WHERE operation_id IN (SELECT operation_id FROM tracker_events)""",
+      """UPDATE sync_outbox SET undoes = NULL
+         WHERE undoes IN (SELECT operation_id FROM retired_tracker_events)""",
+      """DELETE FROM sync_outbox
+         WHERE id IN (SELECT operation_id FROM retired_tracker_events)""",
+      'DROP TABLE retired_tracker_events',
       ...[
         for (final table in ['tracker_entries', 'tracker_goal_versions'])
           "DELETE FROM $table WHERE tracker_id IN (SELECT id FROM trackers WHERE kind = 'boolean')",
@@ -330,8 +334,9 @@ class OdinDatabase extends GeneratedDatabase {
       if (pin is! Map ||
           !(trackers.contains(pin['tracker']) ||
               trackers.contains(pin['trackerId']) ||
-              removedDefinitions.contains(pin['definition'])))
+              removedDefinitions.contains(pin['definition']))) {
         return false;
+      }
       return true;
     });
     for (final entry in preferences.entries) {

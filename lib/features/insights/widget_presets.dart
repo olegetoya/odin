@@ -122,3 +122,14 @@ List<WidgetPreset> trackerPresets(WidgetSource source) {
         item,
   ];
 }
+
+bool isCanonicalWidgetPreset(
+  AnalyticsWidgetDefinition definition,
+  WidgetSource? source,
+) =>
+    source != null &&
+    trackerPresets(source).any(
+      (preset) =>
+          definition.presetKey ==
+          '${source.id}:${preset.view.name}:${preset.measure.name}',
+    );

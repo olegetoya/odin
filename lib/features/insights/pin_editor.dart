@@ -13,6 +13,7 @@ import 'analytics_widget_card.dart';
 import 'analytics_widget_editor.dart';
 import 'charts.dart';
 import 'statistics.dart';
+import 'widget_presets.dart';
 
 Future<void> pinChart(
   BuildContext context,
@@ -240,7 +241,14 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
                 pin,
                 definitions,
                 snapshot.data?.computed ?? const [],
-                widget.editing ? _actions(pins, index, definitions) : null,
+                widget.editing
+                    ? _actions(
+                        pins,
+                        index,
+                        definitions,
+                        snapshot.data?.computed ?? const [],
+                      )
+                    : null,
               ),
             ),
       ]);
@@ -438,10 +446,46 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     }
   }
 
+  Future<void> _editPinnedWidget(
+    ChartPin pin,
+    AnalyticsWidgetDefinition definition,
+    List<ComputedSource> computed,
+  ) async {
+    final stats = widget.statistics;
+    final edit = await editAnalyticsWidget(
+      context,
+      stats,
+      pin.resolve(definition, stats),
+      pin.effectivePeriod(definition),
+      existing: definition,
+      todayPin: pin,
+      fixedPresetCalculation: isCanonicalWidgetPreset(
+        definition,
+        resolveWidgetSource(stats, definition.sourceId, computed),
+      ),
+      computed: computed,
+    );
+    if (!mounted || edit == null) return;
+    setState(() => busy = true);
+    try {
+      await widget.config.saveWidget(edit.definition);
+      if (mounted) setState(() => loading = _load());
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not update pinned widget.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Widget _actions(
     List<ChartPin> pins,
     int index,
     List<AnalyticsWidgetDefinition> definitions,
+    List<ComputedSource> computed,
   ) {
     final pin = pins[index];
     final definition = _definition(pin, definitions);
@@ -453,15 +497,21 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       enabled: !busy,
       itemBuilder: (_) => [
         if (definition != null)
+          PopupMenuItem(
+            value: 'settings',
+            child: Text(
+              definition.view == WidgetView.goal
+                  ? 'Goal settings'
+                  : 'Widget settings',
+            ),
+          ),
+        if (definition != null)
           const PopupMenuItem(
             value: 'placement',
             child: Text('Edit Today placement'),
           ),
         if (definition == null)
-          const PopupMenuItem(
-            value: 'repair',
-            child: Text('Edit pinned widget'),
-          ),
+          const PopupMenuItem(value: 'repair', child: Text('Widget settings')),
         for (final width in PanelWidth.values)
           if (definition == null ||
               definition.view == WidgetView.metric ||
@@ -496,6 +546,9 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           case 'later':
             next[later] = pin;
             next[index] = pins[later];
+          case 'settings':
+            await _editPinnedWidget(pin, definition!, computed);
+            return;
           case 'repair':
             await _editLegacyPin(pin);
             return;

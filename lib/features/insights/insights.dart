@@ -615,15 +615,11 @@ class _InsightsPageState extends State<InsightsPage> {
     );
   }
 
-  bool _isCanonicalPreset(AnalyticsWidgetDefinition definition) {
-    final source = resolveWidgetSource(stats, definition.sourceId, computed);
-    if (source == null) return false;
-    return trackerPresets(source).any(
-      (preset) =>
-          definition.presetKey ==
-          '${source.id}:${preset.view.name}:${preset.measure.name}',
-    );
-  }
+  bool _isCanonicalPreset(AnalyticsWidgetDefinition definition) =>
+      isCanonicalWidgetPreset(
+        definition,
+        resolveWidgetSource(stats, definition.sourceId, computed),
+      );
 
   List<GalleryEntry> _sourceTemplates(WidgetSource source) => [
     for (final preset in trackerPresets(source))
@@ -775,6 +771,7 @@ class _InsightsPageState extends State<InsightsPage> {
     ChartKind? chart,
     WidgetView? view,
     AnalyticsWidgetDefinition? existing,
+    WidgetPlacement? placement,
     bool directPin = false,
   }) async {
     if (saving) return;
@@ -787,6 +784,8 @@ class _InsightsPageState extends State<InsightsPage> {
       chart: chart,
       initialView: view,
       existing: existing,
+      placement: placement,
+      fixedPresetCalculation: existing == null || _isCanonicalPreset(existing),
       directPin: directPin,
       computed: computed,
       editCombined: _saveCombined,
@@ -819,6 +818,8 @@ class _InsightsPageState extends State<InsightsPage> {
         definition,
         placeOnWindows: place ? OdinLayout.windows : null,
         pin: pin,
+        updatePlacement: edit.placement,
+        placementOnWindows: OdinLayout.windows,
       ),
     );
   }
@@ -1023,6 +1024,7 @@ class _InsightsPageState extends State<InsightsPage> {
             placement.effectivePeriod(definition, period),
             placementPeriod: placement.period,
             placementRange: placement.range,
+            followsPage: placement.followPage,
             computed: computed,
             actions: menu,
             openDay: widget.openDay,
@@ -1067,7 +1069,14 @@ class _InsightsPageState extends State<InsightsPage> {
       enabled: !saving,
       itemBuilder: (_) => [
         if (!editing) ...[
-          const PopupMenuItem(value: 'edit', child: Text('Edit widget')),
+          PopupMenuItem(
+            value: 'edit',
+            child: Text(
+              definition.view == WidgetView.goal
+                  ? 'Goal settings'
+                  : 'Widget settings',
+            ),
+          ),
           const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
           const PopupMenuItem(value: 'expand', child: Text('Expand')),
           if (pin == null)
@@ -1089,17 +1098,8 @@ class _InsightsPageState extends State<InsightsPage> {
               checked: placement.width == width,
               child: Text(width.label),
             ),
-          if (definition.view != WidgetView.goal)
-            const PopupMenuItem(
-              value: 'period',
-              child: Text('Set placement period'),
-            ),
           ..._moveMenu(id),
         ],
-        PopupMenuItem(
-          value: 'hide',
-          child: Text(placement.hidden ? 'Show widget' : 'Hide widget'),
-        ),
         const PopupMenuItem(
           value: 'remove',
           child: Text('Remove from Overview'),
@@ -1108,7 +1108,7 @@ class _InsightsPageState extends State<InsightsPage> {
       onSelected: (action) async {
         switch (action) {
           case 'edit':
-            await _editWidget(existing: definition);
+            await _editWidget(existing: definition, placement: placement);
           case 'duplicate':
             await _writeWidgets(
               () => config.saveWidget(
@@ -1145,6 +1145,7 @@ class _InsightsPageState extends State<InsightsPage> {
                   placement.effectivePeriod(definition, period),
                   placementPeriod: placement.period,
                   placementRange: placement.range,
+                  followsPage: placement.followPage,
                   computed: computed,
                   openDay: (date) {
                     Navigator.pop(context);
@@ -1159,21 +1160,14 @@ class _InsightsPageState extends State<InsightsPage> {
                 ],
               ),
             );
-          case 'period':
-            final result = await chooseOverviewPeriod(context, placement);
-            if (!mounted || result == null || draftPlacements == null) return;
-            final next = [...current]..[index] = result;
-            await _changePlacements(next);
           case 'earlier':
           case 'later':
             _moveOverview(id, action == 'earlier' ? -1 : 1);
           default:
             final next = [...current];
             switch (action) {
-              case 'hide':
-                next[index] = placement.copyWith(hidden: !placement.hidden);
               case 'remove':
-                next.removeAt(index);
+                next[index] = placement.copyWith(hidden: true);
               default:
                 next[index] = placement.copyWith(
                   width: PanelWidth.values.byName(action),
@@ -1366,7 +1360,7 @@ class _InsightsPageState extends State<InsightsPage> {
       const PopupMenuItem(value: 'expand', child: Text('Expand')),
       if (panel == AnalyticsPanel.completedTrend)
         const PopupMenuItem(value: 'pin', child: Text('Pin to Today')),
-      const PopupMenuItem(value: 'hide', child: Text('Hide widget')),
+      const PopupMenuItem(value: 'remove', child: Text('Remove from Overview')),
     ],
     onSelected: (action) async {
       switch (action) {
@@ -1397,7 +1391,7 @@ class _InsightsPageState extends State<InsightsPage> {
               ],
             ),
           );
-        case 'hide':
+        case 'remove':
           final current = saved ?? (await loading).tiles;
           if (!mounted) return;
           try {

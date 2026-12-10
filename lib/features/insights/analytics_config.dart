@@ -165,13 +165,14 @@ class WidgetPlacement {
     required this.id,
     required this.width,
     this.hidden = false,
+    this.followPage = false,
     this.period,
     this.range,
   });
 
   final String id;
   final PanelWidth width;
-  final bool hidden;
+  final bool hidden, followPage;
   final StatsPeriod? period;
   final DateSpan? range;
 
@@ -188,41 +189,49 @@ class WidgetPlacement {
         id: id,
         width: width ?? this.width,
         hidden: hidden ?? this.hidden,
+        followPage: followPage,
         period: period,
         range: range,
       );
 
-  WidgetPlacement withPeriod(StatsPeriod? period, DateSpan? range) =>
-      WidgetPlacement(
-        id: id,
-        width: width,
-        hidden: hidden,
-        period: period,
-        range: range,
-      );
+  WidgetPlacement withPeriod(
+    StatsPeriod? period,
+    DateSpan? range, {
+    bool followPage = false,
+  }) => WidgetPlacement(
+    id: id,
+    width: width,
+    hidden: hidden,
+    followPage: followPage,
+    period: period,
+    range: range,
+  );
 
   DateSpan resolve(
     AnalyticsWidgetDefinition definition,
     Statistics stats,
     DateSpan follow,
-  ) =>
-      (definition.view == WidgetView.goal
-          ? null
-          : period?.span(stats.today, stats.first, stats.today, range)) ??
-      definition.resolve(stats, follow);
+  ) => followPage && definition.view != WidgetView.goal
+      ? follow
+      : (definition.view == WidgetView.goal
+                ? null
+                : period?.span(stats.today, stats.first, stats.today, range)) ??
+            definition.resolve(stats, follow);
 
   StatsPeriod effectivePeriod(
     AnalyticsWidgetDefinition definition,
     StatsPeriod page,
-  ) =>
-      (definition.view == WidgetView.goal ? null : period) ??
-      definition.period ??
-      page;
+  ) => followPage && definition.view != WidgetView.goal
+      ? page
+      : (definition.view == WidgetView.goal ? null : period) ??
+            definition.period ??
+            page;
 
   Map<String, Object?> toJson() => {
     'id': id,
     'width': width.name,
     'hidden': hidden,
+    if (followPage) 'followPage': true,
     'period': period?.name,
     'start': range?.start.toIso8601String(),
     'end': range?.end.toIso8601String(),
@@ -247,6 +256,7 @@ class WidgetPlacement {
               .firstOrNull ??
           PanelWidth.full,
       hidden: raw['hidden'] == true,
+      followPage: raw['followPage'] == true,
       period: period == StatsPeriod.custom && range == null ? null : period,
       range: range,
     );
@@ -532,6 +542,8 @@ class AnalyticsConfig {
     AnalyticsWidgetDefinition definition, {
     bool? placeOnWindows,
     ChartPin? pin,
+    WidgetPlacement? updatePlacement,
+    bool? placementOnWindows,
   }) => db.transaction(() async {
     await putDefinition(definition);
     if (placeOnWindows != null) {
@@ -542,6 +554,20 @@ class AnalyticsConfig {
           WidgetPlacement.forDefinition(definition),
         ]);
       }
+    }
+    if (updatePlacement != null && placementOnWindows != null) {
+      final current = await placements(placementOnWindows);
+      await savePlacements(placementOnWindows, [
+        for (final item in current)
+          if (item.id == updatePlacement.id)
+            item.withPeriod(
+              updatePlacement.period,
+              updatePlacement.range,
+              followPage: updatePlacement.followPage,
+            )
+          else
+            item,
+      ]);
     }
     if (pin != null) {
       final current = await pins();
