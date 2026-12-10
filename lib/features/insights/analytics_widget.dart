@@ -6,12 +6,12 @@ import '../trackers/tracker.dart';
 import 'statistics.dart';
 
 enum WidgetView {
-  metric('Metric'),
-  line('Line'),
-  bar('Bar'),
-  cumulative('Cumulative'),
+  metric('Single value'),
+  line('Line chart'),
+  bar('Bar chart'),
+  cumulative('Running total'),
   distribution('Distribution'),
-  comparison('Comparison'),
+  comparison('Period comparison'),
   goal('Goal progress'),
   history('History table'),
   journal('Journal'),
@@ -26,10 +26,10 @@ enum WidgetView {
 enum WidgetMeasure {
   total('Total'),
   average('Average'),
-  minimum('Minimum'),
-  maximum('Maximum'),
-  latest('Latest'),
-  count('Record count'),
+  minimum('Lowest value'),
+  maximum('Highest value'),
+  latest('Latest value'),
+  count('Number of records'),
   positive('Completions'),
   rate('Completion rate'),
   currentStreak('Current streak'),
@@ -493,6 +493,22 @@ class AnalyticsWidgetDefinition {
   final bool percentChange;
   final int historyRows;
 
+  String displayTitle(WidgetSource? source) {
+    if (title.isNotEmpty) return title;
+    if (source == null) return 'Source unavailable';
+    if (view == WidgetView.goal) return '${source.title} goal';
+    if (source.general != null) return source.title;
+    final label = switch (view) {
+      WidgetView.history ||
+      WidgetView.journal ||
+      WidgetView.distribution ||
+      WidgetView.board ||
+      WidgetView.heatmap => view.label,
+      _ => measure.label,
+    };
+    return '${source.title} ? $label';
+  }
+
   AnalyticsWidgetDefinition duplicate() =>
       parse({...toJson(), 'id': newRecordId()})!;
 
@@ -767,7 +783,9 @@ AnalyticsSnapshot _calculateSnapshot(
   final rows = <SnapshotComparison>[
     if (view == WidgetView.comparison && comparison != null) ...[
       (
-        label: source.title,
+        label: source.general == null
+            ? '${source.title} ? ${measure.label}'
+            : source.title,
         unit: source.unit(measure),
         current: value,
         previous: prior,

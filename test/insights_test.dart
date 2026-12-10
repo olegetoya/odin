@@ -497,16 +497,21 @@ void main() {
       expect(find.text('Add widget'), findsOneWidget);
       await tap(find.text('Add widget'));
       await tap(find.text('Create widget'));
+      expect(find.text('Display as'), findsOneWidget);
+      expect(find.text('Single value'), findsOneWidget);
       final title = find.widgetWithText(TextField, 'Widget title (optional)');
+      expect(title, findsNothing);
+      await tap(find.text('Advanced settings'));
       await tester.ensureVisible(title);
       await tester.enterText(title, 'My tasks');
       await tap(find.widgetWithText(FilledButton, 'Create widget'));
       await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
       await tap(find.text('Edit widget'));
+      await tap(find.text('Advanced settings'));
       await tester.ensureVisible(title);
       await tester.enterText(title, 'Edited task count');
-      await tap(find.widgetWithText(FilledButton, 'Save'));
+      await tap(find.widgetWithText(FilledButton, 'Save changes'));
       await tap(find.byTooltip('Edited task count options'));
       await tap(find.text('Duplicate'));
 

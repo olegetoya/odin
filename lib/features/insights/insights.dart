@@ -786,23 +786,32 @@ class _InsightsPageState extends State<InsightsPage> {
     });
   }
 
+  Future<ComputedSource?> _createCombined() => _saveCombined();
+
   Future<void> _manageComputed([ComputedSource? existing]) async {
+    await _saveCombined(existing);
+  }
+
+  Future<ComputedSource?> _saveCombined([ComputedSource? existing]) async {
     final result = await createComputedSource(
       context,
       stats,
       span,
       existing: existing,
     );
-    if (!mounted || result == null) return;
-    await config.addComputedSource(result);
-    if (mounted) await (widgetLoading = _loadWidgets());
+    if (!mounted || result == null) return null;
+    try {
+      await config.addComputedSource(result);
+      if (mounted) await (widgetLoading = _loadWidgets());
+      return result;
+    } catch (_) {
+      _error('Could not save combined source.');
+      return null;
+    }
   }
 
-  String _definitionTitle(AnalyticsWidgetDefinition definition) =>
-      definition.title.isEmpty
-      ? resolveWidgetSource(stats, definition.sourceId, computed)?.title ??
-            'Source unavailable'
-      : definition.title;
+  String _definitionTitle(AnalyticsWidgetDefinition definition) => definition
+      .displayTitle(resolveWidgetSource(stats, definition.sourceId, computed));
 
   Future<void> _editWidget({
     String? sourceId,
@@ -823,6 +832,7 @@ class _InsightsPageState extends State<InsightsPage> {
       existing: existing,
       directPin: directPin,
       computed: computed,
+      createCombined: _createCombined,
     );
     if (!mounted || edit == null) return;
     final definition = edit.definition;
@@ -2145,7 +2155,7 @@ class _InsightsPageState extends State<InsightsPage> {
                     initialValue: compareId ?? '',
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Combine with',
+                      labelText: 'Add another series',
                     ),
                     items: [
                       const DropdownMenuItem(

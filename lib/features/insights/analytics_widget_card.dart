@@ -32,9 +32,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final source = resolveWidgetSource(stats, definition.sourceId, computed);
-    final title = definition.title.isNotEmpty
-        ? definition.title
-        : source?.title ?? 'Source unavailable';
+    final title = definition.displayTitle(source);
     final view = definition.view;
     if (source == null ||
         !source.views.contains(view) ||
@@ -182,7 +180,9 @@ Widget _comparison(
   final previous = snapshot.previousRange;
   final current = snapshot.comparedRange;
   if (previous == null || current == null) {
-    return const Text('No comparable previous period.');
+    return const Text(
+      'No comparable previous period. Choose Day, Week, Month, Year or Last 30 days to compare.',
+    );
   }
   final delta = before == null || after == null ? null : after - before;
   final change = delta == null
@@ -220,7 +220,9 @@ Widget _comparisonTable(
   final previous = snapshot.previousRange;
   final current = snapshot.comparedRange;
   if (previous == null || current == null) {
-    return const Text('No comparable previous period.');
+    return const Text(
+      'No comparable previous period. Choose Day, Week, Month, Year or Last 30 days to compare.',
+    );
   }
   String number(double? value, String unit) {
     if (value == null) return 'N/A';
@@ -260,12 +262,12 @@ Widget _comparisonTable(
         border: const TableBorder(horizontalInside: BorderSide(color: border)),
         children: [
           for (final labels in [
-            ['Metric', 'Previous', 'Current', 'Change'],
+            ['Statistic', 'Current', 'Previous', 'Change'],
             for (final row in snapshot.comparisonRows)
               [
                 row.label,
-                number(row.previous, row.unit),
                 number(row.current, row.unit),
+                number(row.previous, row.unit),
                 change(row),
               ],
           ])

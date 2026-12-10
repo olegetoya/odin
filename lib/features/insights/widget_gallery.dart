@@ -43,8 +43,9 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     try {
       await action();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = 'Could not save widget changes. Try again.');
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
