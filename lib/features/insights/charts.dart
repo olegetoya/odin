@@ -627,7 +627,9 @@ class _ChartPaint extends CustomPainter {
             dashed(last, corner);
             dashed(corner, point);
           }
-          if (selected == i || count == 1) canvas.drawCircle(point, 3, paint);
+          final isolated =
+              last == null && (i + 1 == count || points.values[i + 1] == null);
+          if (selected == i || isolated) canvas.drawCircle(point, 3, paint);
           last = point;
         } else {
           if (last != null) canvas.drawLine(last, point, paint);

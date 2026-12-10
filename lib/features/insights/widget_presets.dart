@@ -89,7 +89,7 @@ List<WidgetPreset> trackerPresets(WidgetSource source) {
       ),
     ],
     TrackerKind.limit => [
-      trend('Value over time', 'Line chart ? Show limit line'),
+      trend('Value over time', 'Line chart · Show limit line'),
       metric(
         'Within limit',
         WidgetMeasure.limitRate,
