@@ -1,3 +1,12 @@
+# Calendar Overview Unification · 10 декабря 2026
+
+- Day overview и Period overview используют общий компонент с прежними стилями Day overview. Сводка диапазона форматирует даты по настройке Date format, показывает идеальные дни, наступившие даты или Upcoming period и использует общие Task completion и Daily habits. В будущий диапазон входит только счётчик плана, полосы пустые.
+- Снежинки на Calendar отображаются только на защищённых датах по сегодняшний день включительно. Удалены строка Review pending из Day overview, интерфейс Task history и окно Period details. История операций, модель Freeze, Statistics и Insights сохранены.
+- `flutter analyze` без замечаний. Полный `flutter test` — 132 теста прошли, включая агрегирование, форматы дат, границы ячеек и визуальные отметки Freeze при смене даты и отмене.
+- В запущенных Windows Development и Production и Android Development на эмуляторе Android 13 сопоставлены скриншоты Day overview и Period overview. Проверены одинаковые отступы, шрифты, расположение и толщина полос, геометрия месяца и отличие контекста прошлого и текущего диапазонов. Физический телефон не проверялся.
+- Собраны Windows Development Profile (`build/windows/x64/runner/Profile/odin.exe`), Windows Production Release (`build/windows/x64/runner/Release/odin.exe`) и Android Development Debug (`build/app/outputs/flutter-apk/app-development-debug.apk`). APK установлен поверх `app.odin.odin.dev`. Полные дампы SQLite v11 Android до и после совпали. Обе базы Windows прошли проверку целостности.
+- SHA-256 APK — `10c692e6105fe7e0bd37c9e1db49e7ae23101873155c5e62cb19f4f698e6a62e`.
+
 # Adaptive Layout & Settings · E · Приёмка · 10 декабря 2026
 
 - `flutter analyze` без замечаний. Полный `flutter test` — 128 тестов прошли. Добавлены проверки одного действия очистки времени, состояния запланированного Freeze и естественного окончания, границ ячеек Calendar, раскрытий Settings и сохранения напоминаний.

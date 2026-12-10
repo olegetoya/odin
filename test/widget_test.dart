@@ -111,9 +111,12 @@ void main() {
       expect(find.text('1 / 2'), findsOneWidget);
 
       expect(find.text('1 / 2 tasks completed'), findsOneWidget);
-      await tap(find.text('Task history'));
-      expect(find.textContaining('Added'), findsWidgets);
-      await tap(find.text('Close'));
+      expect(find.text('Task history'), findsNothing);
+      expect(find.text('Review pending'), findsNothing);
+      expect(
+        (await tasks.history(today)).map((event) => event.kind),
+        containsAll(['add', 'completion']),
+      );
       await tap(find.byTooltip('Next month'));
       expect(find.text('January 2027'), findsOneWidget);
       await tap(find.text('Go to today'));

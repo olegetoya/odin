@@ -18,13 +18,13 @@ import '../tasks/task.dart';
 import '../tasks/task_panel.dart';
 import '../tasks/task_series_menu.dart';
 import '../today/dashboard.dart';
-import '../trackers/day_conditions.dart';
 import '../trackers/day_menu.dart';
 import '../trackers/tracker.dart';
 
 import '../today/today_trackers.dart';
 import '../insights/statistics.dart';
 import 'calendar_day_status.dart';
+import 'calendar_overview.dart';
 import 'calendar_period.dart';
 import 'range_picker.dart';
 
@@ -161,7 +161,7 @@ class _CalendarPageState extends State<CalendarPage> {
                       stats,
                       activeRange,
                       onClear: _clear,
-                      bounded: split,
+                      compact: !split,
                     );
               final tasks = TaskPanel(
                 selected,
@@ -376,13 +376,9 @@ class _CalendarPageState extends State<CalendarPage> {
     required bool compact,
   }) {
     final l = MaterialLocalizations.of(context);
-    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
     final summary = stats.day(selected);
     final future = selected.isAfter(today);
     final status = calendarDayStatus(summary, today, facts.history.firstUse);
-    final period = trackerData.illness
-        .where((item) => item.contains(selected))
-        .firstOrNull;
     final week = weekStart(selected);
     final daily = facts.history.enabled(ReviewKind.daily, selected);
     final lastReview = latestWeeklyReview(now);
@@ -402,105 +398,16 @@ class _CalendarPageState extends State<CalendarPage> {
     final completeHabits = habits
         .where((tracker) => trackerData.value(tracker, selected) == true)
         .length;
-    final taskRate = future ? null : fraction(tasks.completed, tasks.planned);
-    final habitRate = future ? null : fraction(completeHabits, habits.length);
-    Widget metric(
-      String title,
-      String value,
-      double? progress, {
-      String? detail,
-    }) => Column(
-      spacing: compact ? 5 : 2,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(title, style: const TextStyle(color: secondary)),
-        Text(
-          value,
-          style:
-              (compact
-                      ? Theme.of(context).textTheme.titleLarge
-                      : Theme.of(context).textTheme.titleSmall)
-                  ?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: progress == null
-                        ? secondary
-                        : Theme.of(context).colorScheme.primary,
-                  ),
-        ),
-        if (progress == null)
-          const SizedBox(height: 4, child: ColoredBox(color: progressTrack))
-        else
-          LinearProgressIndicator(
-            value: progress,
-            minHeight: 4,
-            semanticsLabel: title,
-          ),
-        if (detail != null)
-          Text(detail, style: const TextStyle(color: secondary, fontSize: 12)),
-      ],
-    );
-
-    final taskMetric = metric(
-      'Task completion',
-      percent(taskRate),
-      taskRate,
-      detail: future
-          ? '${summary.tasks.length} tasks planned'
-          : '${tasks.completed} / ${tasks.planned} tasks completed',
-    );
-    final habitMetric = metric(
-      'Daily habits',
-      habitRate == null ? 'N/A' : '$completeHabits / ${habits.length}',
-      habitRate,
-    );
-    return Panel(
-      'Day overview',
-      Column(
-        spacing: compact ? 6 : 3,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            l.formatCompactDate(selected),
-            style: compact
-                ? Theme.of(context).textTheme.titleLarge
-                : Theme.of(context).textTheme.titleMedium,
-          ),
-          Text(
-            DateFormat.EEEE('en_US').format(selected),
-            style: const TextStyle(color: secondary),
-          ),
-          Text(status.label),
-          if (status.reviewPending)
-            const Text(
-              'Review pending',
-              style: TextStyle(color: secondary, fontSize: 12),
-            ),
-          if (period != null && (compact || !largeText))
-            FreezeIndicator(period, active: selected == today),
-          if (compact) const Divider(color: border, height: 8),
-          if (compact)
-            Row(
-              spacing: 12,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: taskMetric),
-                Expanded(child: habitMetric),
-              ],
-            )
-          else ...[
-            taskMetric,
-            if (compact) const Divider(color: border, height: 8),
-            habitMetric,
-          ],
-          TextButton.icon(
-            onPressed: () => _history(context),
-            icon: const Icon(Icons.history),
-            label: const Text('Task history'),
-          ),
-        ],
-      ),
+    return CalendarOverview(
+      title: 'Day overview',
+      dates: l.formatCompactDate(selected),
+      caption: DateFormat.EEEE('en_US').format(selected),
+      status: status.label,
+      compact: compact,
+      tasks: tasks,
+      habits: (done: completeHabits, total: habits.length),
+      futurePlannedTasks: future ? summary.tasks.length : null,
       key: const ValueKey('Calendar day summary'),
-      headerGap: 4,
       titleAction: DayMenu(
         day: selected,
         today: today,
@@ -557,7 +464,7 @@ class _CalendarPageState extends State<CalendarPage> {
     if (n < 1 || n > days) return SizedBox.square(dimension: side);
     final day = DateTime(first.year, first.month, n);
     final completion = plan.completionOn(day);
-    final conditions = trackerData.conditions(day);
+    final frozen = !day.isAfter(today) && trackerData.conditions(day).frozen;
     final drag = dragSelection;
     final span = drag == null ? range : orderedDays(drag.first, drag.last);
     final inRange =
@@ -576,7 +483,7 @@ class _CalendarPageState extends State<CalendarPage> {
       else if (completion != null)
         '${percent(completion)} of tasks complete',
       if (status.reviewPending) 'Review pending',
-      if (conditions.frozen) 'Habits frozen',
+      if (frozen) 'Habits frozen',
     ].join(' · ');
     return Tooltip(
       message: label,
@@ -629,7 +536,7 @@ class _CalendarPageState extends State<CalendarPage> {
                       ),
                       SizedBox(
                         height: 11,
-                        child: conditions.frozen
+                        child: frozen
                             ? Icon(
                                 Icons.ac_unit,
                                 size: 10,
@@ -654,69 +561,6 @@ class _CalendarPageState extends State<CalendarPage> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  void _history(BuildContext context) {
-    final history = actions.repository.history(selected);
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Task history'),
-        content: SizedBox(
-          width: 360,
-          height: 300,
-          child: FutureBuilder<List<TaskEvent>>(
-            future: history,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return const Text('Could not load task history.');
-              }
-              final events = snapshot.data;
-              if (events == null) {
-                return const Center(
-                  heightFactor: 1,
-                  child: CircularProgressIndicator(),
-                );
-              }
-              if (events.isEmpty) {
-                return const Text('No task changes recorded.');
-              }
-              final l = MaterialLocalizations.of(context);
-              return ListView.builder(
-                itemCount: events.length,
-                itemBuilder: (context, index) {
-                  final event = events[index];
-                  final local = event.at.toLocal();
-                  final label = switch (event.kind) {
-                    'add' => 'Added',
-                    'edit' => 'Edited',
-                    'completion' => event.after.done ? 'Completed' : 'Reopened',
-                    'delete' => 'Deleted',
-                    'copy' => 'Copied',
-                    'move' => 'Legacy planning change',
-                    'reorder' => 'Reordered',
-                    _ => 'Change undone',
-                  };
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(event.after.title),
-                    subtitle: Text(
-                      '$label · ${l.formatMediumDate(local)} ${TimeOfDay.fromDateTime(local).format(context)}',
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
   }

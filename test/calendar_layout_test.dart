@@ -71,7 +71,7 @@ void main() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
         expect(tester.getRect(cell(first)), start);
         expect(tester.getRect(end), endBounds);
-        expect(find.text('View details'), findsOneWidget);
+        expect(find.text('View details'), findsNothing);
         await tester.tap(find.byTooltip('Clear date range'));
         await tester.pumpAndSettle();
         expect(tester.getRect(cell(first)), start);

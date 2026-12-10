@@ -45,17 +45,32 @@ void main() {
     'Windows range supports Shift, reverse dragging, month navigation and Escape',
     (tester) async {
       await launch(tester, const Size(1100, 900));
+      Rect overviewBounds(String mode) =>
+          tester.getRect(find.byKey(ValueKey('Calendar $mode summary')));
+      Rect overviewMetric(String label) => tester.getRect(find.text(label));
+      final dayOverview = overviewBounds('day');
+      final taskMetric = overviewMetric('Task completion');
+      final habitMetric = overviewMetric('Daily habits');
       final initialRect = tester.getRect(cell(12));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tap(tester, cell(12));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(find.textContaining('4 days selected'), findsOneWidget);
       expect(tester.getRect(cell(12)), initialRect);
-      await tap(tester, find.text('View details'));
-      expect(find.text('Results so far'), findsOneWidget);
-      expect(find.text('Upcoming plan'), findsOneWidget);
-      expect(find.text('Perfect days'), findsOneWidget);
-      await tap(tester, find.text('Close'));
+      expect(overviewBounds('period'), dayOverview);
+      final rangeTasks = overviewMetric('Task completion');
+      final rangeHabits = overviewMetric('Daily habits');
+      expect(rangeTasks.left, taskMetric.left);
+      expect(rangeTasks.size, taskMetric.size);
+      expect(rangeHabits.left, habitMetric.left);
+      expect(
+        rangeHabits.top - rangeTasks.top,
+        habitMetric.top - taskMetric.top,
+      );
+      expect(find.text('1 of 4 days elapsed'), findsOneWidget);
+      for (final label in ['View details', 'Results so far', 'Upcoming plan']) {
+        expect(find.text(label), findsNothing);
+      }
       final mouse = await tester.startGesture(
         tester.getCenter(cell(18)),
         kind: PointerDeviceKind.mouse,
@@ -69,7 +84,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('4 days selected'), findsOneWidget);
       expect(find.text('Results so far'), findsNothing);
-      expect(find.text('Task completion'), findsNothing);
+      expect(find.text('Upcoming period'), findsOneWidget);
+      expect(find.text('0 tasks planned'), findsOneWidget);
       expect(tester.getRect(cell(12)), initialRect);
       await tap(tester, find.byTooltip('Clear date range'));
       expect(tester.getRect(cell(12)), initialRect);
