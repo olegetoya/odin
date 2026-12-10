@@ -10,6 +10,7 @@ import 'package:odin/features/trackers/tracker_card.dart';
 import 'package:odin/features/trackers/tracker_icon_picker.dart';
 import 'package:odin/features/trackers/habit_line.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
+import 'package:odin/features/trackers/tracker_row.dart';
 import 'package:odin/features/trackers/tracker_value_input.dart';
 
 void main() {
@@ -316,26 +317,47 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets(
-    'A collapsed counter on a narrow Today opens the same live value editor',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(320, 760));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+  for (final (width, scale) in [
+    for (final width in [343.0, 360.0, 393.0, 411.0])
+      for (final scale in [1.0, 1.3]) (width, scale),
+  ]) {
+    testWidgets('Android stepper inputs at $width px and text scale $scale', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 800);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final today = DateTime(2026, 12, 8);
       final repo = TrackerRepository(db, clock: () => today);
+      const counterName = 'A very long Counter title with many words';
+      const limitName = 'A long Limit title with a unit';
       await repo.create(
         TrackerDraft(
-          title: 'Steps 歩数',
+          title: counterName,
           kind: TrackerKind.counter,
           icon: TrackerIcon.fitness,
           unit: TrackerUnit.count,
           start: today,
         ),
       );
-      final tracker = (await repo.read()).trackers.single;
-      await repo.setValue(tracker.id, today, 999999);
+      await repo.create(
+        TrackerDraft(
+          title: limitName,
+          kind: TrackerKind.limit,
+          icon: TrackerIcon.check,
+          unit: TrackerUnit.count,
+          start: today,
+          limit: 5,
+        ),
+      );
+      final [counter, limit] = (await repo.read()).trackers;
+      await repo.setValue(counter.id, today, 42);
+      await repo.setValue(limit.id, today, 3);
       await tester.pumpWidget(
         OdinApp(
           today: today,
@@ -347,21 +369,134 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey(('trackers', false))), findsNothing);
-      final preview = find.text('999999 count');
-      await tester.ensureVisible(preview);
-      await tester.tap(preview);
-      await tester.pumpAndSettle();
-      final plus = find.byTooltip('Increase Steps 歩数');
-      final original = tester.getCenter(plus).dx;
-      await tester.tap(plus);
-      await tester.tap(plus);
-      await tester.pumpAndSettle();
-      expect(tester.getCenter(plus).dx, original);
-      expect((await repo.read()).value(tracker, today), 1000001);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      expect(find.text('1000001 count'), findsOneWidget);
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      for (final section in ['Today', 'Calendar', 'Trackers']) {
+        if (section != 'Today') {
+          await tap(
+            find.descendant(
+              of: find.byType(NavigationBar),
+              matching: find.text(section),
+            ),
+          );
+        }
+        Finder cardFor(String id) => find.byWidgetPredicate(
+          (widget) => widget is TrackerCard && widget.tracker.id == id,
+        );
+        final counterCard = cardFor(counter.id);
+        final limitCard = cardFor(limit.id);
+        Finder field(Finder card) =>
+            find.descendant(of: card, matching: find.byType(TextField));
+        final counterField = field(counterCard);
+        final limitField = field(limitCard);
+        final plus = find.byTooltip('Increase $counterName');
+        final minus = find.byTooltip('Decrease $counterName');
+
+        for (final button in [
+          plus,
+          minus,
+          find.byTooltip('Increase $limitName'),
+          find.byTooltip('Decrease $limitName'),
+        ]) {
+          expect(button, findsOneWidget);
+          expect(tester.getSize(button).width, greaterThanOrEqualTo(44));
+          expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+        }
+        if (width >= 343 && scale == 1) {
+          expect(tester.widget<TrackerCard>(counterCard).stacked, isFalse);
+          expect(tester.widget<TrackerCard>(limitCard).stacked, isFalse);
+        }
+        expect(
+          find.descendant(of: limitCard, matching: find.text('5')),
+          findsOneWidget,
+        );
+        expect(
+          find.byTooltip('Manage $counterName'),
+          section == 'Trackers' ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.byTooltip('Hold and drag to reorder'),
+          section == 'Trackers' ? findsNWidgets(2) : findsNothing,
+        );
+        final prior = (await repo.read()).value(counter, today) as int;
+        final settledWidth = tester.getSize(counterField).width;
+        await tap(plus);
+        expect((await repo.read()).value(counter, today), prior + 1);
+        await tap(minus);
+        expect((await repo.read()).value(counter, today), prior);
+        expect(tester.getSize(counterField).width, settledWidth);
+        await tester.ensureVisible(counterField);
+        await tester.enterText(counterField, '123');
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        expect((await repo.read()).value(counter, today), 123);
+        await tester.ensureVisible(limitField);
+        await tester.enterText(limitField, '0');
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        expect((await repo.read()).value(limit, today), 0);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
+  testWidgets(
+    'Very narrow steppers stay editable with large text and long values',
+    (tester) async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final today = DateTime(2026, 12, 8);
+      final repo = TrackerRepository(db, clock: () => today);
+      await repo.create(
+        TrackerDraft(
+          title: 'Water with a very long title',
+          kind: TrackerKind.limit,
+          icon: TrackerIcon.check,
+          unit: TrackerUnit.milliliters,
+          start: today,
+          limit: 1500,
+        ),
+      );
+      final tracker = (await repo.read()).trackers.single;
+      await repo.setValue(tracker.id, today, 1250);
+      final data = await repo.read();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 190,
+                  child: TrackerRow(
+                    tracker: tracker,
+                    day: today,
+                    today: today,
+                    data: data,
+                    repository: repo,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.widget<TrackerCard>(find.byType(TrackerCard)).stacked,
+        isTrue,
+      );
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byTooltip('Increase ${tracker.title}'), findsOneWidget);
+      expect(find.byTooltip('Decrease ${tracker.title}'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
@@ -123,13 +125,59 @@ class TrackerRow extends StatelessWidget {
     }
     Widget card(double availableWidth) {
       final kind = tracker.kind;
+      if (!OdinLayout.windows &&
+          (kind == TrackerKind.counter || kind == TrackerKind.limit)) {
+        const cardRoom =
+            TrackerCard.horizontalInsets +
+            TrackerCard.iconWidth +
+            2 * TrackerCard.rowGap;
+        const titleMinimum = 24.0;
+        const titlePreferred = 48.0;
+        final minimum = minimumStepperWidth(
+          context,
+          tracker,
+          value as num?,
+          limit,
+        );
+        final preferred = kind == TrackerKind.limit ? 184.0 : _counterWidth;
+        final actionsRoom = trailing == null
+            ? 0.0
+            : TrackerCard.rowGap +
+                  (menu.isEmpty ? 0 : 48) +
+                  (handle == null ? 0 : 32);
+        final actionsBelow =
+            trailing != null &&
+            availableWidth < cardRoom + actionsRoom + titleMinimum + minimum;
+        final inlineRoom =
+            availableWidth - cardRoom - (actionsBelow ? 0 : actionsRoom);
+        final stacked = inlineRoom < minimum + titleMinimum;
+        final capacity = stacked
+            ? availableWidth - TrackerCard.horizontalInsets
+            : inlineRoom - titleMinimum;
+        final controlWidth = math.max(
+          minimum,
+          math.min(preferred, inlineRoom - titlePreferred),
+        );
+        return input(
+          data,
+          layout: (control, progress, error) => TrackerCard(
+            tracker: tracker,
+            onTrackersPage: onTrackersPage,
+            control: SizedBox(
+              width: controlWidth.clamp(0.0, math.max(0.0, capacity)),
+              child: control,
+            ),
+            actions: trailing,
+            actionsBelow: actionsBelow,
+            detail: error,
+            stacked: stacked,
+          ),
+        );
+      }
       final width = switch (kind) {
         TrackerKind.numeric => 124.0,
         TrackerKind.counter => _counterWidth,
-        TrackerKind.limit =>
-          OdinLayout.windows
-              ? _limitWidth
-              : 88 + MediaQuery.textScalerOf(context).scale(96),
+        TrackerKind.limit => _limitWidth,
         TrackerKind.time => 103.0,
         TrackerKind.rating => 58.0,
         TrackerKind.duration => 78.0,
@@ -140,8 +188,6 @@ class TrackerRow extends StatelessWidget {
       final reserve = switch (kind) {
         TrackerKind.counter when onToday =>
           70 + MediaQuery.textScalerOf(context).scale(56),
-        TrackerKind.limit when !OdinLayout.windows =>
-          handle == null ? 115.0 : 177.0,
         TrackerKind.limit when handle != null => 174.0,
         _ => handle == null ? 154.0 : _inlineWithHandle,
       };
@@ -149,13 +195,12 @@ class TrackerRow extends StatelessWidget {
       final hasProgress =
           kind == TrackerKind.rating || kind == TrackerKind.duration;
       final modal =
-          (OdinLayout.windows || kind != TrackerKind.limit) &&
-          ((kind == TrackerKind.counter && onToday && !fits) ||
-              (kind == TrackerKind.text && OdinLayout.windows && !fits) ||
-              (compact &&
-                  !hasProgress &&
-                  kind != TrackerKind.time &&
-                  (kind == TrackerKind.text || !fits)));
+          (kind == TrackerKind.counter && onToday && !fits) ||
+          (kind == TrackerKind.text && OdinLayout.windows && !fits) ||
+          (compact &&
+              !hasProgress &&
+              kind != TrackerKind.time &&
+              (kind == TrackerKind.text || !fits));
       Widget openInput() => ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 105),
         child: TextButton(

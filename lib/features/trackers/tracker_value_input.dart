@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../tasks/task_dialogs.dart';
 import 'tracker.dart';
@@ -11,6 +12,42 @@ typedef TrackerValueLayout = Widget Function(
   Widget? progress,
   Widget? error,
 );
+
+const trackerStepButtonSize = 44.0;
+const _limitGap = 4.0;
+const _stepFieldPadding = 5.0;
+
+double _stepTextWidth(BuildContext context, String text) =>
+    TextPainter.computeWidth(
+      text: TextSpan(text: text, style: Theme.of(context).textTheme.bodyLarge),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+    );
+
+double minimumStepperWidth(
+  BuildContext context,
+  Tracker tracker,
+  num? value,
+  num? limit,
+) {
+  final reserve = _stepTextWidth(
+    context,
+    limit == null || tracker.unit == TrackerUnit.count ? '00' : '0.0',
+  );
+  final current = _stepTextWidth(
+    context,
+    value == null ? '\u2014' : _number(value),
+  );
+  final editable = current.clamp(reserve, double.infinity) + 4;
+  return 2 * trackerStepButtonSize +
+      2 * _stepFieldPadding +
+      editable +
+      (limit == null
+          ? 0
+          : _stepTextWidth(context, '/${_limitLabel(tracker, limit)}') +
+                2 * _limitGap +
+                2);
+}
 
 /// Edits a single tracker value. The caller owns persistence and the day.
 class TrackerValueInput extends StatefulWidget {
@@ -196,9 +233,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     final selected = _sliding?.round() ?? value;
     final control = switch (kind) {
       TrackerKind.daily || TrackerKind.weekly => Checkbox(
-        semanticLabel: kind.habit
-            ? 'Complete ${tracker.title}'
-            : 'Mark ${tracker.title} yes or no',
+        semanticLabel: 'Complete ${tracker.title}',
         value: value == true,
         onChanged: (_) => widget.onToggle(),
       ),
@@ -367,8 +402,8 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     final attempted = _dirty ? _parse().value : value;
     final over = limit != null && attempted is num && attempted > limit;
     final style = IconButton.styleFrom(
-      fixedSize: const Size.square(44),
-      minimumSize: const Size.square(44),
+      fixedSize: const Size.square(trackerStepButtonSize),
+      minimumSize: const Size.square(trackerStepButtonSize),
       padding: EdgeInsets.zero,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.standard,
@@ -408,33 +443,30 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     final theme = Theme.of(context);
     final warning = theme.colorScheme.error;
     final style = theme.textTheme.bodyLarge!;
-    final scale = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
     final denominator = _limitLabel(tracker, limit);
-    double widthOf(String text, double min, double max) =>
-        (TextPainter.computeWidth(
-                  text: TextSpan(text: text, style: style),
-                  textScaler: scale,
-                  textDirection: direction,
-                ) +
-                2)
-            .clamp(min, max);
     final digits = _primary.text.isEmpty ? '—' : _primary.text;
-    final separator = Text('/', style: style.copyWith(color: secondary));
-    final goal = Tooltip(
-      message: denominator,
-      child: Text(
-        denominator,
-        style: style.copyWith(color: secondary),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+    final currentWidth = (_stepTextWidth(context, digits) + 3).clamp(
+      15.0,
+      double.infinity,
     );
+    final goalWidth = _stepTextWidth(context, denominator) + 1;
+    final goal = Text(
+      denominator,
+      style: style.copyWith(color: secondary),
+      maxLines: 1,
+      overflow: OdinLayout.windows
+          ? TextOverflow.ellipsis
+          : TextOverflow.visible,
+    );
+    final separator = Text('/', style: style.copyWith(color: secondary));
     return InputDecorator(
       isFocused: _focused,
       decoration: InputDecoration(
         isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 5, vertical: 9),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: _stepFieldPadding,
+          vertical: 9,
+        ),
         enabledBorder: over
             ? OutlineInputBorder(borderSide: BorderSide(color: warning))
             : null,
@@ -448,11 +480,12 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
-        spacing: 4,
+        spacing: _limitGap,
         children: [
           Flexible(
+            flex: currentWidth.ceil(),
             child: SizedBox(
-              width: widthOf(digits, 15, 54),
+              width: currentWidth,
               child: Semantics(
                 label:
                     '${tracker.title}, limit $denominator${over ? ', over limit' : ''}',
@@ -464,7 +497,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
                     decimal: tracker.unit != TrackerUnit.count,
                   ),
                   decoration: const InputDecoration.collapsed(
-                    hintText: '—',
+                    hintText: '\u2014',
                     border: InputBorder.none,
                   ),
                   onChanged: _changed,
@@ -474,7 +507,21 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
             ),
           ),
           separator,
-          Flexible(child: goal),
+          Flexible(
+            flex: goalWidth.ceil(),
+            child: SizedBox(
+              width: goalWidth,
+              child: Tooltip(
+                message: denominator,
+                child: OdinLayout.windows
+                    ? goal
+                    : SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: goal,
+                      ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -562,7 +609,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
                 ),
           isDense: true,
           contentPadding: EdgeInsets.symmetric(
-            horizontal: kind == TrackerKind.counter ? 5 : 8,
+            horizontal: kind == TrackerKind.counter ? _stepFieldPadding : 8,
             vertical: 10,
           ),
         ),
@@ -596,11 +643,7 @@ String trackerValue(
   }
   if (value == null && tracker.kind.checkable) value = false;
   if (value == null) return 'No entry';
-  if (value is bool) {
-    return tracker.kind.habit
-        ? (value ? 'Done' : 'Not done')
-        : (value ? 'Yes' : 'No');
-  }
+  if (value is bool) return value ? 'Done' : 'Not done';
   if (tracker.kind == TrackerKind.time) {
     return timeOfDay(value as int).format(context);
   }

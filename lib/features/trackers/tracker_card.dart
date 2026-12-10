@@ -12,14 +12,18 @@ class TrackerCard extends StatelessWidget {
     this.detail,
     this.progress,
     this.stacked = false,
+    this.actionsBelow = false,
     this.onTrackersPage = false,
     super.key,
   });
 
   final Tracker tracker;
   final Widget? control, actions, detail, progress;
-  final bool stacked;
+  final bool stacked, actionsBelow;
   final bool onTrackersPage;
+  static const horizontalInsets = 22.0;
+  static const iconWidth = 32.0;
+  static const rowGap = 6.0;
   static const maxDesktopWidth = 530.0;
   static const minTrackersPageHeight = 86.0;
 
@@ -57,7 +61,7 @@ class TrackerCard extends StatelessWidget {
         spacing: 6,
         children: [
           Row(
-            spacing: 6,
+            spacing: rowGap,
             children: [
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -105,11 +109,13 @@ class TrackerCard extends StatelessWidget {
                 ),
               ),
               if (!stacked) ?control,
-              ?actions,
+              if (!actionsBelow) ?actions,
             ],
           ),
           if (stacked && control != null)
             Align(alignment: AlignmentDirectional.centerStart, child: control),
+          if (actionsBelow && actions != null)
+            Align(alignment: AlignmentDirectional.centerEnd, child: actions),
           if (detail != null)
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 25),
