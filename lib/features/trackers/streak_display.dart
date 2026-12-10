@@ -118,6 +118,10 @@ class _StreakDisplayState extends State<StreakDisplay>
                           : theme.textTheme.titleMedium)
                       ?.copyWith(fontWeight: FontWeight.w700, color: color),
             ),
+            if (widget.large)
+              Flexible(
+                child: Text(unit, style: const TextStyle(color: secondary)),
+              ),
           ],
         ),
       ),

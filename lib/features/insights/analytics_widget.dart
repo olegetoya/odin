@@ -402,6 +402,7 @@ class AnalyticsWidgetDefinition {
     final label = switch (view) {
       WidgetView.distribution || WidgetView.board => view.label,
       WidgetView.line when runningTotal => 'Running total',
+      WidgetView.line || WidgetView.bar => 'Value over time',
       _ => source.measureLabel(measure),
     };
     return '${source.title} · $label';
