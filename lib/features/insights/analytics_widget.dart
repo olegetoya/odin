@@ -517,7 +517,7 @@ class AnalyticsWidgetDefinition {
       WidgetView.heatmap => view.label,
       _ => measure.label,
     };
-    return '${source.title} ? $label';
+    return '${source.title} · $label';
   }
 
   AnalyticsWidgetDefinition duplicate() =>
@@ -808,7 +808,7 @@ AnalyticsSnapshot _calculateSnapshot(
     if (view == WidgetView.comparison && comparison != null) ...[
       (
         label: source.general == null
-            ? '${source.title} ? ${measure.label}'
+            ? '${source.title} · ${measure.label}'
             : source.title,
         unit: source.unit(measure),
         current: value,
@@ -835,7 +835,7 @@ AnalyticsSnapshot _calculateSnapshot(
     ],
   ];
   return AnalyticsSnapshot(
-    range: elapsed,
+    range: view == WidgetView.goal ? range : elapsed,
     asOf: stats.asOf,
     unit: source.unit(measure),
     value: value,

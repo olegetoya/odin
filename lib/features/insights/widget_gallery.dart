@@ -7,6 +7,7 @@ typedef GalleryEntry = ({
   String name,
   String description,
   IconData icon,
+  String? value,
   bool added,
   Future<void> Function()? add,
   Future<void> Function()? open,
@@ -56,6 +57,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     final theme = Theme.of(context);
     final query = search.trim().toLowerCase();
     final rows = <Widget>[];
+    final wide = MediaQuery.sizeOf(context).width >= 580;
     for (final section in widget.entries(saved).entries) {
       final entries = section.value
           .where(
@@ -89,14 +91,33 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                     color: raised,
                     borderRadius: BorderRadius.circular(5),
                   ),
-                  child: Icon(
-                    entry.icon,
-                    color: theme.colorScheme.primary,
-                    size: 22,
-                  ),
+                  child: entry.value == null
+                      ? Icon(
+                          entry.icon,
+                          color: theme.colorScheme.primary,
+                          size: 22,
+                        )
+                      : Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                entry.value!,
+                                style: TextStyle(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                 ),
-                title: Text(entry.name),
-                subtitle: Text(entry.description),
+                title: Text(entry.name, style: theme.textTheme.titleSmall),
+                subtitle: Text(
+                  entry.description,
+                  style: const TextStyle(color: secondary),
+                ),
                 onTap: busy || entry.open == null
                     ? null
                     : () => run(entry.open!),
@@ -106,18 +127,32 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                         onPressed: busy || entry.added
                             ? null
                             : () => run(entry.add!),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          minimumSize: const Size(44, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
                         child: Tooltip(
                           message: entry.added
                               ? 'Already added'
                               : 'Add ${entry.name}',
-                          child: Icon(
-                            entry.added ? Icons.check : Icons.add,
-                            size: 18,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 4,
+                            children: [
+                              Icon(
+                                entry.added ? Icons.check : Icons.add,
+                                size: 18,
+                              ),
+                              if (wide) Text(entry.added ? 'Added' : 'Add'),
+                            ],
                           ),
                         ),
                       ),
               ),
-              const Divider(height: 1),
+              const Divider(height: 1, color: border),
             ],
           ),
         );
@@ -133,7 +168,12 @@ class _WidgetGalleryState extends State<WidgetGallery> {
             Row(
               children: [
                 Expanded(
-                  child: Text('Add widget', style: theme.textTheme.titleLarge),
+                  child: Text(
+                    'Add widget',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
                 IconButton(
                   tooltip: 'Close widget gallery',
@@ -183,6 +223,26 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                           ),
                         ),
                         SegmentedButton<bool>(
+                          style: ButtonStyle(
+                            shape: WidgetStatePropertyAll(
+                              RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            ),
+                            backgroundColor: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.selected)
+                                  ? Color.alphaBlend(
+                                      theme.colorScheme.primary.withValues(
+                                        alpha: .18,
+                                      ),
+                                      raised,
+                                    )
+                                  : raised,
+                            ),
+                            foregroundColor: WidgetStatePropertyAll(
+                              theme.colorScheme.onSurface,
+                            ),
+                          ),
                           showSelectedIcon: false,
                           segments: const [
                             ButtonSegment(
@@ -206,6 +266,11 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                             prefixIcon: const Icon(Icons.search),
                             hintText: saved
                                 ? 'Search saved widgets'
+                                : MediaQuery.sizeOf(context).width <
+                                      340 *
+                                          MediaQuery.textScalerOf(context)
+                                              .scale(1)
+                                ? 'Search templates'
                                 : 'Search templates or trackers',
                           ),
                         ),
@@ -244,6 +309,10 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     );
     return OdinLayout.windows
         ? Dialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: const BorderSide(color: border),
+            ),
             child: SizedBox(
               width: 720,
               height: MediaQuery.sizeOf(context).height * .85,

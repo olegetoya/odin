@@ -129,21 +129,32 @@ class _InsightsPageState extends State<InsightsPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Wrap(
-              alignment: WrapAlignment.spaceBetween,
+              alignment: wide ? WrapAlignment.spaceBetween : WrapAlignment.end,
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (wide) SizedBox(width: 248, child: _periodControl(range)),
-                if (draft == null)
-                  IconButton(
-                    tooltip: 'Customize Insights',
-                    icon: const Icon(Icons.tune),
-                    onPressed: saving ? null : _customize,
-                  ),
-                OutlinedButton.icon(
-                  onPressed: saving ? null : _addWidget,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add widget'),
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (draft == null)
+                      IconButton(
+                        tooltip: 'Customize Insights',
+                        icon: const Icon(Icons.tune),
+                        onPressed: saving ? null : _customize,
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: saving ? null : _addWidget,
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add widget'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -469,8 +480,9 @@ class _InsightsPageState extends State<InsightsPage> {
             definition.period == StatsPeriod.custom && definition.range != null
                 ? spanLabel(context, definition.range!)
                 : definition.period?.label ?? 'Use page period',
-          ].join(' ? '),
+          ].join(' · '),
           icon: _galleryIcon(definition.view),
+          value: null,
           added: false,
           add: () => _restoreWidget(definition),
           open: () => _editWidget(existing: definition),
@@ -543,6 +555,14 @@ class _InsightsPageState extends State<InsightsPage> {
                       panel == AnalyticsPanel.completedTrend
                 ? Icons.bar_chart
                 : Icons.analytics_outlined,
+            value: switch (panel) {
+              AnalyticsPanel.completion => percent(data.completion),
+              AnalyticsPanel.completed => '${data.tasks.completed}',
+              AnalyticsPanel.adherence => percent(data.adherence),
+              AnalyticsPanel.perfect => '${data.perfect}',
+              AnalyticsPanel.reports => percent(data.reportCoverage),
+              _ => null,
+            },
             added: layout.any((tile) => tile.panel == panel),
             add: () => _addPanel(layout, panel),
             open: null,
@@ -555,10 +575,6 @@ class _InsightsPageState extends State<InsightsPage> {
           AnalyticsPanel.completedTrend,
           AnalyticsPanel.board,
           AnalyticsPanel.performance,
-          AnalyticsPanel.completed,
-          AnalyticsPanel.adherence,
-          AnalyticsPanel.goals,
-          AnalyticsPanel.trend,
         ])
           panels[panel.index],
         _sourceDetails(
@@ -604,6 +620,10 @@ class _InsightsPageState extends State<InsightsPage> {
       'Reports & more': [
         for (final panel in [
           AnalyticsPanel.metrics,
+          AnalyticsPanel.completed,
+          AnalyticsPanel.adherence,
+          AnalyticsPanel.goals,
+          AnalyticsPanel.trend,
           AnalyticsPanel.perfect,
           AnalyticsPanel.coverage,
           AnalyticsPanel.observations,
@@ -623,6 +643,7 @@ class _InsightsPageState extends State<InsightsPage> {
     name: name,
     description: description,
     icon: icon,
+    value: null,
     added: false,
     add: null,
     open: () => _browseSource(id, name),
@@ -696,7 +717,7 @@ class _InsightsPageState extends State<InsightsPage> {
     String label,
     String description,
   ) {
-    final name = '${source.title} ? $label';
+    final name = '${source.title} · $label';
     final matching = allDefinitions
         .where(
           (item) =>
@@ -716,8 +737,9 @@ class _InsightsPageState extends State<InsightsPage> {
       name: name,
       description: source.tracker?.archived == null
           ? description
-          : '$description ? Archived',
+          : '$description · Archived',
       icon: _galleryIcon(view),
+      value: null,
       added: matching.any((item) => _isShown(item.id)),
       add: () async {
         if (restored != null) {
@@ -1609,7 +1631,7 @@ class _InsightsPageState extends State<InsightsPage> {
         ),
         if (selected == _Heat.tracker) _trackerPicker(),
         Text(
-          'Selected ? ${spanLabel(context, boardSpan)}',
+          'Selected · ${spanLabel(context, boardSpan)}',
           style: const TextStyle(color: secondary),
         ),
         PagedActivityBoard(
@@ -1617,8 +1639,8 @@ class _InsightsPageState extends State<InsightsPage> {
           boardSpan,
           openDay ?? widget.openDay,
           (date) => _cell(selected, date, maxCount, boardSpan),
-          '? Future   ? No plan   ? No data   F Frozen\n'
-          '$scale ? Hold a cell for details',
+          '· Future   — No plan   ◦ No data   F Frozen\n'
+          '$scale · Hold a cell for details',
         ),
       ],
     );
@@ -1886,7 +1908,7 @@ class _InsightsPageState extends State<InsightsPage> {
   );
 
   Future<void> _browseSource(String id, String label) async {
-    final previous = (trackerId, chartKind, rolling, compareId);
+    final previous = (trackerId, chartKind, rolling, compareId, metric);
     trackerId = id.startsWith('tracker:') ? id.substring(8) : null;
     chartKind = null;
     rolling = null;
@@ -1996,10 +2018,15 @@ class _InsightsPageState extends State<InsightsPage> {
       }
     } finally {
       refreshSource = null;
-      trackerId = previous.$1;
-      chartKind = previous.$2;
-      rolling = previous.$3;
-      compareId = previous.$4;
+      if (mounted) {
+        setState(() {
+          trackerId = previous.$1;
+          chartKind = previous.$2;
+          rolling = previous.$3;
+          compareId = previous.$4;
+          metric = previous.$5;
+        });
+      }
     }
   }
 

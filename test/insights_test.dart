@@ -31,14 +31,15 @@ final monday = DateTime(2026, 12, 7);
 DateTime day(int offset) => localDay(monday, offset);
 DateSpan dates(int start, int end) => (start: day(start), end: day(end));
 
-TrackerDraft draft(TrackerKind kind, {int target = 1}) => TrackerDraft(
-  title: kind.label,
-  kind: kind,
-  icon: TrackerIcon.check,
-  unit: kind.units.first,
-  start: monday,
-  target: target,
-);
+TrackerDraft draft(TrackerKind kind, {int target = 1, String? title}) =>
+    TrackerDraft(
+      title: title ?? kind.label,
+      kind: kind,
+      icon: TrackerIcon.check,
+      unit: kind.units.first,
+      start: monday,
+      target: target,
+    );
 
 void main() {
   test(
@@ -407,11 +408,21 @@ void main() {
 
     final definition = AnalyticsWidgetDefinition(
       id: 'study',
-      sourceId: 'tracker:duration',
+      sourceId: 'computed:study-combined',
+      period: StatsPeriod.custom,
+      range: dates(0, 3),
       view: WidgetView.line,
       measure: WidgetMeasure.total,
       title: 'Время учёбы',
     );
+    final combined = ComputedSource(
+      id: 'study-combined',
+      title: 'Study combined',
+      leftId: 'first-duration',
+      rightId: 'second-duration',
+      operation: ComputedOperation.sum,
+    );
+    await config.addComputedSource(combined);
     final pin = ChartPin(
       id: 'placement',
       definitionId: definition.id,
@@ -435,7 +446,6 @@ void main() {
     ]);
     expect((await config.placements(true)).single.range, dates(1, 2));
     await config.saveOverviewOrder(true, ['widget:study', 'panel:completion']);
-    await config.savePlacements(true, []);
     await db.close();
 
     final reopened = OdinDatabase(NativeDatabase(file));
@@ -447,7 +457,16 @@ void main() {
     );
     expect((await saved.overview(false)).tiles, legacy);
     expect(await saved.layout(), legacy);
-    expect(await saved.placements(true), isEmpty);
+    final storedPlacement = (await saved.placements(true)).single;
+    expect(storedPlacement.id, definition.id);
+    expect(storedPlacement.range, dates(1, 2));
+    expect(storedPlacement.hidden, isTrue);
+    expect(storedPlacement.width, PanelWidth.wide);
+    expect((await saved.computedSources()).single.toJson(), combined.toJson());
+    expect((await saved.definitions()).map((item) => item.toJson()), [
+      definition.toJson(),
+      duplicate.toJson(),
+    ]);
     expect(await saved.overviewOrder(true), [
       'widget:study',
       'panel:completion',
@@ -540,6 +559,15 @@ void main() {
     expect(goal.goal, 210);
     expect(goal.range!.start, stats.today);
     expect(goal.range!.end, DateTime(2026, 12, 31));
+    final snapshot = widgetSnapshot(
+      goal,
+      source,
+      stats,
+      goal.range!,
+      goal.period!,
+    );
+    expect(snapshot.range, goal.range);
+    expect(snapshot.value, isNull);
     final placement = WidgetPlacement(
       id: goal.id,
       width: PanelWidth.full,
@@ -674,7 +702,7 @@ void main() {
 
     await heatmap(monthly: true);
     expect(
-      find.text('Monthly average intensity ? Open a month to view its days'),
+      find.text('Monthly average intensity · Open a month to view its days'),
       findsOneWidget,
     );
     await tester.tap(find.byTooltip('Previous heatmap year'));
@@ -784,7 +812,12 @@ void main() {
     final db = OdinDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final trackerRepo = TrackerRepository(db);
-    await trackerRepo.create(draft(TrackerKind.duration));
+    await trackerRepo.create(
+      draft(
+        TrackerKind.duration,
+        title: 'Очень длинное название учебного трекера',
+      ),
+    );
     final facts = await ReviewWorkspace(
       TaskRepository(db),
       trackerRepo,
@@ -817,22 +850,40 @@ void main() {
     await tap(find.byTooltip('Customize Insights'));
     expect(find.text('Add widget'), findsOneWidget);
     await openFilteredGallery();
-    await tap(find.byTooltip('Add ${tracker.title} ? Total'));
+    await tap(find.byTooltip('Add ${tracker.title} · Total'));
     expect(find.byTooltip('Already added'), findsOneWidget);
-    await tap(find.byTooltip('Add ${tracker.title} ? Trend'));
+    await tap(find.byTooltip('Add ${tracker.title} · Trend'));
     expect(find.byTooltip('Already added'), findsNWidgets(2));
     expect(await config.definitions(), isEmpty);
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.text('Cancel'));
     expect(await config.placements(false), isEmpty);
 
+    await db.customStatement("""
+      CREATE TRIGGER reject_widget_placement
+        BEFORE INSERT ON analytics_preferences
+        WHEN NEW.name = 'widget.placements.android'
+        BEGIN SELECT RAISE(ABORT, 'placement failed'); END
+      """);
     await openFilteredGallery();
-    await tap(find.byTooltip('Add ${tracker.title} ? Total'));
+    await tap(find.byTooltip('Add ${tracker.title} · Total'));
+    expect(
+      find.text('Could not save widget changes. Try again.'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Already added'), findsNothing);
+    expect(await config.definitions(), isEmpty);
+    await db.customStatement('DROP TRIGGER reject_widget_placement');
+    await tap(find.byTooltip('Add ${tracker.title} · Total'));
     expect(find.byTooltip('Already added'), findsOneWidget);
-    await tap(find.byTooltip('Add ${tracker.title} ? Trend'));
+    await tap(find.byTooltip('Close widget gallery'));
+    await tap(find.byTooltip('Customize Insights'));
+    await openFilteredGallery();
+    await tap(find.byTooltip('Add ${tracker.title} · Trend'));
+    await tap(find.byTooltip('Close widget gallery'));
+    await tap(find.text('Done'));
     expect(await config.definitions(), hasLength(2));
     expect(await config.placements(false), hasLength(2));
-    await tap(find.byTooltip('Close widget gallery'));
     final saved = (await config.definitions()).first;
     final placements = await config.placements(false);
     await config.savePlacements(false, [

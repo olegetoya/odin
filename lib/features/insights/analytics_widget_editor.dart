@@ -287,15 +287,24 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final wide = OdinLayout.windows && box.maxWidth >= 820;
-      final allowed =
-          source?.views
-              .where(
-                (item) => goalEditor
-                    ? item == WidgetView.goal
-                    : item != WidgetView.goal,
-              )
-              .toList() ??
-          const <WidgetView>[];
+      final allowed = [
+        for (final item in [
+          WidgetView.metric,
+          WidgetView.line,
+          WidgetView.bar,
+          WidgetView.cumulative,
+          WidgetView.board,
+          WidgetView.heatmap,
+          WidgetView.distribution,
+          WidgetView.comparison,
+          WidgetView.history,
+          WidgetView.journal,
+          WidgetView.goal,
+        ])
+          if ((source?.views.contains(item) ?? false) &&
+              (goalEditor ? item == WidgetView.goal : item != WidgetView.goal))
+            item,
+      ];
       final selected = allowed.contains(view) ? view : allowed.firstOrNull;
       final measures = selected == null
           ? const <WidgetMeasure>[]
@@ -448,7 +457,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                                 source!.title,
                                 if (source!.tracker case final tracker?)
                                   tracker.kind.label,
-                              ].join(' ? '),
+                              ].join(' · '),
                       ),
                     ),
                     const Icon(Icons.expand_more),
@@ -560,7 +569,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                   (
                     item.name,
                     !goalEditor && !widget.directPin
-                        ? '${item.label} ? Independent'
+                        ? '${item.label} · Independent'
                         : item.label,
                   ),
             ],
@@ -593,7 +602,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                         _pickGoalDate(start, effectiveRange(selected)),
                     icon: const Icon(Icons.calendar_today, size: 16),
                     label: Text(
-                      '${start ? 'Start date' : 'End date'} ? ${spanLabel(context, (start: start ? effectiveRange(selected).start : effectiveRange(selected).end, end: start ? effectiveRange(selected).start : effectiveRange(selected).end))}',
+                      '${start ? 'Start date' : 'End date'} · ${spanLabel(context, (start: start ? effectiveRange(selected).start : effectiveRange(selected).end, end: start ? effectiveRange(selected).start : effectiveRange(selected).end))}',
                     ),
                   ),
               ],
@@ -862,10 +871,13 @@ class AnalyticsDialog extends StatelessWidget {
           ),
           Flexible(
             fit: fullscreen ? FlexFit.tight : FlexFit.loose,
-            child: SingleChildScrollView(child: content),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(top: 5),
+              child: content,
+            ),
           ),
           if (actions.isNotEmpty) ...[
-            const Divider(height: 1),
+            const Divider(height: 1, color: border),
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 8,
@@ -881,6 +893,10 @@ class AnalyticsDialog extends StatelessWidget {
     }
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: border),
+      ),
       child: SizedBox(width: width, child: body),
     );
   }
@@ -1007,7 +1023,7 @@ Future<ChartPin?> chooseWidgetPin(
               Text(
                 definition.period == null
                     ? 'This legacy goal uses its saved pin period on Today.'
-                    : 'Today uses the goal?s own time period.',
+                    : 'Today uses the goal’s own time period.',
               ),
             Text(
               spanLabel(

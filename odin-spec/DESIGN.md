@@ -48,11 +48,13 @@ The icon picker is a centered modal with a dimmed backdrop. Its preferred size o
 
 ## Insights
 
-Overview uses a tab switch, a date navigation control and icon actions for customization and adding widgets. Windows uses four equal metric cards and a second row split roughly 2:1 between the Completed chart and Habit performance. Both panels take the height of the taller panel. Android uses two metric cards per row at regular width, then full-width panels in the page scroll. Habit previews show up to five entries on Windows and three on Android. Larger text scales and narrow layouts can reduce the column count.
+Overview puts the period navigator and one Add widget action above the existing dashboard. Windows uses four equal metric cards and a second row split roughly 2:1 between the Completed chart and Habit performance. Both panels take the height of the taller panel. Android uses two metric cards per row at regular width, then full-width panels in the page scroll. Habit previews show up to five entries on Windows and three on Android. Larger text scales and narrow layouts can reduce the column count.
 
-Explore places a 264-logical-pixel source list beside the details on Windows. The source detail has its own view with back navigation on narrow screens. The widget editor shows settings beside live preview on Windows, with preview first and fixed action buttons on Android. Use Obsidian panels, the current accent and bundled Lucide glyphs. Widget actions belong in context menus. Reordering and sizing appear in Customize.
+The gallery is a centered Windows dialog and a full-screen Android modal. The header stays visible while the gallery scrolls. Create widget and Create goal are separate actions above Templates and My widgets. Template rows show their purpose and an Add or check action. Source rows open the source detail. Use the current accent for selection and thumbnails and the Obsidian border and surface colors throughout.
 
-See the [Windows Overview reference](references/insights-overview-windows.png), [Android Overview reference](references/insights-overview-android.png) and [widget gallery](references/insights-widget-gallery.png).
+The widget editor puts the schematic visualization choices beside the live preview on Windows and below it on Android. The header and actions stay visible around the editor scroll. Advanced settings opens on demand. Goal cards place the ring at the right of the values when width permits. Date ranges remain visible, and independent periods have a calendar indicator. Calendar heatmap month tiles drill down to day cells.
+
+[Gallery](references/insights-ux-gallery.png) · [Windows editor](references/insights-ux-editor-windows.png) · [Android editor](references/insights-ux-editor-android.png) · [Goal](references/insights-ux-goal.png) · [Periods](references/insights-ux-periods.png)
 
 ## Motion and haptics
 

@@ -246,7 +246,7 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
                                         '$day${cell.marker.trim().isEmpty ? '' : '\n${cell.marker}'}',
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
-                                          color: color.computeLuminance() > .38
+                                          color: color.computeLuminance() > .20
                                               ? background
                                               : null,
                                         ),
@@ -304,14 +304,14 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
       final monthLabel = formats.formatShortMonthDay(start).split(' ').first;
       return Tooltip(
         message:
-            '${formats.formatMonthYear(start)} ? ${count == 0 ? 'No data' : '$count dates with values'}',
+            '${formats.formatMonthYear(start)} · ${count == 0 ? 'No data' : '$count dates with values'}',
         child: OutlinedButton(
           onPressed: () => setState(() => selection = start),
           style: OutlinedButton.styleFrom(
             backgroundColor: backgroundColor,
-            foregroundColor: backgroundColor.computeLuminance() > .38
+            foregroundColor: backgroundColor.computeLuminance() > .20
                 ? background
-                : null,
+                : Theme.of(context).colorScheme.onSurface,
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
             minimumSize: const Size(0, 44),
             shape: RoundedRectangleBorder(
@@ -347,7 +347,7 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
           ],
         ),
         const Text(
-          'Monthly average intensity ? Open a month to view its days',
+          'Monthly average intensity · Open a month to view its days',
           style: TextStyle(color: secondary),
         ),
         LayoutBuilder(
@@ -440,7 +440,7 @@ class _PagedActivityBoardState extends State<PagedActivityBoard> {
                 ),
                 Expanded(
                   child: Text(
-                    '${spanLabel(context, (start: first, end: last))} ? ${pages - page}/$pages',
+                    '${spanLabel(context, (start: first, end: last))} · ${pages - page}/$pages',
                     textAlign: TextAlign.center,
                   ),
                 ),

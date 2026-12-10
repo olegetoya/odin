@@ -525,10 +525,10 @@ class _GoalProgress extends StatelessWidget {
             tilePadding: EdgeInsets.zero,
             title: const Text('Pace estimate'),
             children: [
-              Text('Expected so far ? ${display(pace.expected)}'),
-              Text('Current average ? ${display(pace.current, daily: true)}'),
+              Text('Expected so far · ${display(pace.expected)}'),
+              Text('Current average · ${display(pace.current, daily: true)}'),
               if (pace.required case final required?)
-                Text('Required average ? ${display(required, daily: true)}'),
+                Text('Required average · ${display(required, daily: true)}'),
               const Text(
                 'Based on a constant daily rate.',
                 style: TextStyle(color: secondary),

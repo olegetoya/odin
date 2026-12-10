@@ -42,7 +42,9 @@ class WidgetVisualizationChoice extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          foregroundColor: selected ? accent : null,
+          foregroundColor: selected
+              ? accent
+              : Theme.of(context).colorScheme.onSurface,
           backgroundColor: selected
               ? Color.alphaBlend(accent.withValues(alpha: .12), raised)
               : raised,
@@ -70,10 +72,16 @@ class WidgetVisualizationChoice extends StatelessWidget {
                     : CustomPaint(painter: _Schematic(view, accent)),
               ),
             ),
-            Text(
-              view.label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12),
+            Container(
+              constraints: BoxConstraints(
+                minHeight: MediaQuery.textScalerOf(context).scale(12) * 2.4,
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                view.label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, height: 1.2),
+              ),
             ),
           ],
         ),
