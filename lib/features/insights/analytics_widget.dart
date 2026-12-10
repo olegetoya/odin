@@ -690,7 +690,7 @@ class AnalyticsSnapshot {
 }
 
 final _snapshots =
-    Expando<Map<(String, DateSpan, StatsPeriod), AnalyticsSnapshot>>();
+    Expando<Map<(String, DateSpan, StatsPeriod, int?), AnalyticsSnapshot>>();
 
 AnalyticsSnapshot widgetSnapshot(
   AnalyticsWidgetDefinition definition,
@@ -699,9 +699,18 @@ AnalyticsSnapshot widgetSnapshot(
   DateSpan range,
   StatsPeriod effectivePeriod, {
   List<ComputedSource> computed = const [],
+  int? pointBudget,
 }) {
   final cache = _snapshots[stats] ??= {};
-  final key = (jsonEncode(definition.toJson()), range, effectivePeriod);
+  final key = (
+    jsonEncode([
+      definition.toJson(),
+      for (final item in computed) item.toJson(),
+    ]),
+    range,
+    effectivePeriod,
+    pointBudget,
+  );
   if (cache[key] case final cached?) return cached;
   if (cache.length >= 128) cache.remove(cache.keys.first);
   return cache[key] = _calculateSnapshot(
@@ -711,6 +720,7 @@ AnalyticsSnapshot widgetSnapshot(
     range,
     effectivePeriod,
     computed,
+    pointBudget,
   );
 }
 
@@ -721,17 +731,18 @@ AnalyticsSnapshot _calculateSnapshot(
   DateSpan range,
   StatsPeriod effectivePeriod,
   List<ComputedSource> computed,
+  int? pointBudget,
 ) {
   final view = definition.view;
   final measure = definition.measure;
   final elapsed = stats.elapsed(range);
   final comparison =
       (view == WidgetView.comparison || definition.metricComparison)
-      ? effectivePeriod.comparison(range, stats.today)
+      ? effectivePeriod.comparison(range, stats.today, equalDays: true)
       : null;
   final current = comparison?.current ?? elapsed;
   final groups = view.trend
-      ? widgetBuckets(elapsed, definition.grouping)
+      ? widgetBuckets(elapsed, definition.grouping, pointBudget: pointBudget)
       : <DateSpan>[];
   List<double?> values(WidgetSource item) {
     var running = 0.0;
@@ -902,13 +913,17 @@ List<WidgetGrouping> groupingChoices(DateSpan range) {
   ];
 }
 
-List<DateSpan> widgetBuckets(DateSpan range, WidgetGrouping requested) {
+List<DateSpan> widgetBuckets(
+  DateSpan range,
+  WidgetGrouping requested, {
+  int? pointBudget,
+}) {
   final days = calendarDays(range);
-  final auto = days <= 45
+  final auto = days <= (pointBudget ?? 45)
       ? WidgetGrouping.day
-      : days <= 308
+      : days <= (pointBudget == null ? 308 : pointBudget * 7 - 6)
       ? WidgetGrouping.week
-      : days <= 1350
+      : days <= (pointBudget == null ? 1350 : pointBudget * 28)
       ? WidgetGrouping.month
       : WidgetGrouping.year;
   final group =

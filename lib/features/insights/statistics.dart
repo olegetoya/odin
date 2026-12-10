@@ -67,19 +67,20 @@ enum StatsPeriod {
 
   ({DateSpan current, DateSpan previous})? comparison(
     DateSpan current,
-    DateTime today,
-  ) {
+    DateTime today, {
+    bool equalDays = false,
+  }) {
     if (this == all || this == custom || current.start.isAfter(today)) {
       return null;
     }
     final start = shift(current.start, -1);
     if (start.year < 1) return null;
     final previous = (start: start, end: localDay(current.start, -1));
-    if (!current.end.isAfter(today)) {
+    if (!equalDays && !current.end.isAfter(today)) {
       return (current: current, previous: previous);
     }
     final elapsed = math.min(
-      calendarDays((start: current.start, end: today)),
+      calendarDays((start: current.start, end: earlier(current.end, today))),
       calendarDays(previous),
     );
     return (

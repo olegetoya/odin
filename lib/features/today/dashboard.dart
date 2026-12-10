@@ -98,6 +98,7 @@ class ActivityBoard extends StatelessWidget {
     this.visibleWeeks = weeks,
     this.fitWeeks = false,
     this.availableWidth,
+    this.selectedDates,
     this.legend = '– No plan     · Future',
     super.key,
   });
@@ -110,6 +111,7 @@ class ActivityBoard extends StatelessWidget {
   final int visibleWeeks;
   final bool fitWeeks;
   final double? availableWidth;
+  final ({DateTime start, DateTime end})? selectedDates;
   final String legend;
 
   @override
@@ -122,6 +124,11 @@ class ActivityBoard extends StatelessWidget {
     final dates = MaterialLocalizations.of(context);
 
     Widget cell(DateTime date) {
+      final selected = selectedDates;
+      if (selected != null &&
+          (date.isBefore(selected.start) || date.isAfter(selected.end))) {
+        return SizedBox.square(dimension: side);
+      }
       final entries = plan.on(date);
       final plain = entries.isEmpty
           ? null

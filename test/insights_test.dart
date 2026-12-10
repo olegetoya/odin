@@ -18,6 +18,7 @@ import 'package:odin/features/insights/insights.dart';
 import 'package:odin/features/insights/charts.dart';
 import 'package:odin/features/insights/pin_editor.dart';
 import 'package:odin/features/insights/statistics.dart';
+import 'package:odin/features/insights/widget_heatmap.dart';
 import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/reviews/review_workspace.dart';
 import 'package:odin/features/tasks/task.dart';
@@ -632,6 +633,75 @@ void main() {
     },
   );
 
+  testWidgets('Long heatmaps reach the first selected date at phone width', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(340, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final facts = await ReviewWorkspace(
+      TaskRepository(db),
+      TrackerRepository(db),
+      ReviewRepository(db),
+    ).read();
+    final stats = Statistics(facts, DateTime(2026, 12, 31));
+    final range = (start: DateTime(2025, 1, 3), end: DateTime(2026, 12, 31));
+    const source = WidgetSource.general(GeneralSource.tasks);
+    DateTime? opened;
+    Future<void> heatmap({required bool monthly}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: WidgetHeatmap(
+                  stats,
+                  source,
+                  range,
+                  monthly: monthly,
+                  openDay: (date) => opened = date,
+                  key: ValueKey(monthly),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await heatmap(monthly: true);
+    expect(
+      find.text('Monthly average intensity ? Open a month to view its days'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('Previous heatmap year'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jan'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey(DateTime(2025, 1, 1))), findsNothing);
+    await tester.tap(find.byKey(ValueKey(range.start)));
+    expect(opened, range.start);
+
+    await heatmap(monthly: false);
+    final earlier = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Earlier weeks',
+    );
+    var pages = 0;
+    while (tester.widget<IconButton>(earlier).onPressed != null &&
+        pages++ < 53) {
+      await tester.tap(earlier);
+      await tester.pumpAndSettle();
+    }
+    expect(pages, greaterThan(1));
+    expect(find.byKey(ValueKey(DateTime(2025, 1, 1))), findsNothing);
+    await tester.tap(find.byKey(ValueKey(range.start)));
+    expect(opened, range.start);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Gallery creates, edits and duplicates a widget and restores it after Reset',
     (tester) async {
@@ -663,7 +733,14 @@ void main() {
       expect(find.text('Explore'), findsNothing);
       expect(find.text('Add widget'), findsOneWidget);
       await tap(find.text('Add widget'));
-      await tap(find.text('Create widget'));
+      await tester.enterText(
+        find.byType(TextField),
+        'Task statistics and history',
+      );
+      await tester.pumpAndSettle();
+      await tap(find.widgetWithText(ListTile, 'Tasks'));
+      expect(find.text('Task counts'), findsOneWidget);
+      await tap(find.widgetWithText(OutlinedButton, 'Create widget'));
       expect(find.text('Display as'), findsOneWidget);
       expect(find.text('Single value'), findsOneWidget);
       final title = find.widgetWithText(TextField, 'Widget title (optional)');
@@ -672,6 +749,7 @@ void main() {
       await tester.ensureVisible(title);
       await tester.enterText(title, 'My tasks');
       await tap(find.widgetWithText(FilledButton, 'Create widget'));
+      await tap(find.widgetWithText(TextButton, 'Close'));
       await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
       await tap(find.text('Edit widget'));

@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
-import '../../core/day.dart';
 import '../../core/persistence/database.dart';
 import '../reviews/review_facts.dart';
 import '../tasks/task_dialogs.dart';
@@ -22,6 +21,7 @@ import 'computed_source_editor.dart';
 import 'pin_editor.dart';
 import 'statistics.dart';
 import 'widget_gallery.dart';
+import 'widget_heatmap.dart';
 
 enum _Heat {
   completion('Task completion'),
@@ -1576,14 +1576,7 @@ class _InsightsPageState extends State<InsightsPage> {
         )
         .toList();
     final selected = available.contains(metric) ? metric : _Heat.completion;
-    final end = earlier(span.end, stats.today);
-    final weeks = (calendarDays((start: weekStart(span.start), end: end)) / 7)
-        .ceil()
-        .clamp(ActivityBoard.weeks, 53);
-    final boardSpan = (
-      start: localDay(weekStart(end), -7 * (weeks - 1)),
-      end: end,
-    );
+    final boardSpan = span;
     final maxCount = selected == _Heat.count
         ? stats.facts.tasks
               .between(boardSpan.start, boardSpan.end)
@@ -1611,19 +1604,21 @@ class _InsightsPageState extends State<InsightsPage> {
             for (final item in available)
               DropdownMenuItem(value: item, child: Text(item.label)),
           ],
-          onChanged: (item) => setState(() => metric = item!),
+          onChanged: (item) =>
+              (refreshSource ?? setState)(() => metric = item!),
         ),
         if (selected == _Heat.tracker) _trackerPicker(),
-        ActivityBoard(
-          widget.facts.tasks,
-          widget.today,
+        Text(
+          'Selected ? ${spanLabel(context, boardSpan)}',
+          style: const TextStyle(color: secondary),
+        ),
+        PagedActivityBoard(
+          stats,
+          boardSpan,
           openDay ?? widget.openDay,
-          end: end,
-          visibleWeeks: weeks,
-          legend:
-              '· Future   — No plan   ◦ No data   F Frozen\n'
-              '$scale · Hold a cell for details',
-          detailFor: (date) => _cell(selected, date, maxCount, boardSpan),
+          (date) => _cell(selected, date, maxCount, boardSpan),
+          '? Future   ? No plan   ? No data   F Frozen\n'
+          '$scale ? Hold a cell for details',
         ),
       ],
     );
@@ -1912,80 +1907,78 @@ class _InsightsPageState extends State<InsightsPage> {
             final combined = computed
                 .where((item) => item.sourceId == id)
                 .firstOrNull;
-            return AlertDialog(
-              scrollable: true,
-              title: Text(label),
-              content: SizedBox(
-                width: OdinLayout.readingWidth,
-                child: Column(
-                  spacing: OdinLayout.gap,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(spanLabel(context, span)),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        OutlinedButton(
-                          onPressed: () => _editWidget(
-                            sourceId: editorSource,
-                            chart: chartKind,
-                          ),
-                          child: const Text('Create widget'),
+            return AnalyticsDialog(
+              title: label,
+              width: OdinLayout.readingWidth,
+              fullscreen: !OdinLayout.windows,
+              content: Column(
+                spacing: OdinLayout.gap,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(spanLabel(context, span)),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => _editWidget(
+                          sourceId: editorSource,
+                          chart: chartKind,
+                        ),
+                        child: const Text('Create widget'),
+                      ),
+                      TextButton(
+                        onPressed: () => _editWidget(
+                          sourceId: editorSource,
+                          chart: chartKind,
+                          directPin: true,
+                        ),
+                        child: const Text('Pin to Today'),
+                      ),
+                      if (combined != null) ...[
+                        TextButton(
+                          onPressed: () async {
+                            await _manageComputed(combined);
+                            if (context.mounted) update(() {});
+                          },
+                          child: const Text('Edit combined source'),
                         ),
                         TextButton(
-                          onPressed: () => _editWidget(
-                            sourceId: editorSource,
-                            chart: chartKind,
-                            directPin: true,
-                          ),
-                          child: const Text('Pin to Today'),
+                          onPressed: () => _removeCombined(context, combined),
+                          child: const Text('Remove combined source'),
                         ),
-                        if (combined != null) ...[
-                          TextButton(
-                            onPressed: () async {
-                              await _manageComputed(combined);
-                              if (context.mounted) update(() {});
-                            },
-                            child: const Text('Edit combined source'),
-                          ),
-                          TextButton(
-                            onPressed: () => _removeCombined(context, combined),
-                            child: const Text('Remove combined source'),
-                          ),
-                        ],
+                      ],
+                    ],
+                  ),
+                  switch (id) {
+                    'tasks' => _tasks(data),
+                    'habits' => Column(
+                      spacing: OdinLayout.gap,
+                      children: [
+                        _panel(AnalyticsPanel.adherence, data),
+                        _performance(showMenu: false),
+                        _goals(data),
                       ],
                     ),
-                    switch (id) {
-                      'tasks' => _tasks(data),
-                      'habits' => Column(
-                        spacing: OdinLayout.gap,
-                        children: [
-                          _panel(AnalyticsPanel.adherence, data),
-                          _performance(showMenu: false),
-                          _goals(data),
-                        ],
-                      ),
-                      'daily' => Column(
-                        spacing: OdinLayout.gap,
-                        children: [
-                          _panel(AnalyticsPanel.perfect, data),
-                          _panel(AnalyticsPanel.coverage, data),
-                          if (_hasReports(data))
-                            _panel(AnalyticsPanel.reports, data),
-                          _board(
-                            data,
-                            openDay: (date) => Navigator.pop(context, date),
-                          ),
-                          _observations(data),
-                        ],
-                      ),
-                      _ when combined != null => _computedDetail(id),
-                      _ => _trackers(
-                        openDay: (date) => Navigator.pop(context, date),
-                      ),
-                    },
-                  ],
-                ),
+                    'daily' => Column(
+                      spacing: OdinLayout.gap,
+                      children: [
+                        _panel(AnalyticsPanel.perfect, data),
+                        _panel(AnalyticsPanel.coverage, data),
+                        if (_hasReports(data))
+                          _panel(AnalyticsPanel.reports, data),
+                        _board(
+                          data,
+                          openDay: (date) => Navigator.pop(context, date),
+                        ),
+                        _observations(data),
+                      ],
+                    ),
+                    _ when combined != null => _computedDetail(id),
+                    _ => _trackers(
+                      openDay: (date) => Navigator.pop(context, date),
+                    ),
+                  },
+                ],
               ),
               actions: [
                 TextButton(

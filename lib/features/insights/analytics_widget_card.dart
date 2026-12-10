@@ -35,7 +35,20 @@ class AnalyticsWidgetCard extends StatelessWidget {
   final ValueChanged<DateTime>? openDay;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => definition.view.trend
+      ? LayoutBuilder(
+          builder: (context, box) {
+            final budget = box.maxWidth < 370
+                ? 22
+                : box.maxWidth < 680
+                ? 34
+                : 50;
+            return _buildCard(context, pointBudget: budget);
+          },
+        )
+      : _buildCard(context);
+
+  Widget _buildCard(BuildContext context, {int? pointBudget}) {
     final source = resolveWidgetSource(stats, definition.sourceId, computed);
     final title = definition.displayTitle(source);
     final view = definition.view;
@@ -55,6 +68,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
       range,
       period,
       computed: computed,
+      pointBudget: pointBudget,
     );
     final value = snapshot.value;
     final unit = snapshot.unit;
@@ -116,12 +130,14 @@ class AnalyticsWidgetCard extends StatelessWidget {
         source,
         range,
         monthly: view == WidgetView.heatmap,
+        yearOverview: period == StatsPeriod.year || period == StatsPeriod.all,
         openDay: openDay,
       ),
       WidgetView.distribution => _distribution(
         stats.tracker(source.tracker!, range),
         source.tracker!.unit.label,
         definition.bins,
+        (definition.sourceId, range, definition.bins),
       ),
       WidgetView.history || WidgetView.journal => _WidgetHistory(
         stats.tracker(source.tracker!, range),
@@ -196,7 +212,12 @@ String _format(
   return '${shortNumber(value)}${unit == '%' || unit.isEmpty ? unit : ' $unit'}';
 }
 
-Widget _distribution(TrackerStatistics data, String unit, int? bins) => Column(
+Widget _distribution(
+  TrackerStatistics data,
+  String unit,
+  int? bins,
+  Object selectionScope,
+) => Column(
   spacing: 8,
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
@@ -205,6 +226,7 @@ Widget _distribution(TrackerStatistics data, String unit, int? bins) => Column(
       data.numbers.map((entry) => entry.value).toList(),
       unit,
       bins: bins,
+      selectionScope: selectionScope,
     ),
   ],
 );

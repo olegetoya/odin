@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
 import '../today/dashboard.dart';
@@ -17,13 +18,14 @@ class WidgetHeatmap extends StatefulWidget {
     this.source,
     this.range, {
     required this.monthly,
+    this.yearOverview = false,
     this.openDay,
     super.key,
   });
   final Statistics stats;
   final WidgetSource source;
   final DateSpan range;
-  final bool monthly;
+  final bool monthly, yearOverview;
   final ValueChanged<DateTime>? openDay;
 
   @override
@@ -32,11 +34,17 @@ class WidgetHeatmap extends StatefulWidget {
 
 class _WidgetHeatmapState extends State<WidgetHeatmap> {
   DateTime? selection;
+  int? selectedYear;
 
   @override
   void didUpdateWidget(WidgetHeatmap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.range != oldWidget.range) selection = null;
+    if (widget.range != oldWidget.range ||
+        widget.source.id != oldWidget.source.id ||
+        widget.yearOverview != oldWidget.yearOverview) {
+      selection = null;
+      selectedYear = null;
+    }
   }
 
   @override
@@ -46,7 +54,7 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
     if (calendarDays(elapsed) == 0) {
       return const Text('No elapsed dates in this period.');
     }
-    final end = elapsed.end;
+    final end = range.end;
     final month = selection ?? DateTime(end.year, end.month);
     final monthEnd = DateTime(month.year, month.month + 1, 0);
     final item = source.tracker;
@@ -129,66 +137,30 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
     const legend =
         'Low to high · ◦ No data · – No plan · · Future · · F Frozen';
     if (!monthly) {
-      final last = selection ?? end;
-      final weeks =
-          (calendarDays((start: weekStart(elapsed.start), end: last)) / 7)
-              .ceil();
-      final count = weeks.clamp(1, 26);
-      final first = later(
-        elapsed.start,
-        localDay(weekStart(last), -7 * (count - 1)),
-      );
-      Widget pageButton(String label, IconData icon, DateTime? date) =>
-          IconButton(
-            tooltip: label,
-            icon: Icon(icon),
-            onPressed: date == null
-                ? null
-                : () => setState(() => selection = date),
-          );
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (weeks > 26 || selection != null)
-            Row(
-              children: [
-                pageButton(
-                  'Earlier weeks',
-                  Icons.chevron_left,
-                  first.isAfter(elapsed.start) ? localDay(first, -1) : null,
-                ),
-                Expanded(
-                  child: Text(
-                    spanLabel(context, (start: first, end: last)),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                pageButton(
-                  'Later weeks',
-                  Icons.chevron_right,
-                  last.isBefore(end)
-                      ? earlier(end, localDay(last, 7 * 26))
-                      : null,
-                ),
-              ],
-            ),
-          ActivityBoard(
-            stats.facts.tasks,
-            stats.today,
-            openDay ?? (_) {},
-            end: last,
-            detailFor: datum,
-            legend: legend,
-            visibleWeeks: count,
-          ),
-        ],
-      );
+      return PagedActivityBoard(stats, range, openDay, datum, legend);
+    }
+    final yearOverview = widget.yearOverview || calendarDays(range) > 92;
+    final year = selectedYear ?? end.year;
+    if (yearOverview && selection == null) {
+      return _yearOverview(context, year, datum);
     }
     final dates = MaterialLocalizations.of(context);
     return Column(
       spacing: 10,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (yearOverview)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => setState(() {
+                selectedYear = month.year;
+                selection = null;
+              }),
+              icon: const Icon(Icons.arrow_back),
+              label: Text('${month.year} overview'),
+            ),
+          ),
         Row(
           children: [
             IconButton(
@@ -240,6 +212,9 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
                       Builder(
                         builder: (context) {
                           final date = DateTime(month.year, month.month, day);
+                          if (!inSpan(date, range)) {
+                            return SizedBox.square(dimension: side);
+                          }
                           final cell = datum(date);
                           final color = cell.intensity == null
                               ? raised
@@ -252,6 +227,7 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
                             message:
                                 '${dates.formatMediumDate(date)} · ${cell.status}',
                             child: SizedBox.square(
+                              key: ValueKey(date),
                               dimension: side,
                               child: InkWell(
                                 onTap: openDay == null
@@ -293,4 +269,202 @@ class _WidgetHeatmapState extends State<WidgetHeatmap> {
       ],
     );
   }
+
+  Widget _yearOverview(
+    BuildContext context,
+    int year,
+    HeatDatum Function(DateTime) datum,
+  ) {
+    final range = widget.range;
+    final formats = MaterialLocalizations.of(context);
+    final accent = Theme.of(context).colorScheme.primary;
+    Widget summary(int month) {
+      final start = DateTime(year, month);
+      final end = DateTime(year, month + 1, 0);
+      if (start.isAfter(range.end) || end.isBefore(range.start)) {
+        return const SizedBox(height: 44);
+      }
+      var count = 0;
+      var total = 0.0;
+      final last = earlier(end, earlier(range.end, widget.stats.today));
+      for (
+        var date = later(start, range.start);
+        !date.isAfter(last);
+        date = localDay(date, 1)
+      ) {
+        final intensity = datum(date).intensity;
+        if (intensity != null) {
+          count++;
+          total += intensity;
+        }
+      }
+      final backgroundColor = count == 0
+          ? raised
+          : Color.lerp(raised, accent, .18 + .62 * total / count)!;
+      final monthLabel = formats.formatShortMonthDay(start).split(' ').first;
+      return Tooltip(
+        message:
+            '${formats.formatMonthYear(start)} ? ${count == 0 ? 'No data' : '$count dates with values'}',
+        child: OutlinedButton(
+          onPressed: () => setState(() => selection = start),
+          style: OutlinedButton.styleFrom(
+            backgroundColor: backgroundColor,
+            foregroundColor: backgroundColor.computeLuminance() > .38
+                ? background
+                : null,
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+            minimumSize: const Size(0, 44),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          child: Text(monthLabel, textAlign: TextAlign.center),
+        ),
+      );
+    }
+
+    return Column(
+      spacing: 8,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            IconButton(
+              tooltip: 'Previous heatmap year',
+              onPressed: year > range.start.year
+                  ? () => setState(() => selectedYear = year - 1)
+                  : null,
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Expanded(child: Text('$year', textAlign: TextAlign.center)),
+            IconButton(
+              tooltip: 'Next heatmap year',
+              onPressed: year < range.end.year
+                  ? () => setState(() => selectedYear = year + 1)
+                  : null,
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
+        const Text(
+          'Monthly average intensity ? Open a month to view its days',
+          style: TextStyle(color: secondary),
+        ),
+        LayoutBuilder(
+          builder: (context, box) {
+            final columns =
+                box.maxWidth >= 280 * MediaQuery.textScalerOf(context).scale(1)
+                ? 4
+                : 3;
+            return Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var month = 1; month <= 12; month++)
+                  SizedBox(
+                    width: (box.maxWidth - 6 * (columns - 1)) / columns,
+                    child: summary(month),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class PagedActivityBoard extends StatefulWidget {
+  const PagedActivityBoard(
+    this.stats,
+    this.range,
+    this.openDay,
+    this.detailFor,
+    this.legend, {
+    super.key,
+  });
+  final Statistics stats;
+  final DateSpan range;
+  final ValueChanged<DateTime>? openDay;
+  final HeatDatum Function(DateTime) detailFor;
+  final String legend;
+
+  @override
+  State<PagedActivityBoard> createState() => _PagedActivityBoardState();
+}
+
+class _PagedActivityBoardState extends State<PagedActivityBoard> {
+  int offset = 0;
+
+  @override
+  void didUpdateWidget(PagedActivityBoard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.range != widget.range) offset = 0;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final PagedActivityBoard(:stats, :range, :openDay, :detailFor, :legend) =
+          widget;
+      final cell = Theme.of(context).visualDensity == VisualDensity.compact
+          ? OdinLayout.compactCell
+          : OdinLayout.comfortableCell;
+      final usable = box.maxWidth - 2 * (Panel.inset + Panel.outline) - 24;
+      final capacity = (usable / (cell + OdinLayout.boardGap)).floor().clamp(
+        1,
+        53,
+      );
+      final firstWeek = weekStart(range.start);
+      final lastWeek = weekStart(range.end);
+      final total = (calendarDays((start: firstWeek, end: lastWeek)) / 7)
+          .ceil();
+      final pages = (total / capacity).ceil();
+      final page = offset.clamp(0, pages - 1);
+      final weekEnd = localDay(lastWeek, -7 * page * capacity);
+      final shown = math.min(capacity, total - page * capacity);
+      final first = later(range.start, localDay(weekEnd, -7 * (shown - 1)));
+      final last = earlier(range.end, localDay(weekEnd, 6));
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (pages > 1)
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Earlier weeks',
+                  onPressed: page + 1 < pages
+                      ? () => setState(() => offset = page + 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: Text(
+                    '${spanLabel(context, (start: first, end: last))} ? ${pages - page}/$pages',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Later weeks',
+                  onPressed: page > 0
+                      ? () => setState(() => offset = page - 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+          ActivityBoard(
+            stats.facts.tasks,
+            stats.today,
+            openDay ?? (_) {},
+            end: last,
+            visibleWeeks: shown,
+            selectedDates: range,
+            detailFor: detailFor,
+            legend: legend,
+          ),
+        ],
+      );
+    },
+  );
 }

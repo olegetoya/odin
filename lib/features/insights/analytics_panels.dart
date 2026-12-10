@@ -73,7 +73,12 @@ Widget taskTrend(
   );
 }
 
-Widget histogram(List<double> values, String unit, {int? bins}) {
+Widget histogram(
+  List<double> values,
+  String unit, {
+  int? bins,
+  Object? selectionScope,
+}) {
   if (values.isEmpty) return const Text('No recorded values for this period.');
   final start = values.reduce(math.min);
   final end = values.reduce(math.max);
@@ -111,6 +116,7 @@ Widget histogram(List<double> values, String unit, {int? bins}) {
     [(name: 'Observations', values: counts)],
     unit: unit,
     kind: ChartKind.histogram,
+    selectionScope: selectionScope,
   );
 }
 
