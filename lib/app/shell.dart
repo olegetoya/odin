@@ -297,10 +297,40 @@ class _OdinAppState extends State<OdinApp> {
                     onDestinationSelected: navigate,
                     destinations: [
                       for (var i = 0; i < 5; i++)
-                        NavigationDestination(
-                          icon: Icon(icons[i]),
-                          label: destinations[i],
-                        ),
+                        if (i == 3)
+                          LayoutBuilder(
+                            builder: (context, box) {
+                              final label = destinations[i];
+                              final measure = TextPainter(
+                                text: TextSpan(
+                                  text: label,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelMedium,
+                                ),
+                                textDirection: Directionality.of(context),
+                                maxLines: 1,
+                              )..layout();
+                              final maxScale =
+                                  ((box.maxWidth - 2) / measure.width).clamp(
+                                    1.0,
+                                    3.0,
+                                  );
+                              measure.dispose();
+                              return MediaQuery.withClampedTextScaling(
+                                maxScaleFactor: maxScale,
+                                child: NavigationDestination(
+                                  icon: Icon(icons[i]),
+                                  label: label,
+                                ),
+                              );
+                            },
+                          )
+                        else
+                          NavigationDestination(
+                            icon: Icon(icons[i]),
+                            label: destinations[i],
+                          ),
                     ],
                   ),
             body: SafeArea(

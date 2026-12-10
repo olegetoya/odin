@@ -751,7 +751,7 @@ class _InsightsPageState extends State<InsightsPage> {
     if (saving) return;
     if (existing?.linkedGoal case final goal?) {
       try {
-        await editLinkedGoal(context, _goals, stats, goal);
+        await editLinkedGoal(context, _goals, stats, goal, now: widget.today);
       } catch (_) {
         _error('Could not update goal.');
       }

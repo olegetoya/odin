@@ -160,11 +160,13 @@ class PinnedStatistics extends StatefulWidget {
   const PinnedStatistics(
     this.statistics,
     this.config, {
+    required this.now,
     required this.editing,
     required this.openDay,
     super.key,
   });
   final Statistics statistics;
+  final DateTime now;
   final AnalyticsConfig config;
   final bool editing;
   final ValueChanged<DateTime> openDay;
@@ -545,7 +547,13 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           case 'settings':
             if (definition?.linkedGoal case final goal?) {
               try {
-                await editLinkedGoal(context, _goals, widget.statistics, goal);
+                await editLinkedGoal(
+                  context,
+                  _goals,
+                  widget.statistics,
+                  goal,
+                  now: widget.now,
+                );
               } catch (_) {
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(

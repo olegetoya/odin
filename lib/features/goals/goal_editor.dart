@@ -34,8 +34,9 @@ Future<void> editLinkedGoal(
   BuildContext context,
   GoalRepository repository,
   Statistics stats,
-  Goal goal,
-) async {
+  Goal goal, {
+  required DateTime now,
+}) async {
   final windows = OdinLayout.windows;
   final config = AnalyticsConfig(repository.db);
   final (pins, statistics) = await (
@@ -64,7 +65,7 @@ Future<void> editLinkedGoal(
       todayPin: result.today,
       statisticsPin: result.statistics,
     );
-    await repository.reconcile(stats, stats.asOf);
+    await repository.reconcile(stats, now);
   }
 }
 
@@ -313,13 +314,16 @@ class _GoalEditorState extends State<_GoalEditor> {
             ], (value) => setState(() => upper = value)),
           TextField(
             controller: target,
-            keyboardType: TextInputType.numberWithOptions(
-              decimal: true,
-              signed: item?.tracker?.kind == TrackerKind.numeric,
-            ),
+            keyboardType: duration
+                ? TextInputType.text
+                : TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: item?.tracker?.kind == TrackerKind.numeric,
+                  ),
             decoration: InputDecoration(
               labelText: 'Target',
               suffixText: unit.isEmpty ? null : unit,
+              hintText: duration ? 'Hours or h:mm' : null,
               errorText: target.text.isNotEmpty && !valid
                   ? 'Enter a valid target for this calculation.'
                   : null,

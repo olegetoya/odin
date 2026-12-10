@@ -8,6 +8,7 @@ import 'package:odin/app/shell.dart';
 import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/goals/goal.dart';
+import 'package:odin/features/goals/goal_editor.dart';
 import 'package:odin/features/goals/goal_repository.dart';
 import 'package:odin/features/insights/analytics_config.dart';
 import 'package:odin/features/insights/analytics_widget.dart';
@@ -467,6 +468,84 @@ void main() {
       await tester.pumpAndSettle();
       expect(await goals.read(), isEmpty);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Statistics fits on the navigation bar at 343 px and 130% text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(343, 800));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      OdinApp(
+        today: day(3),
+        environment: Environment.production,
+        tasks: tasks,
+        trackers: trackers,
+        preferences: {},
+        save: (_, _) async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bar = find.byType(NavigationBar);
+    Finder label(String label) =>
+        find.descendant(of: bar, matching: find.text(label));
+    expect(
+      tester.getSize(label('Statistics')).height,
+      lessThanOrEqualTo(tester.getSize(label('Trackers')).height),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Duration goals accept hours and minutes without rounding storage',
+    (tester) async {
+      final tracker = await create(TrackerKind.duration);
+      final snapshot = await stats(day(3));
+      GoalEdit? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await editGoal(
+                    context,
+                    snapshot,
+                    source: WidgetSource.tracker(tracker),
+                    measure: WidgetMeasure.total,
+                  );
+                },
+                child: const Text('Open goal editor'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Open goal editor'));
+      await tap(find.text('Set start date'));
+      await tap(find.widgetWithText(FilledButton, 'OK'));
+      await tap(find.text('No end date'));
+      final target = find.widgetWithText(TextField, 'Target');
+      await tester.ensureVisible(target);
+      await tester.enterText(target, '2:75');
+      await tester.pumpAndSettle();
+      final submit = find.widgetWithText(FilledButton, 'Create goal');
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      await tester.enterText(target, '2:15');
+      await tester.pumpAndSettle();
+      await tap(submit);
+      expect(result?.goal.target, 135);
+      expect(result?.goal.start, day(3));
+      expect(result?.goal.end, isNull);
     },
   );
 }

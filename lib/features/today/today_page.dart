@@ -250,6 +250,7 @@ class _TodayPageState extends State<TodayPage> {
           PinnedStatistics(
             Statistics.cached(facts, now),
             AnalyticsConfig(workspace.tasks.db),
+            now: now,
             editing: editing,
             openDay: openDay,
           ),
