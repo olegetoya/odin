@@ -124,7 +124,6 @@ List<ChartKind> trackerCharts(Tracker tracker) => switch (tracker.kind) {
   TrackerKind.text => const [],
   TrackerKind.daily ||
   TrackerKind.weekly ||
-  TrackerKind.boolean => const [ChartKind.bar, ChartKind.line],
   TrackerKind.time ||
   TrackerKind.limit => const [ChartKind.line, ChartKind.bar],
   TrackerKind.counter || TrackerKind.duration => ChartKind.values,
@@ -336,16 +335,7 @@ class TrackerDetails extends StatelessWidget {
         children: [
           if (tracker.archived != null)
             Text('Archived ${dates.formatCompactDate(tracker.archived!)}'),
-          if (kind == TrackerKind.boolean && data.eligible == 0)
-            const Text('No data in this period')
-          else if (kind == TrackerKind.boolean) ...[
-            Text(
-              '${data.positive} Yes \u00b7 ${data.eligible - data.positive} No',
-            ),
-            Text(
-              'Positive marks ${percent(fraction(data.positive, data.eligible))}',
-            ),
-          ] else if (kind == TrackerKind.daily) ...[
+          if (kind == TrackerKind.daily) ...[
             Text(
               'Adherence ${percent(fraction(data.positive, data.eligible))}',
             ),

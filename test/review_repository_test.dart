@@ -239,7 +239,7 @@ void main() {
     try {
       await TaskRepository(db).add(monday, [const TaskDraft('Keep me')]);
       final trackers = TrackerRepository(db, clock: () => monday);
-      await trackers.create(trackerDraft(TrackerKind.boolean, monday));
+      await trackers.create(trackerDraft(TrackerKind.daily, monday));
       final tracker = (await trackers.read()).trackers.single;
       await trackers.setValue(tracker.id, monday, false);
       await db.close();

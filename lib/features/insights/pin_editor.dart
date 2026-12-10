@@ -346,9 +346,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
         final metric = switch (tracker.kind) {
           TrackerKind.weekly =>
             '${data.weeks.where((w) => w.eligible && w.count >= w.target).length} goals met',
-          TrackerKind.daily || TrackerKind.boolean => percent(
-            fraction(data.positive, data.eligible),
-          ),
+          TrackerKind.daily => percent(fraction(data.positive, data.eligible)),
           TrackerKind.time ||
           TrackerKind.text => '${data.entries.length} recorded values',
           _ =>

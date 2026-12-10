@@ -485,7 +485,7 @@ class _InsightsPageState extends State<InsightsPage> {
 
   List<GalleryEntry> _savedEntries() => [
     for (final definition in allDefinitions)
-      if (definition.presetKey == null)
+      if (!_isCanonicalPreset(definition))
         (
           name: _definitionTitle(definition),
           description: [
@@ -615,6 +615,16 @@ class _InsightsPageState extends State<InsightsPage> {
     );
   }
 
+  bool _isCanonicalPreset(AnalyticsWidgetDefinition definition) {
+    final source = resolveWidgetSource(stats, definition.sourceId, computed);
+    if (source == null) return false;
+    return trackerPresets(source).any(
+      (preset) =>
+          definition.presetKey ==
+          '${source.id}:${preset.view.name}:${preset.measure.name}',
+    );
+  }
+
   List<GalleryEntry> _sourceTemplates(WidgetSource source) => [
     for (final preset in trackerPresets(source))
       _preset(
@@ -661,6 +671,9 @@ class _InsightsPageState extends State<InsightsPage> {
           measure: measure,
           title: '${source.title} · $label',
           presetKey: key,
+          showLimit:
+              view == WidgetView.line &&
+              source.tracker?.kind == TrackerKind.limit,
         );
         if (draftPlacements != null) {
           setState(() {

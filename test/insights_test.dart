@@ -89,7 +89,7 @@ void main() {
   );
 
   test('Tracker coverage respects rest, freeze, archive, historical goal versions and explicit zero', () async {
-    final db = _BeforeBooleanArchive(NativeDatabase.memory());
+    final db = OdinDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     var clock = monday;
     final repo = TrackerRepository(db, clock: () => clock);
@@ -99,15 +99,15 @@ void main() {
       ReviewRepository(db),
     );
     for (final kind in [
-      TrackerKind.boolean,
+      TrackerKind.counter,
       TrackerKind.daily,
       TrackerKind.weekly,
       TrackerKind.numeric,
     ]) {
       await repo.create(draft(kind));
     }
-    final [boolean, daily, weekly, numeric] = (await repo.read()).trackers;
-    await repo.setValue(boolean.id, day(0), true);
+    final [counter, daily, weekly, numeric] = (await repo.read()).trackers;
+    await repo.setValue(counter.id, day(0), 1);
     await repo.setValue(weekly.id, day(0), true);
     await repo.setValue(daily.id, day(0), true);
     await repo.setValue(numeric.id, day(0), 0);
@@ -117,7 +117,7 @@ void main() {
     );
     clock = day(2);
     await repo.setFreeze(true, reason: '休息');
-    await repo.archive(boolean.id);
+    await repo.archive(counter.id);
     clock = day(3);
     await repo.setFreeze(false);
     clock = day(14);
@@ -126,11 +126,11 @@ void main() {
     await repo.setValue(weekly.id, day(9), true);
     final stats = Statistics(await workspace.read(), clock);
     final archived = stats.facts.trackers.trackers.singleWhere(
-      (t) => t.id == boolean.id,
+      (t) => t.id == counter.id,
     );
-    final boolStats = stats.tracker(archived, dates(0, 10));
+    final counterStats = stats.tracker(archived, dates(0, 10));
     expect(
-      (boolStats.positive, boolStats.eligible, boolStats.entries.length),
+      (counterStats.sum, counterStats.eligible, counterStats.entries.length),
       (1, 3, 1),
     );
     expect(stats.tracker(daily, dates(0, 3)).eligible, 2);
@@ -901,7 +901,7 @@ void main() {
       expect(find.text('Show archived trackers'), findsNothing);
       await tap(find.text('Zulu'));
       await tap(find.text('Alpha'));
-      expect(find.text('Average duration'), findsNWidgets(2));
+      expect(find.text('Duration over time'), findsNWidgets(2));
       final search = find.byType(TextField);
       await tester.enterText(search, 'Time over time');
       await tester.pumpAndSettle();
@@ -913,7 +913,7 @@ void main() {
       expect(find.text('Rating · Archived'), findsOneWidget);
       await tester.enterText(search, '');
       await tester.pumpAndSettle();
-      expect(find.text('Average duration'), findsNWidgets(2));
+      expect(find.text('Duration over time'), findsNWidgets(2));
       await tap(find.text('Alpha'));
       await tap(find.text('Zulu'));
       await tap(find.text('More active trackers'));
@@ -938,9 +938,7 @@ void main() {
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final repo = TrackerRepository(db, clock: () => day(10));
-      for (final kind in TrackerKind.values.where(
-        (kind) => kind != TrackerKind.boolean,
-      )) {
+      for (final kind in TrackerKind.values) {
         await repo.create(draft(kind, target: 3));
       }
       final tracker = (await repo.read()).trackers.firstWhere(
@@ -961,6 +959,8 @@ void main() {
           hasLength(switch (item.kind) {
             TrackerKind.text => 1,
             TrackerKind.daily ||
+            TrackerKind.weekly ||
+            TrackerKind.limit ||
             TrackerKind.duration ||
             TrackerKind.counter ||
             TrackerKind.numeric => 3,
@@ -974,7 +974,7 @@ void main() {
         }
       }
       final source = WidgetSource.tracker(tracker);
-      final chart = trackerPresets(source).last;
+      const chart = (view: WidgetView.bar, measure: WidgetMeasure.positive);
       final snapshot = widgetSnapshot(
         AnalyticsWidgetDefinition(
           sourceId: source.id,
@@ -1512,10 +1512,4 @@ void main() {
     expect(after.value, 2500);
     expect(source.value(revised, dates(3, 5), WidgetMeasure.total), isNull);
   });
-}
-
-class _BeforeBooleanArchive extends OdinDatabase {
-  _BeforeBooleanArchive(super.executor);
-  @override
-  int get schemaVersion => 10;
 }

@@ -103,9 +103,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Type'),
                     items: [
-                      for (final item in TrackerKind.values.where(
-                        (kind) => !kind.legacy,
-                      ))
+                      for (final item in TrackerKind.values)
                         DropdownMenuItem(value: item, child: Text(item.label)),
                     ],
                     onChanged: (value) => setState(() {

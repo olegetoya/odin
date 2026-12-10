@@ -96,7 +96,6 @@ class _CalendarPeriodTrackersState extends State<CalendarPeriodTrackers> {
         if (partial != null)
           'Partial week \u00b7 ${data.entries.where((entry) => entry.value == true && !entry.day.isBefore(partial.monday) && !entry.day.isAfter(localDay(partial.monday, 6))).length} / ${partial.target}',
       ].join('\n'),
-      TrackerKind.boolean => '$n entries \u00b7 ${data.positive} yes',
       TrackerKind.counter => '${data.sum.round()} total',
       TrackerKind.duration => trackerValue(context, tracker, data.sum.round()),
       TrackerKind.numeric || TrackerKind.rating =>

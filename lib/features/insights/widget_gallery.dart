@@ -336,14 +336,18 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   Iterable<Widget> _sourceRows(GallerySource source, String query) sync* {
     final searching = query.isNotEmpty;
     final expanded = searching || expandedSources.contains(source.id);
-    final variants = expanded ? source.presets() : const <GalleryEntry>[];
+    final variants = source.available
+        ? source.presets()
+        : const <GalleryEntry>[];
     final entries =
         searching && !_matches(query, source.name, source.description)
         ? variants
               .where((item) => _matches(query, item.name, item.description))
               .toList()
-        : variants;
-    final available = source.available;
+        : expanded
+        ? variants
+        : const <GalleryEntry>[];
+    final available = variants.isNotEmpty;
     if (searching &&
         entries.isEmpty &&
         !_matches(query, source.name, source.description)) {
@@ -371,7 +375,19 @@ class _WidgetGalleryState extends State<WidgetGallery> {
           style: const TextStyle(color: secondary),
         ),
         trailing: available
-            ? Icon(expanded ? Icons.expand_less : Icons.expand_more)
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  Text(
+                    '${variants.length} ${variants.length == 1 ? 'template' : 'templates'}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: secondary,
+                    ),
+                  ),
+                  Icon(expanded ? Icons.expand_less : Icons.expand_more),
+                ],
+              )
             : null,
         onTap: busy || searching || !available
             ? null

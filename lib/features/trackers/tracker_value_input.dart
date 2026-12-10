@@ -195,9 +195,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     final value = widget.value;
     final selected = _sliding?.round() ?? value;
     final control = switch (kind) {
-      TrackerKind.boolean ||
-      TrackerKind.daily ||
-      TrackerKind.weekly => Checkbox(
+      TrackerKind.daily || TrackerKind.weekly => Checkbox(
         semanticLabel: kind.habit
             ? 'Complete ${tracker.title}'
             : 'Mark ${tracker.title} yes or no',

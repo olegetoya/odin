@@ -25,7 +25,7 @@ void main() {
       final today = DateTime(2026, 12, 8);
       final yesterday = DateTime(2026, 12, 7);
       final repo = TrackerRepository(db, clock: () => today);
-      for (final kind in TrackerKind.values.where((kind) => !kind.legacy)) {
+      for (final kind in TrackerKind.values) {
         await repo.create(
           TrackerDraft(
             title: kind.name,
@@ -93,7 +93,7 @@ void main() {
       final cards = tester.widgetList<TrackerCard>(find.byType(TrackerCard));
       expect(
         cards.map((card) => card.tracker.kind).toSet(),
-        TrackerKind.values.where((kind) => !kind.legacy).toSet(),
+        TrackerKind.values.toSet(),
       );
       for (final card in cards) {
         expect(

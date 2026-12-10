@@ -1,7 +1,6 @@
 import '../../core/day.dart';
 
 enum TrackerKind {
-  boolean('Yes/No'),
   daily('Daily habit'),
   weekly('Weekly habit'),
   numeric('Numeric'),
@@ -15,10 +14,8 @@ enum TrackerKind {
   const TrackerKind(this.label);
   final String label;
 
-  bool get legacy => this == boolean;
-
   bool get habit => this == daily || this == weekly;
-  bool get checkable => this == boolean || habit;
+  bool get checkable => habit;
 
   List<TrackerUnit> get units => switch (this) {
     numeric => [
@@ -45,7 +42,7 @@ enum TrackerKind {
   bool accepts(Object? value, TrackerUnit unit) {
     if (value == null) return true;
     return switch (this) {
-      boolean || daily || weekly => value is bool,
+      daily || weekly => value is bool,
       numeric => value is num && value.isFinite,
       counter => value is int && value >= 0,
       duration => value is int && value >= 0 && value <= 1440,

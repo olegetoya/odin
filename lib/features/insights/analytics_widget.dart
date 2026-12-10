@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../core/record_id.dart';
+import '../../core/day.dart' show localDay;
 import '../trackers/tracker.dart';
+import '../trackers/habit_progress.dart';
 import 'statistics.dart';
 
 enum WidgetView {
@@ -26,11 +28,12 @@ enum WidgetView {
 enum WidgetMeasure {
   total('Total'),
   average('Average'),
-  minimum('Lowest value'),
-  maximum('Highest value'),
-  latest('Latest value'),
+  minimum('Minimum'),
+  maximum('Maximum'),
+  latest('Last recorded value'),
   count('Number of records'),
   positive('Completions'),
+  individualCompletions('Total completions'),
   rate('Completion rate'),
   currentStreak('Current streak'),
   bestStreak('Best streak'),
@@ -39,6 +42,9 @@ enum WidgetMeasure {
 
   const WidgetMeasure(this.label);
   final String label;
+  bool get rawEquivalent =>
+      const {total, average, minimum, maximum, latest}.contains(this);
+  bool get streak => this == currentStreak || this == bestStreak;
   bool get percentage => this == rate || this == limitRate;
 }
 
@@ -285,11 +291,12 @@ class WidgetSource {
         WidgetMeasure.average,
         if (!view.trend) WidgetMeasure.count,
       ],
-      TrackerKind.daily || TrackerKind.weekly || TrackerKind.boolean => [
+      TrackerKind.daily || TrackerKind.weekly => [
         WidgetMeasure.rate,
         WidgetMeasure.positive,
+        if (kind == TrackerKind.weekly) WidgetMeasure.individualCompletions,
         WidgetMeasure.count,
-        if (!view.trend && kind.habit) ...[
+        if (view == WidgetView.metric && kind.habit) ...[
           WidgetMeasure.currentStreak,
           WidgetMeasure.bestStreak,
         ],
@@ -303,11 +310,17 @@ class WidgetSource {
         if (view != WidgetView.goal) WidgetMeasure.count,
         if (kind == TrackerKind.limit) ...[
           if (view != WidgetView.goal) WidgetMeasure.limitRate,
+          if (view == WidgetView.metric) WidgetMeasure.currentStreak,
           WidgetMeasure.violations,
         ],
       ],
     };
   }
+
+  String measureLabel(WidgetMeasure measure) =>
+      tracker?.kind == TrackerKind.weekly && measure == WidgetMeasure.positive
+      ? 'Weekly goals met'
+      : measure.label;
 
   bool compatibleSeries(Tracker other) {
     final item = tracker;
@@ -339,6 +352,7 @@ class WidgetSource {
         measure == WidgetMeasure.bestStreak) {
       return kind == TrackerKind.weekly ? 'weeks' : 'days';
     }
+    if (measure == WidgetMeasure.individualCompletions) return 'marks';
     if (kind == TrackerKind.weekly) return 'goals';
     if (kind?.checkable == true) return 'marks';
     return tracker?.unit.label ??
@@ -383,6 +397,41 @@ class WidgetSource {
         GeneralSource.tasks => null,
       };
     }
+    if (measure == WidgetMeasure.currentStreak) {
+      final anchor = earlier(span.end, stats.today);
+      if (span.start.isAfter(anchor) || anchor.isBefore(item.start)) {
+        return null;
+      }
+      if (item.kind == TrackerKind.limit) {
+        if (!item.covers(anchor)) return null;
+        final facts = stats.facts.trackers;
+        final history = stats.tracker(item, (start: item.start, end: anchor));
+        if (!history.numbers.any(
+          (entry) => facts.goal(item, entry.day)?.limit != null,
+        )) {
+          return null;
+        }
+        var day = anchor;
+        if (day == stats.today && facts.entry(item, day)?.value == null) {
+          day = localDay(day, -1);
+        }
+        var streak = 0;
+        while (item.covers(day)) {
+          final value = facts.entry(item, day)?.value;
+          final limit = facts.goal(item, day)?.limit;
+          if (value is! num || limit == null || value > limit) break;
+          streak++;
+          day = localDay(day, -1);
+        }
+        return streak.toDouble();
+      }
+      return HabitProgress.calculate(
+        item,
+        stats.facts.trackers,
+        anchor,
+        currentDay: stats.today,
+      ).current.toDouble();
+    }
     final data = stats.tracker(
       item,
       span,
@@ -406,7 +455,9 @@ class WidgetSource {
       case WidgetMeasure.count:
         return data.eligible == 0 ? null : data.entries.length.toDouble();
       case WidgetMeasure.currentStreak:
-        return data.progress?.current.toDouble();
+        return null;
+      case WidgetMeasure.individualCompletions:
+        return data.eligible == 0 ? null : data.positive.toDouble();
       case WidgetMeasure.bestStreak:
         return data.progress?.best.toDouble();
       case WidgetMeasure.rate:
@@ -744,7 +795,8 @@ AnalyticsSnapshot _calculateSnapshot(
   final measure = definition.measure;
   final elapsed = stats.elapsed(range);
   final comparison =
-      (view == WidgetView.comparison || definition.metricComparison)
+      (view == WidgetView.comparison ||
+          definition.metricComparison && !measure.streak)
       ? effectivePeriod.comparison(range, stats.today, equalDays: true)
       : null;
   final current = comparison?.current ?? elapsed;
@@ -757,6 +809,12 @@ AnalyticsSnapshot _calculateSnapshot(
           weekly: weekly,
         )
       : <DateSpan>[];
+  final effectiveGrouping = effectiveWidgetGrouping(
+    elapsed,
+    definition.grouping,
+    pointBudget: pointBudget,
+    weekly: weekly,
+  );
   final weeklySeries = <SnapshotSeries>[];
   if (weekly && groups.isNotEmpty) {
     final weeks = stats.tracker(source.tracker!, elapsed).weeks;
@@ -807,22 +865,23 @@ AnalyticsSnapshot _calculateSnapshot(
         label: compatible.title,
         values: values(WidgetSource.tracker(compatible)),
       ),
-    if (view.trend &&
+    if (tracker?.kind == TrackerKind.limit &&
         definition.showLimit &&
-        tracker?.kind == TrackerKind.limit)
+        limitLineCompatible(view, measure, effectiveGrouping))
       (
-        label: 'Limit',
+        label: effectiveGrouping == WidgetGrouping.day
+            ? 'Limit'
+            : 'Average daily limit',
         values: [
           for (final group in groups)
-            tracker!.covers(group.end)
-                ? stats.facts.trackers
-                      .goal(tracker, group.end)
-                      ?.limit
-                      ?.toDouble()
-                : null,
+            _historicalLimit(stats, tracker!, group, effectiveGrouping),
         ],
       ),
-    if (view == WidgetView.line && moving != null && tracker != null)
+    if (view == WidgetView.line &&
+        moving != null &&
+        tracker != null &&
+        measure.rawEquivalent &&
+        tracker.kind != TrackerKind.time)
       (
         label: '$moving-day average',
         values: _rollingBuckets(
@@ -840,7 +899,7 @@ AnalyticsSnapshot _calculateSnapshot(
       : source.value(stats, current, measure);
   final prior = previous(source, measure);
   final rows = <SnapshotComparison>[
-    if (view == WidgetView.comparison && comparison != null) ...[
+    if (view == WidgetView.comparison) ...[
       (
         label: source.general == null
             ? '${source.title} · ${measure.label}'
@@ -948,7 +1007,40 @@ List<WidgetGrouping> groupingChoices(DateSpan range) {
   ];
 }
 
-List<DateSpan> widgetBuckets(
+bool limitLineCompatible(
+  WidgetView view,
+  WidgetMeasure measure,
+  WidgetGrouping group,
+) =>
+    view == WidgetView.line &&
+    (group == WidgetGrouping.day
+        ? measure.rawEquivalent
+        : measure == WidgetMeasure.average);
+
+double? _historicalLimit(
+  Statistics stats,
+  Tracker tracker,
+  DateSpan span,
+  WidgetGrouping group,
+) {
+  final facts = stats.facts.trackers;
+  if (group == WidgetGrouping.day) {
+    return tracker.covers(span.start)
+        ? facts.goal(tracker, span.start)?.limit?.toDouble()
+        : null;
+  }
+  final observations = stats.tracker(tracker, span).numbers;
+  if (observations.isEmpty) return null;
+  var sum = 0.0;
+  for (final entry in observations) {
+    final limit = facts.goal(tracker, entry.day)?.limit;
+    if (limit == null) return null;
+    sum += limit;
+  }
+  return sum / observations.length;
+}
+
+WidgetGrouping effectiveWidgetGrouping(
   DateSpan range,
   WidgetGrouping requested, {
   int? pointBudget,
@@ -962,25 +1054,42 @@ List<DateSpan> widgetBuckets(
       : days <= (pointBudget == null ? 1350 : pointBudget * 28)
       ? WidgetGrouping.month
       : WidgetGrouping.year;
-  final group =
-      requested != WidgetGrouping.auto &&
+  return requested != WidgetGrouping.auto &&
           (!weekly || requested != WidgetGrouping.day) &&
           groupingChoices(range).contains(requested)
       ? requested
       : auto;
+}
+
+List<DateSpan> widgetBuckets(
+  DateSpan range,
+  WidgetGrouping requested, {
+  int? pointBudget,
+  bool weekly = false,
+}) {
+  final group = effectiveWidgetGrouping(
+    range,
+    requested,
+    pointBudget: pointBudget,
+    weekly: weekly,
+  );
   final period = StatsPeriod.values.byName(group.name);
   return [
     for (
       var start = range.start;
       !start.isAfter(range.end);
-      start = period.shift(start, 1)
+      start = _nextBucket(period, start)
     )
       (
         start: start,
-        end: earlier(
-          range.end,
-          StatsPeriod.day.shift(period.shift(start, 1), -1),
-        ),
+        end: earlier(range.end, localDay(_nextBucket(period, start), -1)),
       ),
   ];
 }
+
+DateTime _nextBucket(StatsPeriod period, DateTime date) => switch (period) {
+  StatsPeriod.week => localDay(date, 8 - date.weekday),
+  StatsPeriod.month => DateTime(date.year, date.month + 1),
+  StatsPeriod.year => DateTime(date.year + 1),
+  _ => localDay(date, 1),
+};

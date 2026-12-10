@@ -45,8 +45,7 @@ class TrackerRow extends StatelessWidget {
   static const _inlineWithHandle = 192.0;
   static const minDesktopColumnWidth = _limitWidth + 174;
 
-  bool get editable =>
-      !tracker.kind.legacy && tracker.covers(day) && !day.isAfter(today);
+  bool get editable => tracker.covers(day) && !day.isAfter(today);
 
   @override
   Widget build(BuildContext context) {
@@ -125,7 +124,6 @@ class TrackerRow extends StatelessWidget {
     Widget card(double availableWidth) {
       final kind = tracker.kind;
       final width = switch (kind) {
-        TrackerKind.boolean => 44.0,
         TrackerKind.numeric => 124.0,
         TrackerKind.counter => _counterWidth,
         TrackerKind.limit =>
@@ -156,7 +154,6 @@ class TrackerRow extends StatelessWidget {
               (kind == TrackerKind.text && OdinLayout.windows && !fits) ||
               (compact &&
                   !hasProgress &&
-                  kind != TrackerKind.boolean &&
                   kind != TrackerKind.time &&
                   (kind == TrackerKind.text || !fits)));
       Widget openInput() => ConstrainedBox(

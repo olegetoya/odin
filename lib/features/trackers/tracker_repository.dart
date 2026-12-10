@@ -136,8 +136,7 @@ class TrackerRepository {
   );
 
   void _validate(TrackerDraft draft) {
-    if ((db.schemaVersion >= 11 && draft.kind.legacy) ||
-        draft.title.trim().isEmpty ||
+    if (draft.title.trim().isEmpty ||
         !draft.kind.units.contains(draft.unit) ||
         draft.start.year < 1 ||
         draft.start.year > 9999 ||
@@ -320,8 +319,7 @@ class TrackerRepository {
     if (row == null) return [];
     final tracker = _tracker(row);
     final date = localDay(day);
-    if ((db.schemaVersion >= 11 && tracker.kind.legacy) ||
-        !tracker.covers(date) ||
+    if (!tracker.covers(date) ||
         date.isAfter(today) ||
         (checkable && !tracker.kind.checkable) ||
         (adjusting &&
@@ -485,16 +483,6 @@ class TrackerRepository {
           final id = event.read<String>('record_id');
           final current = await _one(entity, 'id = ?', [Variable(id)]);
           if (current == null || current['revision'] != operation) return [];
-          if (db.schemaVersion >= 11) {
-            final tracker = switch (entity) {
-              _Entity.tracker => current,
-              _Entity.entry => await _trackerRow(
-                current['tracker_id'] as String,
-              ),
-              _ => null,
-            };
-            if (tracker?['kind'] == TrackerKind.boolean.name) return [];
-          }
           if (entity == _Entity.rest) return [];
           if (entity == _Entity.illness) return [];
           final before = _decodeRow(event.data['before_json']);

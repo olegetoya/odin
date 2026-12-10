@@ -1,130 +1,110 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
-import 'package:odin/features/insights/analytics_widget.dart';
-import 'package:odin/features/insights/statistics.dart';
-import 'package:odin/features/reviews/review_repository.dart';
-import 'package:odin/features/reviews/review_workspace.dart';
-import 'package:odin/features/tasks/task.dart';
-import 'package:odin/features/tasks/task_repository.dart';
-import 'package:odin/features/trackers/tracker.dart';
-import 'package:odin/features/trackers/tracker_repository.dart';
 
-class _V10 extends OdinDatabase {
-  _V10(super.executor);
+class _V11 extends OdinDatabase {
+  _V11(super.executor);
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 }
 
-TrackerDraft legacy(String name, DateTime first) => TrackerDraft(
-  title: name,
-  kind: TrackerKind.boolean,
-  icon: TrackerIcon.check,
-  unit: TrackerUnit.unitless,
-  start: first,
-);
-
 void main() {
-  test('v11 archives legacy Boolean with same-day data and preserves pins on reopen', () async {
-    final folder = await Directory.systemTemp.createTemp('odin-polish-v11-');
-    addTearDown(() => folder.delete(recursive: true));
-    final file = File.fromUri(folder.uri.resolve('odin.sqlite'));
-    final today = localDay(DateTime.now());
-    final first = localDay(today, -3);
-    var clock = today;
-    final old = _V10(NativeDatabase(file));
-    final previous = TrackerRepository(old, clock: () => clock);
-    await previous.create(legacy('Active legacy', first));
-    await previous.create(legacy('Old archive', first));
-    final [active, archived] = (await previous.read()).trackers;
-    final firstMark = await previous.setValue(active.id, first, false);
-    await previous.setValue(active.id, today, true);
-    clock = first;
-    final archiveOperation = await previous.archive(archived.id);
-    await TaskRepository(old).add(today, [const TaskDraft('Keep')]);
-    await old.save('accent', 71);
-    final pins = '[{"trackerId":"${active.id}","kind":"bar"}]';
-    await old.customStatement(
-      'INSERT INTO analytics_preferences VALUES (?, ?)',
-      ['pins', pins],
-    );
-    await old.close();
-
-    for (var pass = 0; pass < 2; pass++) {
-      final current = OdinDatabase(NativeDatabase(file));
-      try {
-        final repo = TrackerRepository(current, clock: () => today);
-        final data = await repo.read();
-        expect(data.trackers.map((tracker) => tracker.id), [
-          active.id,
-          archived.id,
-        ]);
-        expect(data.trackers.map((tracker) => tracker.archived), [
-          today,
-          first,
-        ]);
-        expect(data.entry(active, today)?.value, true);
-        expect(data.entry(active, first)?.value, false);
-        expect(data.entries[active.id], hasLength(2));
-        expect(data.entries[archived.id], isNull);
-        expect(await repo.toggle(active.id, today), isNull);
-        expect(await repo.setValue(active.id, first, null), isNull);
-        expect(await repo.undo(firstMark!), isFalse);
-        expect(await repo.undo(archiveOperation!), isFalse);
-        await expectLater(
-          repo.create(legacy('Forbidden', first)),
-          throwsArgumentError,
+  test(
+    'v12 removes retired trackers and their analytics dependencies',
+    () async {
+      final folder = await Directory.systemTemp.createTemp('odin-v12-');
+      addTearDown(() => folder.delete(recursive: true));
+      final file = File.fromUri(folder.uri.resolve('odin.sqlite'));
+      final old = _V11(NativeDatabase(file));
+      for (final (id, kind) in [('retired', 'boolean'), ('keep', 'daily')]) {
+        await old.customStatement(
+          "INSERT INTO trackers VALUES (?, ?, ?, 'check', 'unitless', '2026-01-01', NULL, 0, 'r', 0)",
+          [id, id, kind],
         );
-        expect((await current.preferences())['accent'], 71);
-        expect(
-          (await current
-                  .customSelect(
-                    "SELECT value FROM analytics_preferences WHERE name = 'pins'",
-                  )
-                  .getSingle())
-              .read<String>('value'),
-          pins,
+        await old.customStatement(
+          "INSERT INTO tracker_entries VALUES (?, ?, '2026-01-01', 'true', 'r', 0)",
+          [id, id],
         );
-        expect(
-          (await TaskRepository(current).read()).on(today).single.title,
-          'Keep',
-        );
-        final facts = await ReviewWorkspace(
-          TaskRepository(current),
-          repo,
-          ReviewRepository(current),
-        ).read();
-        final date = localDay(today, 1);
-        final stats = Statistics(facts, date);
-        final source = WidgetSource.tracker(data.trackers.first);
-        expect(
-          source.value(stats, (
-            start: today,
-            end: today,
-          ), WidgetMeasure.positive),
-          1,
-        );
-        expect(
-          source.value(stats, (start: date, end: date), WidgetMeasure.positive),
-          isNull,
-        );
-      } finally {
-        await current.close();
       }
-    }
+      final saved = {
+        'id': 'saved',
+        'source': 'tracker:keep',
+        'galleryPreset': 'keep:key',
+      };
+      final placement = {'id': 'saved', 'width': 'full', 'period': 'month'};
+      final pin = {'id': 'pin-keep', 'definition': 'saved'};
+      final preferences = {
+        'computed.sources': [
+          {'id': 'invalid', 'left': 'tracker:retired', 'right': 'tracker:keep'},
+        ],
+        'widget.definitions': [
+          {'id': 'bad', 'source': 'computed:invalid', 'view': 'goal'},
+          saved,
+        ],
+        'widget.placements.windows': [
+          {'id': 'bad'},
+          placement,
+        ],
+        'overview.order.windows': ['widget:bad', 'panel:tasks', 'widget:saved'],
+        'pins': [
+          {'id': 'pin-bad', 'tracker': 'retired'},
+          {'id': 'pin-goal', 'definition': 'bad'},
+          pin,
+        ],
+      };
+      for (final entry in preferences.entries) {
+        await old.customStatement(
+          'INSERT INTO analytics_preferences VALUES (?, ?)',
+          [entry.key, jsonEncode(entry.value)],
+        );
+      }
+      await old.save('accent', 71);
+      await old.close();
 
-    final current = OdinDatabase(NativeDatabase(file));
-    addTearDown(current.close);
-    await current.customStatement(
-      """INSERT INTO trackers (id, title, kind, icon, unit, start_day, position, revision, deleted)
-         VALUES ('imported', 'Imported', 'boolean', 'check', 'unitless', ?, 5, 'legacy', 0)""",
-      [dayKey(today)],
-    );
-    final imported = (await TrackerRepository(current).read()).trackers.last;
-    expect(imported.id, 'imported');
-    expect(imported.archived, today);
-  });
+      for (var pass = 0; pass < 2; pass++) {
+        final current = OdinDatabase(NativeDatabase(file));
+        try {
+          expect(
+            (await current.customSelect('PRAGMA integrity_check').getSingle())
+                .data
+                .values
+                .single,
+            'ok',
+          );
+          expect(
+            (await current.customSelect('SELECT id FROM trackers').getSingle())
+                .data['id'],
+            'keep',
+          );
+          expect(
+            (await current
+                    .customSelect('SELECT id FROM tracker_entries')
+                    .getSingle())
+                .data['id'],
+            'keep',
+          );
+          expect((await current.preferences())['accent'], 71);
+          final actual = {
+            for (final row
+                in await current
+                    .customSelect('SELECT * FROM analytics_preferences')
+                    .get())
+              row.read<String>('name'): jsonDecode(row.read<String>('value')),
+          };
+          expect(actual, {
+            'computed.sources': [],
+            'widget.definitions': [saved],
+            'widget.placements.windows': [placement],
+            'overview.order.windows': ['panel:tasks', 'widget:saved'],
+            'pins': [pin],
+          });
+        } finally {
+          await current.close();
+        }
+      }
+    },
+  );
 }

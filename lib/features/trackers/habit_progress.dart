@@ -21,13 +21,15 @@ class HabitProgress {
   factory HabitProgress.calculate(
     Tracker tracker,
     TrackerSnapshot data,
-    DateTime through,
-  ) {
-    final today = localDay(through);
+    DateTime through, {
+    DateTime? currentDay,
+  }) {
+    final today = localDay(currentDay ?? through);
+    final anchor = localDay(through);
     final archived = tracker.archived;
-    final last = archived != null && archived.isBefore(today)
+    final last = archived != null && archived.isBefore(anchor)
         ? archived
-        : today;
+        : anchor;
     final done = {
       for (final row
           in (data.entries[tracker.id] ?? const <DateTime, TrackerEntry>{})

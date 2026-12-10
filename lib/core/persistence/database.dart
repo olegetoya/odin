@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:path_provider/path_provider.dart';
@@ -222,6 +224,26 @@ class OdinDatabase extends GeneratedDatabase {
             WHERE id = NEW.id;
           END""",
     ],
+    [
+      'DROP TRIGGER archive_legacy_boolean_insert',
+      'DROP TRIGGER archive_legacy_boolean_update',
+      r"""DELETE FROM tracker_events WHERE
+         (entity = 'tracker' AND record_id IN (SELECT id FROM trackers WHERE kind = 'boolean'))
+         OR (entity IN ('entry', 'goal') AND
+           (SELECT id FROM trackers WHERE kind = 'boolean' AND
+            id = json_extract(tracker_events.after_json, '$.tracker_id')) IS NOT NULL)""",
+      """UPDATE sync_outbox SET undoes = NULL WHERE undoes IN
+         (SELECT id FROM sync_outbox WHERE kind LIKE 'tracker.%'
+          AND NOT EXISTS (SELECT 1 FROM tracker_events WHERE operation_id = sync_outbox.id))""",
+      """DELETE FROM sync_outbox WHERE kind LIKE 'tracker.%'
+         AND NOT EXISTS (SELECT 1 FROM tracker_events WHERE operation_id = sync_outbox.id)""",
+      ...[
+        for (final table in ['tracker_entries', 'tracker_goal_versions'])
+          "DELETE FROM $table WHERE tracker_id IN (SELECT id FROM trackers WHERE kind = 'boolean')",
+      ],
+      r"""DELETE FROM tracker_defaults WHERE json_extract(data_json, '$.kind') = 'boolean'""",
+      "DELETE FROM trackers WHERE kind = 'boolean'",
+    ],
   ];
 
   @override
@@ -236,11 +258,103 @@ class OdinDatabase extends GeneratedDatabase {
     }
     await transaction(() async {
       for (var index = from; index < to; index++) {
+        if (index == 11) await _migrateTrackerWidgets();
         for (final statement in _steps[index]) {
           await customStatement(statement);
         }
       }
     });
+  }
+
+  Future<void> _migrateTrackerWidgets() async {
+    final trackers = {
+      for (final row in await customSelect(
+        'SELECT id FROM trackers WHERE kind = ?',
+        variables: [const Variable('boolean')],
+      ).get())
+        row.read<String>('id'),
+    };
+    final invalid = {for (final id in trackers) 'tracker:$id'};
+    final preferences = <String, List<dynamic>>{};
+    final original = <String, String>{};
+    for (final row in await customSelect(
+      "SELECT name, value FROM analytics_preferences WHERE json_valid(value) AND json_type(value) = 'array'",
+    ).get()) {
+      final name = row.read<String>('name');
+      final value = row.read<String>('value');
+      preferences[name] = jsonDecode(value) as List<dynamic>;
+      original[name] = jsonEncode(preferences[name]);
+    }
+    final computed = preferences['computed.sources'] ?? [];
+    while (true) {
+      final removed = computed
+          .whereType<Map>()
+          .where(
+            (entry) =>
+                invalid.contains(entry['left']) ||
+                invalid.contains(entry['right']),
+          )
+          .toList();
+      if (removed.isEmpty) break;
+      for (final entry in removed) {
+        invalid.add('computed:${entry['id']}');
+        computed.remove(entry);
+      }
+    }
+    final definitions = preferences['widget.definitions'] ?? [];
+    final removedDefinitions = <Object?>{};
+    definitions.removeWhere((entry) {
+      if (entry is! Map) return false;
+      if (trackers.contains(entry['compareTracker'])) {
+        entry.remove('compareTracker');
+      }
+      final rows = entry['comparisonMetrics'];
+      if (rows is List) {
+        rows.removeWhere(
+          (row) => row is Map && invalid.contains(row['source']),
+        );
+      }
+      if (!invalid.contains(entry['source'])) return false;
+      if (entry['view'] == 'comparison' && rows is List && rows.isNotEmpty) {
+        final next = rows.removeAt(0) as Map;
+        entry['source'] = next['source'];
+        entry['measure'] = next['measure'];
+        entry.remove('galleryPreset');
+        return false;
+      }
+      removedDefinitions.add(entry['id']);
+      return true;
+    });
+    final pins = preferences['pins'] ?? [];
+    pins.removeWhere((pin) {
+      if (pin is! Map ||
+          !(trackers.contains(pin['tracker']) ||
+              trackers.contains(pin['trackerId']) ||
+              removedDefinitions.contains(pin['definition'])))
+        return false;
+      return true;
+    });
+    for (final entry in preferences.entries) {
+      final name = entry.key;
+      final rows = entry.value;
+      if (name.startsWith('widget.placements.')) {
+        rows.removeWhere(
+          (item) => item is Map && removedDefinitions.contains(item['id']),
+        );
+      }
+      if (name.startsWith('overview.order.')) {
+        rows.removeWhere(
+          (item) => removedDefinitions.any((id) => item == 'widget:$id'),
+        );
+      }
+      final updated = jsonEncode(rows);
+      if (updated != original[name]) {
+        await customStatement(
+          'UPDATE analytics_preferences SET value = ? WHERE name = ?',
+          [updated, name],
+        );
+      }
+    }
   }
 
   @override
