@@ -346,7 +346,17 @@ void main() {
       final fourth = tester.getRect(
         find.widgetWithText(MetricCard, 'Perfect days'),
       );
-      expect(first.width, fourth.width);
+      expect(find.widgetWithText(MetricCard, 'Completed tasks'), findsNothing);
+      final adherence = tester.getRect(
+        find.widgetWithText(MetricCard, 'Habit adherence'),
+      );
+      expect(adherence.width, closeTo(fourth.width, .01));
+      expect(adherence.top, fourth.top);
+      if (desktop) {
+        expect(first.width, closeTo(fourth.width, .01));
+      } else {
+        expect(first.width, closeTo(2 * fourth.width + OdinLayout.gap, .01));
+      }
       final trend = tester.getRect(
         find
             .ancestor(of: find.byType(DataChart), matching: find.byType(Panel))
@@ -380,6 +390,45 @@ void main() {
     }),
   );
 
+  test('Older layouts retain ordering and compatible widths without duplicate panels', () async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final config = AnalyticsConfig(db);
+    await config.saveOverview(true, [
+      (panel: AnalyticsPanel.metrics, width: PanelWidth.full),
+      (panel: AnalyticsPanel.trend, width: PanelWidth.wide),
+      (panel: AnalyticsPanel.completion, width: PanelWidth.full),
+      (panel: AnalyticsPanel.completed, width: PanelWidth.single),
+      (panel: AnalyticsPanel.coverage, width: PanelWidth.full),
+      (panel: AnalyticsPanel.goals, width: PanelWidth.single),
+      (panel: AnalyticsPanel.observations, width: PanelWidth.full),
+    ]);
+    await config.saveOverviewOrder(true, [
+      'panel:metrics',
+      'widget:custom-counter',
+      'panel:completion',
+      'panel:trend',
+    ]);
+    expect((await config.overview(true)).tiles, [
+      (panel: AnalyticsPanel.adherence, width: PanelWidth.single),
+      (panel: AnalyticsPanel.perfect, width: PanelWidth.single),
+      (panel: AnalyticsPanel.completedTrend, width: PanelWidth.wide),
+      (panel: AnalyticsPanel.completion, width: PanelWidth.full),
+    ]);
+    expect(await config.overviewOrder(true), [
+      'panel:adherence',
+      'panel:perfect',
+      'widget:custom-counter',
+      'panel:completion',
+      'panel:completedTrend',
+    ]);
+    await config.saveOverview(false, [
+      (panel: AnalyticsPanel.trend, width: PanelWidth.wide),
+      (panel: AnalyticsPanel.completedTrend, width: PanelWidth.full),
+    ]);
+    expect((await config.overview(false)).tiles.single.width, PanelWidth.full);
+  });
+
   test('Overview and Today keep definitions, placements and legacy values independently', () async {
     final dir = await Directory.systemTemp.createTemp('odin-widgets-');
     addTearDown(() => dir.delete(recursive: true));
@@ -401,7 +450,7 @@ void main() {
     );
     await config.addPin(oldPin);
     final previous = await config.overview(true);
-    expect(previous.tiles, legacy);
+    expect(previous.tiles, isEmpty);
     expect(previous.legacy, isTrue);
     expect((await config.overview(false)).legacy, isTrue);
     await config.saveOverview(true, AnalyticsConfig.overviewDefaults());
@@ -455,7 +504,7 @@ void main() {
       (await saved.overview(true)).tiles,
       AnalyticsConfig.overviewDefaults(),
     );
-    expect((await saved.overview(false)).tiles, legacy);
+    expect((await saved.overview(false)).tiles, isEmpty);
     expect(await saved.layout(), legacy);
     final storedPlacement = (await saved.placements(true)).single;
     expect(storedPlacement.id, definition.id);
@@ -761,14 +810,7 @@ void main() {
       expect(find.text('Explore'), findsNothing);
       expect(find.text('Add widget'), findsOneWidget);
       await tap(find.text('Add widget'));
-      await tester.enterText(
-        find.byType(TextField),
-        'Task statistics and history',
-      );
-      await tester.pumpAndSettle();
-      await tap(find.widgetWithText(ListTile, 'Tasks'));
-      expect(find.text('Task counts'), findsOneWidget);
-      await tap(find.widgetWithText(OutlinedButton, 'Create widget'));
+      await tap(find.text('Create widget'));
       expect(find.text('Display as'), findsOneWidget);
       expect(find.text('Single value'), findsOneWidget);
       final title = find.widgetWithText(TextField, 'Widget title (optional)');
@@ -777,7 +819,6 @@ void main() {
       await tester.ensureVisible(title);
       await tester.enterText(title, 'My tasks');
       await tap(find.widgetWithText(FilledButton, 'Create widget'));
-      await tap(find.widgetWithText(TextButton, 'Close'));
       await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
       await tap(find.text('Edit widget'));

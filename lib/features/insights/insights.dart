@@ -335,7 +335,9 @@ class _InsightsPageState extends State<InsightsPage> {
                         ? null
                         : () async {
                             try {
-                              final previous = await config.layout();
+                              final previous = AnalyticsConfig.activeOverview(
+                                await config.layout(),
+                              );
                               if (!mounted || draft == null) return;
                               setState(() {
                                 draft = previous;
@@ -393,20 +395,24 @@ class _InsightsPageState extends State<InsightsPage> {
       final defaults = AnalyticsConfig.overviewDefaults();
       final scale = MediaQuery.textScalerOf(context).scale(1);
       final desktop = OdinLayout.windows && box.maxWidth >= 760 * scale;
-      final columns = desktop
-          ? 4
-          : box.maxWidth >= 310 * scale
-          ? 2
-          : 1;
-      final chart = _panel(defaults[4].panel, data);
-      final habits = _panel(defaults[5].panel, data);
+      final columns = box.maxWidth >= 310 * scale ? 2 : 1;
+      final chart = _panel(defaults[3].panel, data);
+      final habits = _panel(defaults[4].panel, data);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: OdinLayout.gap,
         children: [
-          ..._metricRows([
-            for (final tile in defaults.take(4)) _panel(tile.panel, data),
-          ], columns),
+          if (desktop)
+            ..._metricRows([
+              for (final tile in defaults.take(3)) _panel(tile.panel, data),
+            ], 3)
+          else ...[
+            _panel(defaults.first.panel, data),
+            ..._metricRows([
+              for (final tile in defaults.skip(1).take(2))
+                _panel(tile.panel, data),
+            ], columns),
+          ],
           if (desktop)
             EqualHeightPanels(
               first: chart,
@@ -523,13 +529,13 @@ class _InsightsPageState extends State<InsightsPage> {
   ) {
     final layout = draft ?? saved ?? current;
     final panels = <GalleryEntry>[
-      for (final panel in AnalyticsPanel.values)
+      for (final panel in AnalyticsConfig.generalPanels)
         if (panel != AnalyticsPanel.reports || _hasReports(data))
           (
             name: switch (panel) {
               AnalyticsPanel.board => 'Activity Board',
               AnalyticsPanel.trend => 'Task trend',
-              AnalyticsPanel.completedTrend => 'Completed tasks (trend)',
+              AnalyticsPanel.completedTrend => 'Completed tasks chart',
               _ => panel.label,
             },
             description: switch (panel) {
@@ -569,33 +575,7 @@ class _InsightsPageState extends State<InsightsPage> {
           ),
     ];
     return {
-      'Tasks & habits': [
-        for (final panel in [
-          AnalyticsPanel.completion,
-          AnalyticsPanel.completedTrend,
-          AnalyticsPanel.board,
-          AnalyticsPanel.performance,
-        ])
-          panels[panel.index],
-        _sourceDetails(
-          'Tasks',
-          'Task statistics and history',
-          Icons.task_alt,
-          'tasks',
-        ),
-        _sourceDetails(
-          'Habits',
-          'Habit statistics and goals',
-          Icons.check_circle_outline,
-          'habits',
-        ),
-        _sourceDetails(
-          'Daily performance',
-          'Perfect days, reports and activity history',
-          Icons.today,
-          'daily',
-        ),
-      ],
+      'General': panels,
       'Your trackers': [
         for (final tracker in trackers.where((item) => item.archived == null))
           ..._sourceTemplates(WidgetSource.tracker(tracker)),
@@ -616,20 +596,6 @@ class _InsightsPageState extends State<InsightsPage> {
       'Archived trackers': [
         for (final tracker in trackers.where((item) => item.archived != null))
           ..._sourceTemplates(WidgetSource.tracker(tracker)),
-      ],
-      'Reports & more': [
-        for (final panel in [
-          AnalyticsPanel.metrics,
-          AnalyticsPanel.completed,
-          AnalyticsPanel.adherence,
-          AnalyticsPanel.goals,
-          AnalyticsPanel.trend,
-          AnalyticsPanel.perfect,
-          AnalyticsPanel.coverage,
-          AnalyticsPanel.observations,
-        ])
-          panels[panel.index],
-        if (_hasReports(data)) panels.last,
       ],
     };
   }

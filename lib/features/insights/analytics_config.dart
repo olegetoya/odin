@@ -291,7 +291,6 @@ class AnalyticsConfig {
   static List<AnalyticsTile> overviewDefaults() => [
     for (final panel in [
       AnalyticsPanel.completion,
-      AnalyticsPanel.completed,
       AnalyticsPanel.adherence,
       AnalyticsPanel.perfect,
       AnalyticsPanel.completedTrend,
@@ -299,6 +298,50 @@ class AnalyticsConfig {
     ])
       (panel: panel, width: PanelWidth.single),
   ];
+
+  static const generalPanels = [
+    AnalyticsPanel.completion,
+    AnalyticsPanel.completedTrend,
+    AnalyticsPanel.adherence,
+    AnalyticsPanel.performance,
+    AnalyticsPanel.perfect,
+    AnalyticsPanel.board,
+    AnalyticsPanel.reports,
+  ];
+
+  static const _summaryPanels = [
+    AnalyticsPanel.completion,
+    AnalyticsPanel.adherence,
+    AnalyticsPanel.perfect,
+  ];
+
+  static Iterable<AnalyticsPanel> _activePanels(
+    AnalyticsPanel panel,
+    Set<AnalyticsPanel> present,
+  ) => switch (panel) {
+    AnalyticsPanel.metrics => _summaryPanels.where(
+      (item) => !present.contains(item),
+    ),
+    AnalyticsPanel.trend
+        when !present.contains(AnalyticsPanel.completedTrend) =>
+      const [AnalyticsPanel.completedTrend],
+    _ when generalPanels.contains(panel) => [panel],
+    _ => const [],
+  };
+
+  static List<AnalyticsTile> activeOverview(List<AnalyticsTile> layout) {
+    final present = layout.map((tile) => tile.panel).toSet();
+    return [
+      for (final tile in layout)
+        for (final panel in _activePanels(tile.panel, present))
+          (
+            panel: panel,
+            width: tile.panel == AnalyticsPanel.metrics
+                ? PanelWidth.single
+                : tile.width,
+          ),
+    ];
+  }
 
   Future<List<AnalyticsTile>> layout() async {
     final raw = await _read('layout');
@@ -312,19 +355,36 @@ class AnalyticsConfig {
     bool windows,
   ) async {
     final current = await _read(_overviewKey(windows));
-    if (current != null) return (tiles: _tiles(current), legacy: false);
+    if (current != null)
+      return (tiles: activeOverview(_tiles(current)), legacy: false);
     final old = await _read('layout');
     return old == null
         ? (tiles: overviewDefaults(), legacy: false)
-        : (tiles: _tiles(old), legacy: true);
+        : (tiles: activeOverview(_tiles(old)), legacy: true);
   }
 
   Future<bool> hasLegacyOverview() async => await _read('layout') != null;
 
   String _orderKey(bool windows) => 'overview.order.${platformName(windows)}';
 
-  Future<List<String>> overviewOrder(bool windows) async =>
-      (await _read(_orderKey(windows)) ?? []).whereType<String>().toList();
+  Future<List<String>> overviewOrder(bool windows) async {
+    final raw = (await _read(_orderKey(windows)) ?? []).whereType<String>();
+    final labels = {
+      for (final panel in AnalyticsPanel.values) 'panel:${panel.name}': panel,
+    };
+    final present = raw
+        .map((id) => labels[id])
+        .whereType<AnalyticsPanel>()
+        .toSet();
+    return [
+      for (final id in raw)
+        if (labels[id] case final panel?)
+          for (final active in _activePanels(panel, present))
+            'panel:${active.name}'
+        else
+          id,
+    ];
+  }
 
   Future<void> saveOverviewOrder(bool windows, List<String> order) =>
       _save(_orderKey(windows), order);
