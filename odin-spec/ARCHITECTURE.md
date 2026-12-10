@@ -25,6 +25,8 @@ Task times are wall-clock minutes on a local calendar date. Recurrence advances 
 
 SQLite v12 removes retired Yes/No trackers, their records and dependent analytics data in one migration. Mixed comparison widgets retain valid rows and promote the first surviving source when needed.
 
+SQLite v13 removes retired Text trackers and their dependent entries, goal versions, tracker events and exclusively retired outbox operations. It cleans saved Statistics definitions and layouts and retains compatible comparison rows. SQLite v14 stores standalone goals by UUID. Older widget goals move into the table with the same IDs. Today and Statistics placements link to those IDs. Goals layouts are separate platform-local preferences. Active results are derived from facts. Archive captures a durable status, value, units, range and source title and clears active placements in the same transaction.
+
 ## GitHub sync and backup
 
 Separate repositories: `odin` (code/releases; public or private to be decided) and user-owned private `odin-data` (encrypted data only). Proposed GitHub Contents or Git Data API; fine-grained PAT restricted to data repo with required contents permissions, stored in OS secure storage. Do not hardcode a token, request tokens in chat or expose them in logs. Provide reconnect and token rotation.

@@ -10,6 +10,8 @@ Read `UX_REFINEMENT.md`, `SPECIFICATION.md`, `ARCHITECTURE.md`, and `DESIGN.md` 
 - No plan is not 100%; missing measurements are not zero, and missing Boolean or habit marks are false without creating activity. Perfect day includes all scheduled tasks and required daily habits and completed full report, and at least one task. Historical goals, legacy transfer facts and earlier schedule versions are preserved. Statistics and future XP are deterministic and idempotent. Do not increment rewards merely on repeated button presses or re-sync.
 - Respect user selections about Streak Freeze, goal changes Monday, archive and per-habit XP. Do not implement unsettled edge cases silently.
 
+Goal progress derives from existing facts and local dates. Keep one goal identity across Goals, Today and Statistics. Retain archived snapshots. Maintain the repaired inline Android Counter and Limit controls when changing analytics or goal UI. Use [Statistics & Goals](ODIN-Statistics-and-Goals.md) for matrix, lifecycle and migration requirements.
+
 ## Workflow
 
 Work in small vertical slices, keep code building between iterations. Before changes inspect repo and existing tests. Follow established style, prefer simple typed modules and explicit domain logic, use shared components and theme tokens rather than duplicating styles. Avoid unnecessary dependencies; verify supported platform APIs and package versions. Do not rewrite unrelated code or add abstractions with no demonstrated use. Provide empty/error states, keyboard accessibility, touch targets and data-safe operations.
