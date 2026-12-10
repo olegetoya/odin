@@ -71,7 +71,7 @@ void main() {
         'Calendar',
         'Trackers',
         'Statistics',
-        'Progress',
+        'Goals',
         'Settings',
         'Today',
       ]) {

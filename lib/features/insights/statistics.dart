@@ -103,7 +103,7 @@ class Statistics {
   final _days = <DateTime, DayReviewSummary>{};
   final _taskCounts = <DateSpan, TaskCounts>{};
   final _totals = <DateSpan, PeriodStatistics>{};
-  final _trackers = <(String, DateSpan, bool), TrackerStatistics>{};
+  final _trackers = <(String, DateSpan, bool, bool), TrackerStatistics>{};
   final _orderedEntries = <String, List<MapEntry<DateTime, TrackerEntry>>>{};
 
   static final _snapshots = Expando<Statistics>();
@@ -221,79 +221,85 @@ class Statistics {
     Tracker tracker,
     DateSpan range, {
     bool includeProgress = true,
-  }) => _trackers.putIfAbsent((tracker.id, range, includeProgress), () {
-    final span = (
-      start: later(range.start, tracker.start),
-      end: earlier(earlier(today, range.end), tracker.archived ?? today),
-    );
-    final raw =
-        facts.trackers.entries[tracker.id] ?? const <DateTime, TrackerEntry>{};
-    final ordered = _orderedEntries.putIfAbsent(
-      tracker.id,
-      () =>
-          raw.entries.where((row) => row.value.value != null).toList()
-            ..sort((a, b) => a.key.compareTo(b.key)),
-    );
-    final entries = [
-      for (
-        var i = _lowerBound(ordered, span.start);
-        i < ordered.length && !ordered[i].key.isAfter(span.end);
-        i++
-      )
-        (day: ordered[i].key, value: ordered[i].value.value!),
-    ];
-    var eligible = calendarDays(span);
-    final positive = entries.where((e) => e.value == true).length;
-    if (tracker.kind == TrackerKind.daily) {
-      for (var d = span.start; !d.isAfter(span.end); d = localDay(d, 1)) {
-        if (facts.trackers.protectsMiss(tracker, d)) {
-          eligible--;
+    bool clipWeeklyStart = false,
+  }) => _trackers.putIfAbsent(
+    (tracker.id, range, includeProgress, clipWeeklyStart),
+    () {
+      final span = (
+        start: later(range.start, tracker.start),
+        end: earlier(earlier(today, range.end), tracker.archived ?? today),
+      );
+      final raw =
+          facts.trackers.entries[tracker.id] ??
+          const <DateTime, TrackerEntry>{};
+      final ordered = _orderedEntries.putIfAbsent(
+        tracker.id,
+        () =>
+            raw.entries.where((row) => row.value.value != null).toList()
+              ..sort((a, b) => a.key.compareTo(b.key)),
+      );
+      final entries = [
+        for (
+          var i = _lowerBound(ordered, span.start);
+          i < ordered.length && !ordered[i].key.isAfter(span.end);
+          i++
+        )
+          (day: ordered[i].key, value: ordered[i].value.value!),
+      ];
+      var eligible = calendarDays(span);
+      final positive = entries.where((e) => e.value == true).length;
+      if (tracker.kind == TrackerKind.daily) {
+        for (var d = span.start; !d.isAfter(span.end); d = localDay(d, 1)) {
+          if (facts.trackers.protectsMiss(tracker, d)) {
+            eligible--;
+          }
         }
       }
-    }
-    final weeks = <GoalWeek>[];
-    if (tracker.kind == TrackerKind.weekly && eligible > 0) {
-      for (
-        var monday = weekStart(span.start);
-        !monday.isAfter(span.end);
-        monday = localDay(monday, 7)
-      ) {
-        final outcome = facts.trackers.weeklyHabit(
-          tracker,
-          monday,
-          span.end,
-          today,
-        );
-        weeks.add((
-          monday: monday,
-          count: outcome.count,
-          target: outcome.target,
-          frozen: outcome.neutral,
-          eligible: outcome.eligible,
-        ));
+      final weeks = <GoalWeek>[];
+      if (tracker.kind == TrackerKind.weekly && eligible > 0) {
+        for (
+          var monday = weekStart(span.start);
+          !monday.isAfter(span.end);
+          monday = localDay(monday, 7)
+        ) {
+          final outcome = facts.trackers.weeklyHabit(
+            tracker,
+            monday,
+            span.end,
+            today,
+            fromDate: clipWeeklyStart ? span.start : null,
+          );
+          weeks.add((
+            monday: monday,
+            count: outcome.count,
+            target: outcome.target,
+            frozen: outcome.neutral,
+            eligible: outcome.eligible,
+          ));
+        }
       }
-    }
-    final numeric = [
-      for (final e in entries)
-        if (e.value is num) (day: e.day, value: (e.value as num).toDouble()),
-    ];
-    final hasProgress =
-        includeProgress &&
-        tracker.kind.habit &&
-        !span.end.isBefore(tracker.start);
-    return TrackerStatistics(
-      tracker: tracker,
-      span: span,
-      entries: entries,
-      numbers: numeric,
-      weeks: weeks,
-      eligible: eligible,
-      positive: positive,
-      progress: hasProgress
-          ? HabitProgress.calculate(tracker, facts.trackers, span.end)
-          : null,
-    );
-  });
+      final numeric = [
+        for (final e in entries)
+          if (e.value is num) (day: e.day, value: (e.value as num).toDouble()),
+      ];
+      final hasProgress =
+          includeProgress &&
+          tracker.kind.habit &&
+          !span.end.isBefore(tracker.start);
+      return TrackerStatistics(
+        tracker: tracker,
+        span: span,
+        entries: entries,
+        numbers: numeric,
+        weeks: weeks,
+        eligible: eligible,
+        positive: positive,
+        progress: hasProgress
+            ? HabitProgress.calculate(tracker, facts.trackers, span.end)
+            : null,
+      );
+    },
+  );
 
   List<PointValue> rolling(Tracker tracker, DateSpan span, int days) {
     final series = this.tracker(tracker, (

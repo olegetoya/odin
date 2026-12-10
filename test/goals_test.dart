@@ -1,0 +1,472 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:odin/app/shell.dart';
+import 'package:odin/core/day.dart';
+import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/goals/goal.dart';
+import 'package:odin/features/goals/goal_repository.dart';
+import 'package:odin/features/insights/analytics_config.dart';
+import 'package:odin/features/insights/analytics_widget.dart';
+import 'package:odin/features/insights/charts.dart';
+import 'package:odin/features/insights/statistics.dart';
+import 'package:odin/features/reviews/review_repository.dart';
+import 'package:odin/features/reviews/review_workspace.dart';
+import 'package:odin/features/tasks/task_repository.dart';
+import 'package:odin/features/today/dashboard_layout.dart';
+import 'package:odin/features/trackers/tracker.dart';
+import 'package:odin/features/trackers/tracker_repository.dart';
+
+class _Version12 extends OdinDatabase {
+  _Version12(super.executor);
+  @override
+  int get schemaVersion => 12;
+}
+
+void main() {
+  DateTime day(int offset, [int hour = 0]) =>
+      DateTime(2026, 12, 7 + offset, hour);
+  late OdinDatabase db;
+  late TrackerRepository trackers;
+  late TaskRepository tasks;
+  late ReviewWorkspace workspace;
+  late GoalRepository goals;
+
+  setUp(() {
+    db = OdinDatabase(NativeDatabase.memory());
+    trackers = TrackerRepository(db, clock: () => day(5));
+    tasks = TaskRepository(db);
+    workspace = ReviewWorkspace(tasks, trackers, ReviewRepository(db));
+    goals = GoalRepository(db);
+  });
+  tearDown(() => db.close());
+
+  Future<Tracker> create(
+    TrackerKind kind, {
+    TrackerUnit? unit,
+    num? limit,
+    int? target,
+  }) async {
+    await trackers.create(
+      TrackerDraft(
+        title: kind.label,
+        kind: kind,
+        icon: TrackerIcon.chartLine,
+        unit: unit ?? kind.units.first,
+        start: day(0),
+        target: target ?? TrackerDraft.defaultTarget,
+        limit: limit,
+      ),
+    );
+    return (await trackers.read()).trackers.last;
+  }
+
+  Future<Statistics> stats(DateTime time) async =>
+      Statistics(await workspace.read(), time);
+
+  test('20 goal templates and the approved eight-kind chart matrix', () async {
+    const expected = [
+      [true, false, false, false, true, true],
+      [true, false, false, false, true, true],
+      [true, true, true, true, true, true],
+      [true, true, true, true, true, true],
+      [true, true, true, true, true, true],
+      [true, true, false, false, false, false],
+      [true, true, true, true, true, true],
+      [true, true, true, true, true, true],
+    ];
+    const order = [
+      TrackerKind.daily,
+      TrackerKind.weekly,
+      TrackerKind.duration,
+      TrackerKind.counter,
+      TrackerKind.numeric,
+      TrackerKind.time,
+      TrackerKind.rating,
+      TrackerKind.limit,
+    ];
+    const views = [
+      WidgetView.metric,
+      WidgetView.line,
+      WidgetView.bar,
+      WidgetView.distribution,
+      WidgetView.comparison,
+      WidgetView.board,
+    ];
+    var total = GeneralSource.values
+        .expand((source) => goalTemplates(WidgetSource.general(source)))
+        .length;
+    expect(total, 3);
+    for (final (index, kind) in order.indexed) {
+      final tracker = await create(
+        kind,
+        target: kind == TrackerKind.weekly ? 2 : null,
+        limit: kind == TrackerKind.limit ? 5 : null,
+      );
+      final source = WidgetSource.tracker(tracker);
+      expect(
+        views.map(source.views.contains),
+        expected[index],
+        reason: kind.name,
+      );
+      total += goalTemplates(source).length;
+    }
+    expect(total, 20);
+  });
+
+  test('achievement grace survives re-evaluation, corrects and archives all placements', () async {
+    final counter = await create(TrackerKind.counter);
+    final source = WidgetSource.tracker(counter);
+    final goal = Goal(
+      sourceId: source.id,
+      measure: WidgetMeasure.total,
+      target: 3,
+      start: day(1),
+    );
+    await trackers.setValue(counter.id, day(0), 30);
+    expect(goal.evaluate(await stats(day(0))).status, GoalStatus.upcoming);
+    expect(goal.evaluate(await stats(day(1))).value, isNull);
+    await goals.save(
+      goal,
+      windows: false,
+      todayPin: true,
+      statisticsPin: true,
+      place: true,
+    );
+    await goals.save(
+      goal,
+      windows: true,
+      todayPin: true,
+      statisticsPin: true,
+      place: true,
+    );
+    await trackers.setValue(counter.id, day(1), 3);
+    await goals.reconcile(await stats(day(1, 10)), day(1, 10));
+    expect((await goals.read()).single.achievedAt, day(1, 10));
+    await trackers.setValue(counter.id, day(1), 2);
+    await goals.reconcile(await stats(day(2)), day(2));
+    expect((await goals.read()).single.achievedAt, isNull);
+    await trackers.setValue(counter.id, day(2), 1);
+    await goals.reconcile(await stats(day(2, 10)), day(2, 10));
+    final before = day(4, 10).subtract(const Duration(minutes: 1));
+    await goals.reconcile(await stats(before), before);
+    expect((await goals.read()).single.archived, isFalse);
+    await goals.reconcile(await stats(day(4, 10)), day(4, 10));
+    final archived = (await goals.read()).single;
+    expect(archived.archived, isTrue);
+    expect(archived.finalResult!.value, 3);
+    final config = AnalyticsConfig(db);
+    expect(await config.pins(), isEmpty);
+    for (final windows in [false, true]) {
+      expect(await config.placements(windows), isEmpty);
+      expect(await goals.placements(windows), isEmpty);
+    }
+    await trackers.setValue(counter.id, day(2), 100);
+    expect(archived.evaluate(await stats(day(5))).value, 3);
+    expect(await config.definitions(), isEmpty);
+  });
+
+  test('finite average and budget finalize after the inclusive end; Extend keeps history', () async {
+    final counter = await create(TrackerKind.counter);
+    final source = WidgetSource.tracker(counter);
+    final avg = Goal(
+      sourceId: source.id,
+      measure: WidgetMeasure.average,
+      target: 4,
+      start: day(0),
+      end: day(1),
+    );
+    final budget = Goal(
+      sourceId: source.id,
+      measure: WidgetMeasure.total,
+      target: 7,
+      upper: true,
+      start: day(0),
+      end: day(1),
+    );
+    expect(avg.evaluate(await stats(day(2))).status, GoalStatus.expired);
+    expect(avg.evaluate(await stats(day(2))).value, isNull);
+    await trackers.setValue(counter.id, day(0), 0);
+    expect(budget.evaluate(await stats(day(0))).status, GoalStatus.onTrack);
+    await trackers.setValue(counter.id, day(1), 7);
+    expect(avg.evaluate(await stats(day(1))).status, GoalStatus.belowTarget);
+    expect(budget.evaluate(await stats(day(1))).status, GoalStatus.onTrack);
+    await trackers.setValue(counter.id, day(2), 11);
+    expect(avg.evaluate(await stats(day(2))).status, GoalStatus.expired);
+    expect(budget.evaluate(await stats(day(2))).status, GoalStatus.achieved);
+    final extended = avg.update({'end': dayKey(day(3))});
+    expect(extended.id, avg.id);
+    expect(extended.evaluate(await stats(day(2))).value, 6);
+    expect(extended.evaluate(await stats(day(2))).status, GoalStatus.onTrack);
+  });
+
+  test(
+    'ongoing average and upper budget use fixed periods and explicit zero',
+    () async {
+      final counter = await create(TrackerKind.counter);
+      final source = WidgetSource.tracker(counter);
+      final goal = Goal(
+        sourceId: source.id,
+        measure: WidgetMeasure.total,
+        target: 5,
+        upper: true,
+        start: day(1),
+        period: GoalPeriod.week,
+      );
+      await trackers.setValue(counter.id, day(0), 9);
+      await trackers.setValue(counter.id, day(1), 0);
+      expect(goal.evaluate(await stats(day(3))).value, 0);
+      expect(goal.evaluate(await stats(day(3))).status, GoalStatus.onTrack);
+      expect(goal.evaluate(await stats(day(7))).range.start, day(7));
+      expect(goal.evaluate(await stats(day(7))).status, GoalStatus.noData);
+      expect(goal.reconcile(await stats(day(7)), day(7)).archived, isFalse);
+    },
+  );
+
+  test('a weekly goal cannot reuse marks before its start; longest streak survives a break', () async {
+    final weekly = await create(TrackerKind.weekly, target: 2);
+    final source = WidgetSource.tracker(weekly);
+    final goal = Goal(
+      sourceId: source.id,
+      measure: WidgetMeasure.bestStreak,
+      target: 1,
+      start: day(1),
+    );
+    await trackers.setValue(weekly.id, day(0), true);
+    await trackers.setValue(weekly.id, day(1), true);
+    expect(goal.evaluate(await stats(day(2))).status, GoalStatus.active);
+    await trackers.setValue(weekly.id, day(2), true);
+    final first = goal.reconcile(await stats(day(3)), day(3));
+    expect(first.achievedAt, day(2));
+    expect(first.evaluate(await stats(day(15))).value, 1);
+  });
+
+  test('v12 upgrade keeps facts, converts analyses and lifts each valid legacy goal once', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'odin-goal-upgrade-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/old.sqlite');
+    final old = _Version12(NativeDatabase(file));
+    final repo = TrackerRepository(old, clock: () => day(5));
+    await repo.create(
+      TrackerDraft(
+        title: 'Counter',
+        kind: TrackerKind.counter,
+        icon: TrackerIcon.chartLine,
+        unit: TrackerUnit.count,
+        start: day(0),
+      ),
+    );
+    final tracker = (await repo.read()).trackers.single;
+    await repo.setValue(tracker.id, day(1), 4);
+    await old.customStatement(
+      "INSERT INTO trackers SELECT 'retired', 'Retired', 'text', icon, unit, start_day, archived_day, position, revision, deleted FROM trackers WHERE id = ?",
+      [tracker.id],
+    );
+    final source = 'tracker:${tracker.id}';
+    await old.customStatement(
+      "INSERT INTO tracker_entries(id, tracker_id, day, value_json, revision, deleted) VALUES ('retired-entry', 'retired', '2026-12-07', ?, 'fixture', 0)",
+      [jsonEncode('obsolete')],
+    );
+    Map<String, Object?> definition(
+      String id,
+      String view, {
+      String? from,
+      String measure = 'total',
+    }) => {
+      'version': 1,
+      'id': id,
+      'source': from ?? source,
+      'view': view,
+      'measure': measure,
+    };
+    final config = AnalyticsConfig(old);
+    await old.customStatement(
+      'INSERT INTO analytics_preferences VALUES (?, ?)',
+      [
+        'widget.definitions',
+        jsonEncode([
+          definition('curve', 'cumulative'),
+          definition('board', 'heatmap'),
+          definition('history', 'history'),
+          definition('retired', 'journal', from: 'tracker:retired'),
+          {
+            ...definition('mixed', 'comparison', from: 'computed:old'),
+            'comparisonMetrics': [
+              {'source': source, 'measure': 'total'},
+            ],
+          },
+          {
+            ...definition('goal', 'goal'),
+            'title': 'Count target',
+            'goal': 6,
+            'start': dayKey(day(0)),
+            'end': dayKey(day(7)),
+            'period': 'custom',
+            'ring': true,
+          },
+        ]),
+      ],
+    );
+    await old.customStatement(
+      'INSERT INTO analytics_preferences VALUES (?, ?)',
+      ['computed.sources', '[{"id":"old"}]'],
+    );
+    await config.savePlacements(false, [
+      for (final id in ['curve', 'history', 'mixed', 'goal'])
+        WidgetPlacement(id: id, width: PanelWidth.single),
+    ]);
+    await config.addPin(
+      ChartPin(
+        definitionId: 'goal',
+        period: StatsPeriod.custom,
+        chart: ChartKind.line,
+        range: (start: day(0), end: day(7)),
+      ),
+    );
+    await old.close();
+    for (var pass = 0; pass < 2; pass++) {
+      final upgraded = OdinDatabase(NativeDatabase(file));
+      try {
+        expect(
+          (await upgraded.customSelect('PRAGMA integrity_check').getSingle())
+              .data
+              .values
+              .single,
+          'ok',
+        );
+        expect(
+          await upgraded.customSelect('PRAGMA foreign_key_check').get(),
+          isEmpty,
+        );
+        final data = await TrackerRepository(upgraded).read();
+        expect(data.trackers.map((item) => item.id), [tracker.id]);
+        expect(data.value(tracker, day(1)), 4);
+        expect(
+          await upgraded
+              .customSelect(
+                "SELECT id FROM tracker_entries WHERE tracker_id = 'retired'",
+              )
+              .get(),
+          isEmpty,
+        );
+        final migrated = (await GoalRepository(upgraded).read()).single;
+        expect(migrated.id, 'goal');
+        expect(migrated.title, 'Count target');
+        expect(migrated.ring, isTrue);
+        expect(migrated.start, day(0));
+        expect(migrated.end, day(7));
+        final updated = AnalyticsConfig(upgraded);
+        final definitions = {
+          for (final item in await updated.definitions()) item.id: item,
+        };
+        expect(definitions.keys.toSet(), {'goal', 'curve', 'board', 'mixed'});
+        expect(definitions['curve']!.runningTotal, isTrue);
+        expect(definitions['board']!.view, WidgetView.board);
+        expect(definitions['mixed']!.sourceId, source);
+        expect((await updated.placements(false)).map((item) => item.id), [
+          'curve',
+          'mixed',
+          'goal',
+        ]);
+        expect((await updated.pins()).single.definitionId, 'goal');
+      } finally {
+        await upgraded.close();
+      }
+    }
+  });
+
+  test(
+    'running totals use recorded values and semantic overlays keep their roles',
+    () async {
+      final limit = await create(TrackerKind.limit, limit: 5);
+      await trackers.setValue(limit.id, day(0), 0);
+      await trackers.setValue(limit.id, day(2), 5);
+      await trackers.setValue(limit.id, day(3), 2);
+      final source = WidgetSource.tracker(limit);
+      final data = await stats(day(4));
+      final range = (start: day(0), end: day(4));
+      AnalyticsSnapshot chart(bool running, WidgetGrouping group) =>
+          widgetSnapshot(
+            AnalyticsWidgetDefinition(
+              sourceId: source.id,
+              view: WidgetView.line,
+              measure: WidgetMeasure.average,
+              grouping: group,
+              runningTotal: running,
+              showLimit: true,
+              rolling: 7,
+            ),
+            source,
+            data,
+            range,
+            StatsPeriod.last30,
+          );
+      final raw = chart(false, WidgetGrouping.auto);
+      expect(raw.points.map((point) => point.value), [0, null, 5, 2, null]);
+      expect(raw.limitSeriesIndex, 1);
+      expect(raw.movingSeriesIndex, 2);
+      final cumulative = chart(true, WidgetGrouping.day);
+      expect(cumulative.points.map((point) => point.value), [
+        0,
+        null,
+        5,
+        7,
+        null,
+      ]);
+      expect(cumulative.series, hasLength(1));
+      expect(source.value(data, range, WidgetMeasure.bestStreak), 2);
+      for (final accent in [
+        const Color(0xff3fb950),
+        const Color(0xffb392f0),
+        const Color(0xffc7cbd4),
+        const Color(0xffe6ad49),
+        const Color(0xff53d5e6),
+      ]) {
+        final values = chartColors(accent, 4, limit: {2}, moving: 3);
+        expect(values.toSet(), hasLength(4));
+        expect(values[0], accent);
+        expect(values[2], chartColors(accent, 2, limit: {1})[1]);
+      }
+    },
+  );
+
+  testWidgets(
+    'Goals gallery opens a template editor with no guessed target or dates',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        OdinApp(
+          today: day(3),
+          environment: Environment.production,
+          tasks: tasks,
+          trackers: trackers,
+          preferences: {},
+          save: (_, _) async {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Goals'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add goal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create custom goal'), findsOneWidget);
+      expect(find.text('My goals'), findsOneWidget);
+      await tester.tap(find.byTooltip('Set goal for Completed tasks'));
+      await tester.pumpAndSettle();
+      final submit = find.widgetWithText(FilledButton, 'Create goal');
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      expect(find.text('Set start date'), findsOneWidget);
+      expect(find.text('Set end date'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await goals.read(), isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

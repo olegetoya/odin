@@ -4,6 +4,10 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../day.dart';
+import '../../features/trackers/tracker.dart';
+import '../../features/insights/analytics_widget.dart';
+
 enum Environment { development, production }
 
 class OdinDatabase extends GeneratedDatabase {
@@ -270,6 +274,7 @@ class OdinDatabase extends GeneratedDatabase {
       r"""DELETE FROM tracker_defaults WHERE json_extract(data_json, '$.kind') = 'text'""",
       "DELETE FROM trackers WHERE kind = 'text'",
     ],
+    ['CREATE TABLE goals (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL)'],
   ];
 
   @override
@@ -289,6 +294,7 @@ class OdinDatabase extends GeneratedDatabase {
         for (final statement in _steps[index]) {
           await customStatement(statement);
         }
+        if (index == 13) await _migrateGoals();
       }
     });
   }
@@ -301,6 +307,44 @@ class OdinDatabase extends GeneratedDatabase {
       ).get())
         row.read<String>('id'),
     };
+    final sources = <String, WidgetSource>{
+      for (final source in GeneralSource.values)
+        source.id: WidgetSource.general(source),
+    };
+    if (statistics) {
+      for (final row in await customSelect(
+        'SELECT * FROM trackers WHERE deleted = 0',
+      ).get()) {
+        final kind = TrackerKind.values
+            .where((kind) => kind.name == row.read<String>('kind'))
+            .firstOrNull;
+        if (kind == null) continue;
+        final unit = TrackerUnit.values
+            .where((unit) => unit.name == row.read<String>('unit'))
+            .firstOrNull;
+        final source = WidgetSource.tracker(
+          Tracker(
+            id: row.read<String>('id'),
+            title: row.read<String>('title'),
+            kind: kind,
+            icon: TrackerIcon.chartLine,
+            unit: unit ?? kind.units.first,
+            start: DateTime.parse(row.read<String>('start_day')),
+            revision: row.read<String>('revision'),
+          ),
+        );
+        sources[source.id] = source;
+      }
+    }
+    bool comparisonSupported(Map row) {
+      final source = sources[row['source']];
+      return source != null &&
+          source.views.contains(WidgetView.comparison) &&
+          source
+              .measures(WidgetView.comparison)
+              .any((measure) => measure.name == row['measure']);
+    }
+
     final invalid = {for (final id in trackers) 'tracker:$id'};
     final preferences = <String, List<dynamic>>{};
     final original = <String, String>{};
@@ -353,11 +397,41 @@ class OdinDatabase extends GeneratedDatabase {
         entry.remove('compareTracker');
       }
       final rows = entry['comparisonMetrics'];
+      final comparison = entry['view'] == 'comparison';
       if (rows is List) {
-        rows.removeWhere((row) => row is Map && retiredSource(row['source']));
+        rows.removeWhere(
+          (row) =>
+              row is Map &&
+              (retiredSource(row['source']) ||
+                  statistics && comparison && !comparisonSupported(row)),
+        );
       }
-      if (!retiredSource(entry['source'])) return false;
-      if (entry['view'] == 'comparison' && rows is List && rows.isNotEmpty) {
+      final valid =
+          !retiredSource(entry['source']) &&
+          (!statistics || !comparison || comparisonSupported(entry));
+      if (valid) {
+        final source = sources[entry['source']];
+        if (statistics &&
+            !comparison &&
+            source != null &&
+            entry['view'] != 'goal') {
+          final view = WidgetView.values
+              .where((value) => value.name == entry['view'])
+              .firstOrNull;
+          if (view == null) return false;
+          if (!source.views.contains(view)) {
+            removedDefinitions.add(entry['id']);
+            return true;
+          }
+          final measures = source.measures(view);
+          if (!measures.any((measure) => measure.name == entry['measure']) &&
+              !(view == WidgetView.metric && entry['measure'] == 'count')) {
+            entry['measure'] = measures.first.name;
+          }
+        }
+        return false;
+      }
+      if (comparison && rows is List && rows.isNotEmpty) {
         final next = rows.removeAt(0) as Map;
         entry['source'] = next['source'];
         entry['measure'] = next['measure'];
@@ -398,6 +472,68 @@ class OdinDatabase extends GeneratedDatabase {
         );
       }
     }
+  }
+
+  Future<void> _migrateGoals() async {
+    final row = await customSelect(
+      "SELECT value FROM analytics_preferences WHERE name = 'widget.definitions' AND json_valid(value) AND json_type(value) = 'array'",
+    ).getSingleOrNull();
+    if (row == null) return;
+    final definitions = jsonDecode(row.read<String>('value')) as List;
+    final knownSources = {
+      for (final source in GeneralSource.values) source.id,
+      for (final row in await customSelect(
+        'SELECT id FROM trackers WHERE deleted = 0',
+      ).get())
+        'tracker:${row.read<String>('id')}',
+    };
+    final remaining = [];
+    for (final entry in definitions) {
+      if (entry is! Map || entry['view'] != 'goal') {
+        remaining.add(entry);
+        continue;
+      }
+      final id = entry['id'];
+      final target = entry['goal'];
+      if (id is! String || target is! num || !target.isFinite) {
+        remaining.add(entry);
+        continue;
+      }
+      final now = localDay(DateTime.now());
+      DateTime? day(Object? value) =>
+          DateTime.tryParse(value?.toString() ?? '');
+      final from = day(entry['start']);
+      final to = day(entry['end']);
+      final explicit = from != null && to != null && !to.isBefore(from);
+      await customStatement(
+        'INSERT OR IGNORE INTO goals(id, data) VALUES (?, ?)',
+        [
+          id,
+          jsonEncode({
+            'id': id,
+            'source': entry['source'],
+            'measure': entry['measure'],
+            'target': target,
+            if (!knownSources.contains(entry['source']))
+              'legacyReason':
+                  'This saved goal refers to an unavailable source.',
+            if (entry['measure'] == 'latest') 'legacyReason': 'Last recorded value is retained as a read-only legacy result.',
+
+            'start': dayKey(explicit ? from : now),
+            'end': dayKey(explicit ? to : now),
+            if (!explicit) 'legacyPeriod': entry['period'] ?? 'last30',
+            'title': entry['title'],
+            'upper': entry['upperLimit'],
+            'ring': entry['ring'],
+            'showPace': entry['showPace'],
+          }),
+        ],
+      );
+    }
+    await customStatement(
+      "UPDATE analytics_preferences SET value = ? WHERE name = 'widget.definitions'",
+      [jsonEncode(remaining)],
+    );
   }
 
   @override

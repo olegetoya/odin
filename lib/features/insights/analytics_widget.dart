@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../../core/record_id.dart';
 import '../../core/day.dart' show localDay;
 import '../trackers/tracker.dart';
+import '../goals/goal.dart';
 import '../trackers/habit_progress.dart';
 import 'statistics.dart';
 
@@ -175,10 +176,6 @@ class WidgetSource {
       unit(measure) == TrackerUnit.minutes.label &&
       tracker?.kind == TrackerKind.duration;
 
-  bool supportsPace(WidgetMeasure measure) =>
-      measure == WidgetMeasure.total &&
-      (additive || general == GeneralSource.perfect);
-
   String unit(WidgetMeasure measure) {
     if (measure.percentage) return '%';
     if (measure == WidgetMeasure.count) return 'records';
@@ -221,7 +218,12 @@ class WidgetSource {
     return recorded ? (best ? longest : current).toDouble() : null;
   }
 
-  double? value(Statistics stats, DateSpan span, WidgetMeasure measure) {
+  double? value(
+    Statistics stats,
+    DateSpan span,
+    WidgetMeasure measure, {
+    bool clipWeeklyStart = false,
+  }) {
     final item = tracker;
     if (item == null) {
       if (general == GeneralSource.tasks) {
@@ -264,6 +266,7 @@ class WidgetSource {
     final data = stats.tracker(
       item,
       span,
+      clipWeeklyStart: clipWeeklyStart,
       includeProgress:
           measure == WidgetMeasure.currentStreak ||
           measure == WidgetMeasure.bestStreak,
@@ -291,7 +294,15 @@ class WidgetSource {
         if (item.kind == TrackerKind.limit) {
           return limitStreak(stats, span, best: true);
         }
-        return data.progress?.best.toDouble();
+        return data.eligible == 0
+            ? null
+            : HabitProgress.calculate(
+                item,
+                stats.facts.trackers,
+                earlier(span.end, stats.today),
+                currentDay: stats.today,
+                from: span.start,
+              ).best.toDouble();
       case WidgetMeasure.rate:
       case WidgetMeasure.positive:
         final weeks = data.weeks.where((week) => week.eligible);
@@ -363,6 +374,7 @@ class AnalyticsWidgetDefinition {
     this.comparisonMetrics = const [],
     this.percentChange = false,
     this.runningTotal = false,
+    this.linkedGoal,
   }) : id = id ?? newRecordId();
 
   final String id, sourceId, title;
@@ -380,6 +392,7 @@ class AnalyticsWidgetDefinition {
   final List<ComparisonMetric> comparisonMetrics;
   final bool percentChange;
   final bool runningTotal;
+  final Goal? linkedGoal;
 
   String displayTitle(WidgetSource? source) {
     if (title.isNotEmpty) return title;
@@ -388,7 +401,8 @@ class AnalyticsWidgetDefinition {
     if (source.general != null) return source.title;
     final label = switch (view) {
       WidgetView.distribution || WidgetView.board => view.label,
-      _ => measure.label,
+      WidgetView.line when runningTotal => 'Running total',
+      _ => source.measureLabel(measure),
     };
     return '${source.title} · $label';
   }
@@ -607,6 +621,15 @@ AnalyticsSnapshot _calculateSnapshot(
 ) {
   final view = definition.view;
   final measure = definition.measure;
+  if (!source.views.contains(view) && view != WidgetView.goal) {
+    return AnalyticsSnapshot(
+      range: stats.elapsed(range),
+      asOf: stats.asOf,
+      unit: '',
+      value: null,
+      points: [],
+    );
+  }
   final elapsed = stats.elapsed(range);
   final comparison =
       (view == WidgetView.comparison ||

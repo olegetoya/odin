@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../goals/goal_repository.dart';
+
 import 'package:drift/drift.dart';
 
 import '../../core/persistence/database.dart';
@@ -445,6 +447,8 @@ class AnalyticsConfig {
   static String platformName(bool windows) => windows ? 'windows' : 'android';
 
   Future<List<AnalyticsWidgetDefinition>> definitions() async => [
+    for (final goal in await GoalRepository(db).read())
+      if (!goal.archived) goalPlacementDefinition(goal),
     for (final item in await _read('widget.definitions') ?? [])
       if (AnalyticsWidgetDefinition.parse(item)
           case final AnalyticsWidgetDefinition definition)
@@ -522,7 +526,7 @@ class AnalyticsConfig {
     WidgetPlacement? updatePlacement,
     bool? placementOnWindows,
   }) => db.transaction(() async {
-    await putDefinition(definition);
+    if (definition.linkedGoal == null) await putDefinition(definition);
     if (placeOnWindows != null) {
       final current = await placements(placeOnWindows);
       if (!current.any((placement) => placement.id == definition.id)) {

@@ -336,10 +336,12 @@ class TrackerSnapshot {
     Tracker tracker,
     DateTime monday,
     DateTime through,
-    DateTime today,
-  ) {
+    DateTime today, {
+    DateTime? fromDate,
+  }) {
     final sunday = localDay(monday, 6);
-    final from = monday.isBefore(tracker.start) ? tracker.start : monday;
+    final first = monday.isBefore(tracker.start) ? tracker.start : monday;
+    final from = fromDate != null && fromDate.isAfter(first) ? fromDate : first;
     final end = sunday.isAfter(through) ? through : sunday;
     final target = goal(tracker, end)?.target ?? 1;
     var count = 0, capacity = 0, applicable = 0;

@@ -7,6 +7,8 @@ import '../today/dashboard_grid.dart';
 import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
+import '../goals/goal_editor.dart';
+import '../goals/goal_repository.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
 import 'analytics_widget_card.dart';
@@ -182,6 +184,24 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     pins: await widget.config.pins(),
     definitions: await widget.config.definitions(),
   );
+
+  GoalRepository get _goals => GoalRepository(widget.config.db);
+
+  @override
+  void initState() {
+    super.initState();
+    _goals.changes.addListener(_refreshGoals);
+  }
+
+  @override
+  void dispose() {
+    _goals.changes.removeListener(_refreshGoals);
+    super.dispose();
+  }
+
+  void _refreshGoals() {
+    if (mounted) setState(() => loading = _load());
+  }
 
   bool _onPlatform(ChartPin pin) =>
       pin.platform == null ||
@@ -394,6 +414,8 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       existing: AnalyticsWidgetDefinition(
         sourceId: source,
         view: supported,
+        runningTotal:
+            supported == WidgetView.line && pin.chart == ChartKind.cumulative,
         measure: resolved?.measures(supported).first ?? WidgetMeasure.total,
         period: pin.period,
         range: pin.range,
@@ -479,7 +501,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
                   : 'Widget settings',
             ),
           ),
-        if (definition != null)
+        if (definition != null && definition.linkedGoal == null)
           const PopupMenuItem(
             value: 'placement',
             child: Text('Edit Today placement'),
@@ -521,6 +543,18 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
             next[later] = pin;
             next[index] = pins[later];
           case 'settings':
+            if (definition?.linkedGoal case final goal?) {
+              try {
+                await editLinkedGoal(context, _goals, widget.statistics, goal);
+              } catch (_) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Could not update goal.')),
+                  );
+                }
+              }
+              return;
+            }
             await _editPinnedWidget(pin, definition!);
             return;
           case 'repair':

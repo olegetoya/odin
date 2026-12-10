@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../tasks/task_dialogs.dart';
-import '../../core/day.dart';
 import '../../app/obsidian.dart';
 import '../trackers/tracker.dart';
 import '../trackers/streak_display.dart';
 import '../trackers/habit_progress.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
+import '../goals/goal_card.dart';
 import 'charts.dart';
 import 'statistics.dart';
 import 'widget_heatmap.dart';
@@ -55,6 +55,9 @@ class AnalyticsWidgetCard extends StatelessWidget {
       : _buildCard(context);
 
   Widget _buildCard(BuildContext context, {int? pointBudget}) {
+    if (definition.linkedGoal case final goal?) {
+      return GoalCard(goal, stats, actions: actions);
+    }
     final source = resolveWidgetSource(stats, definition.sourceId);
     final title = definition.displayTitle(source);
     final view = definition.view;
@@ -176,14 +179,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
         snapshot,
         definition.percentChange,
       ),
-      WidgetView.goal => _GoalProgress(
-        definition,
-        source,
-        range,
-        stats.today,
-        snapshot.value,
-        period,
-      ),
+      WidgetView.goal => const Text('Goal unavailable'),
     };
     final independent =
         !followsPage && (definition.period != null || placementPeriod != null);
@@ -401,189 +397,4 @@ Widget _comparisonTable(
       ),
     ],
   );
-}
-
-class _GoalProgress extends StatelessWidget {
-  const _GoalProgress(
-    this.definition,
-    this.source,
-    this.range,
-    this.today,
-    this.value,
-    this.period,
-  );
-  final AnalyticsWidgetDefinition definition;
-  final WidgetSource source;
-  final DateSpan range;
-  final DateTime today;
-  final double? value;
-  final StatsPeriod period;
-
-  String display(double? amount, {bool daily = false}) {
-    if (amount == null) return 'N/A';
-    final duration = source.isDuration(definition.measure);
-    final unit = duration ? 'h' : source.unit(definition.measure);
-    final text = shortNumber(duration ? amount / 60 : amount);
-    return '$text${unit.isEmpty || unit == '%' || duration ? '' : ' '}$unit${daily ? '/day' : ''}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final actual = value;
-    final target = definition.goal;
-    if (target == null || target <= 0 || !target.isFinite) {
-      return const Text('Set a positive target.');
-    }
-    final theme = Theme.of(context);
-    final ratio = actual == null ? null : actual / target;
-    final upper = definition.upperLimit;
-    final future = today.isBefore(range.start);
-    final expired = today.isAfter(range.end);
-    final left = calendarDays((
-      start: later(range.start, localDay(today, 1)),
-      end: range.end,
-    ));
-    final over = upper && actual != null && actual > target;
-    final color = over ? theme.colorScheme.error : theme.colorScheme.primary;
-    final progress = ratio == null || !ratio.isFinite
-        ? 'N/A'
-        : '${shortNumber(ratio * 100)}%';
-    final status = switch (actual) {
-      null =>
-        future
-            ? 'Starts ${MaterialLocalizations.of(context).formatMediumDate(range.start)}'
-            : 'No data',
-      _ when over => '${display(actual - target)} over limit',
-      _ when upper && expired => 'Within limit at deadline',
-      _ when upper => '${display(target - actual)} remaining before limit',
-      _ when actual >= target => 'Target reached',
-      _ => '${display(target - actual)} remaining',
-    };
-    final pace =
-        definition.showPace &&
-            !upper &&
-            source.supportsPace(definition.measure) &&
-            period != StatsPeriod.all &&
-            actual != null &&
-            actual < target
-        ? goalPace(range: range, today: today, actual: actual, target: target)
-        : null;
-    final dated = period != StatsPeriod.all;
-    final text = Column(
-      spacing: 5,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              display(actual),
-              style: theme.textTheme.headlineSmall?.copyWith(color: color),
-            ),
-            Text(
-              '/ ${display(target)}',
-              style: const TextStyle(color: secondary),
-            ),
-          ],
-        ),
-        Text(status),
-        if (dated && !future)
-          Text(
-            expired
-                ? 'Period ended'
-                : left == 0
-                ? 'Ends today'
-                : '$left days left',
-            style: const TextStyle(color: secondary),
-          ),
-      ],
-    );
-    final fill = ratio?.clamp(0.0, 1.0) ?? 0.0;
-    return Column(
-      spacing: 8,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        LayoutBuilder(
-          builder: (context, box) {
-            final scale = MediaQuery.textScalerOf(context).scale(1);
-            if (definition.ring && box.maxWidth >= 148 * scale) {
-              final diameter = box.maxWidth >= 240 * scale ? 72.0 : 56.0;
-              return Row(
-                spacing: 12,
-                children: [
-                  Expanded(child: text),
-                  SizedBox.square(
-                    dimension: diameter,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      fit: StackFit.expand,
-                      children: [
-                        CircularProgressIndicator(
-                          value: fill,
-                          backgroundColor: border,
-                          color: color,
-                          strokeWidth: 4,
-                          semanticsLabel: 'Goal progress',
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(9),
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                progress,
-                                style: TextStyle(
-                                  color: color,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            }
-            return Column(
-              spacing: 8,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 8,
-                  children: [
-                    Expanded(child: text),
-                    Text(progress, style: TextStyle(color: color)),
-                  ],
-                ),
-                LinearProgressIndicator(
-                  value: fill,
-                  color: color,
-                  backgroundColor: border,
-                ),
-              ],
-            );
-          },
-        ),
-        if (pace != null)
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Pace estimate'),
-            children: [
-              Text('Expected so far · ${display(pace.expected)}'),
-              Text('Current average · ${display(pace.current, daily: true)}'),
-              if (pace.required case final required?)
-                Text('Required average · ${display(required, daily: true)}'),
-              const Text(
-                'Based on a constant daily rate.',
-                style: TextStyle(color: secondary),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
 }

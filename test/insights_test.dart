@@ -742,100 +742,6 @@ void main() {
     expect(result!.definition.comparisonMetrics.single.sourceId, study.id);
   });
 
-  testWidgets('Goal duration and legacy dates round trip through the editor', (
-    tester,
-  ) async {
-    final db = OdinDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final trackerRepo = TrackerRepository(db);
-    final tasks = TaskRepository(db);
-    await trackerRepo.create(draft(TrackerKind.duration));
-    final facts = await ReviewWorkspace(
-      tasks,
-      trackerRepo,
-      ReviewRepository(db),
-    ).read();
-    final source = WidgetSource.tracker(facts.trackers.trackers.single);
-    final stats = Statistics(facts, day(3));
-    final legacy = AnalyticsWidgetDefinition(
-      id: 'legacy-duration',
-      sourceId: source.id,
-      view: WidgetView.metric,
-      measure: WidgetMeasure.total,
-      period: StatsPeriod.custom,
-      range: dates(0, 2),
-    );
-    WidgetEdit? result;
-    AnalyticsWidgetDefinition? existing = legacy;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async {
-                result = await editAnalyticsWidget(
-                  context,
-                  stats,
-                  dates(0, 3),
-                  StatsPeriod.last30,
-                  sourceId: source.id,
-                  existing: existing,
-                  initialView: existing == null ? WidgetView.goal : null,
-                );
-              },
-              child: const Text('Open editor'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Open editor'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Fixed dates (legacy)'));
-    expect(find.text('Fixed dates (legacy)'), findsOneWidget);
-    await tester.tap(find.text('Save changes'));
-    await tester.pumpAndSettle();
-    expect(result!.definition.toJson(), legacy.toJson());
-
-    existing = null;
-    await tester.tap(find.text('Open editor'));
-    await tester.pumpAndSettle();
-    expect(find.text('Display as'), findsNothing);
-    final target = find.widgetWithText(TextField, 'Target (hours)');
-    await tester.ensureVisible(target);
-    await tester.enterText(target, '0');
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a positive number.'), findsOneWidget);
-    await tester.enterText(target, '3.5');
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Create goal'));
-    await tester.pumpAndSettle();
-    final goal = result!.definition;
-    expect(goal.goal, 210);
-    expect(goal.range!.start, stats.today);
-    expect(goal.range!.end, DateTime(2026, 12, 31));
-    final snapshot = widgetSnapshot(
-      goal,
-      source,
-      stats,
-      goal.range!,
-      goal.period!,
-    );
-    expect(snapshot.range, goal.range);
-    expect(snapshot.value, isNull);
-    final placement = WidgetPlacement(
-      id: goal.id,
-      width: PanelWidth.full,
-      period: StatsPeriod.custom,
-      range: dates(0, 2),
-    );
-    final pin = ChartPin(period: StatsPeriod.month, chart: ChartKind.line);
-    expect(placement.resolve(goal, stats, dates(0, 2)), goal.range);
-    expect(pin.resolve(goal, stats), goal.range);
-    expect(placement.toJson()['start'], day(0).toIso8601String());
-    expect(tester.takeException(), isNull);
-  });
-
   test('Goal pace uses inclusive elapsed calendar dates', () {
     final range = (start: DateTime(2027, 1, 1), end: DateTime(2027, 3, 31));
     final pace = goalPace(
@@ -1147,7 +1053,6 @@ void main() {
         repo,
         ReviewRepository(db),
       ).read();
-      final stats = Statistics(facts, day(10));
       for (final item in facts.trackers.trackers) {
         final source = WidgetSource.tracker(item);
         final choices = trackerPresets(source);
@@ -1515,7 +1420,7 @@ void main() {
   });
 
   testWidgets(
-    'Every visualization renders real values and goal widgets leave tracker facts intact',
+    'Every analytics visualization renders real values and leaves tracker facts intact',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1575,10 +1480,6 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: view.name);
-        if (view == WidgetView.goal) {
-          expect(find.byType(CircularProgressIndicator), findsOneWidget);
-          expect(find.text('0.67h over limit'), findsOneWidget);
-        }
         if (view == WidgetView.comparison) {
           final results = widgetSnapshot(
             definition,

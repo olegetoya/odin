@@ -11,6 +11,8 @@ import '../today/dashboard.dart';
 import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
+import '../goals/goal_editor.dart';
+import '../goals/goal_repository.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
 import 'analytics_widget_card.dart';
@@ -71,6 +73,24 @@ class _InsightsPageState extends State<InsightsPage> {
   NavigatorState? galleryNavigator;
   List<ChartPin> pins = [];
   late Future<void> widgetLoading = _loadWidgets();
+
+  GoalRepository get _goals => GoalRepository(widget.db);
+
+  @override
+  void initState() {
+    super.initState();
+    _goals.changes.addListener(_refreshLinkedGoals);
+  }
+
+  @override
+  void dispose() {
+    _goals.changes.removeListener(_refreshLinkedGoals);
+    super.dispose();
+  }
+
+  void _refreshLinkedGoals() {
+    if (mounted) setState(() => widgetLoading = _loadWidgets());
+  }
 
   Future<void> _loadWidgets() async {
     final windows = OdinLayout.windows;
@@ -479,7 +499,7 @@ class _InsightsPageState extends State<InsightsPage> {
 
   List<GalleryEntry> _savedEntries() => [
     for (final definition in allDefinitions)
-      if (!_isCanonicalPreset(definition))
+      if (definition.linkedGoal == null && !_isCanonicalPreset(definition))
         (
           name: _definitionTitle(definition),
           description: [
@@ -729,6 +749,14 @@ class _InsightsPageState extends State<InsightsPage> {
     bool directPin = false,
   }) async {
     if (saving) return;
+    if (existing?.linkedGoal case final goal?) {
+      try {
+        await editLinkedGoal(context, _goals, stats, goal);
+      } catch (_) {
+        _error('Could not update goal.');
+      }
+      return;
+    }
     final edit = await editAnalyticsWidget(
       context,
       stats,
@@ -1027,7 +1055,8 @@ class _InsightsPageState extends State<InsightsPage> {
                   : 'Widget settings',
             ),
           ),
-          const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+          if (definition.linkedGoal == null)
+            const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
           const PopupMenuItem(value: 'expand', child: Text('Expand')),
           if (pin == null)
             const PopupMenuItem(value: 'pin', child: Text('Pin to Today'))
@@ -1067,6 +1096,16 @@ class _InsightsPageState extends State<InsightsPage> {
               ),
             );
           case 'pin':
+            if (definition.linkedGoal case final goal?) {
+              await _writeWidgets(
+                () => _goals.save(
+                  goal,
+                  windows: OdinLayout.windows,
+                  todayPin: true,
+                ),
+              );
+              return;
+            }
             final selected = await chooseWidgetPin(
               context,
               definition,

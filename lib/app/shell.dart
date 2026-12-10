@@ -1,5 +1,7 @@
 import '../features/insights/insights.dart';
-import '../features/progress/progress.dart';
+import '../features/goals/goals_page.dart';
+import '../features/goals/goal_repository.dart';
+import '../features/insights/statistics.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -32,7 +34,7 @@ const destinations = [
   'Calendar',
   'Trackers',
   'Statistics',
-  'Progress',
+  'Goals',
   'Settings',
 ];
 const icons = [
@@ -40,7 +42,7 @@ const icons = [
   Icons.calendar_month_outlined,
   Icons.checklist_outlined,
   Icons.bar_chart_outlined,
-  Icons.trending_up,
+  Icons.adjust,
   Icons.settings_outlined,
 ];
 
@@ -93,6 +95,27 @@ class _OdinAppState extends State<OdinApp> {
   );
   late Stream<ReviewFacts> reviewData = workspace.observe(widget.today);
   late final actions = TaskActions(widget.tasks);
+  late final goalRepository = GoalRepository(widget.tasks.db);
+  (ReviewFacts, DateTime)? goalInput;
+  void _reconcileGoals(ReviewFacts facts) {
+    final now = widget.today;
+    final next = (facts, now);
+    if (goalInput == next) return;
+    goalInput = next;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || goalInput != next) return;
+      try {
+        await goalRepository.reconcile(Statistics(facts, now), now);
+      } catch (_) {
+        if (mounted) {
+          messages.currentState?.showSnackBar(
+            const SnackBar(content: Text('Could not update goal status.')),
+          );
+        }
+      }
+    });
+  }
+
   final messages = GlobalKey<ScaffoldMessengerState>();
   Future<void> change(String name, int value) async {
     try {
@@ -179,6 +202,7 @@ class _OdinAppState extends State<OdinApp> {
       stream: reviewData,
       builder: (context, snapshot) {
         final facts = snapshot.data;
+        if (facts != null) _reconcileGoals(facts);
         if ((facts != null || snapshot.hasError) && widget.onReady != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) widget.onReady?.call();
@@ -383,7 +407,11 @@ class _OdinAppState extends State<OdinApp> {
       case 3:
         return InsightsPage(facts, widget.today, openDay, widget.tasks.db);
       case 4:
-        return ProgressPage(demo);
+        return GoalsPage(
+          goalRepository,
+          Statistics.cached(facts, widget.today),
+          widget.today,
+        );
       default:
         return Column(
           spacing: OdinLayout.gap,

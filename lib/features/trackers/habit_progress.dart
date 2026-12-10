@@ -23,7 +23,11 @@ class HabitProgress {
     TrackerSnapshot data,
     DateTime through, {
     DateTime? currentDay,
+    DateTime? from,
   }) {
+    final first = from == null || from.isBefore(tracker.start)
+        ? tracker.start
+        : from;
     final today = localDay(currentDay ?? through);
     final anchor = localDay(through);
     final archived = tracker.archived;
@@ -36,6 +40,7 @@ class HabitProgress {
               .entries)
         if (row.value.value == true &&
             tracker.covers(row.key) &&
+            !row.key.isBefore(first) &&
             !row.key.isAfter(last))
           row.key,
     };
@@ -47,11 +52,7 @@ class HabitProgress {
     }
 
     if (tracker.kind == TrackerKind.daily) {
-      for (
-        var day = tracker.start;
-        !day.isAfter(last);
-        day = localDay(day, 1)
-      ) {
+      for (var day = first; !day.isAfter(last); day = localDay(day, 1)) {
         if (data.conditions(day).legacyProtection ||
             data.protectsMiss(tracker, day)) {
           continue;
@@ -66,7 +67,7 @@ class HabitProgress {
     }
 
     final currentWeek = weekStart(last);
-    final firstWeek = weekStart(tracker.start);
+    final firstWeek = weekStart(first);
     var weekCount = 0;
     var weekGoal = 0;
     var weekFrozen = false;
@@ -75,7 +76,13 @@ class HabitProgress {
       !week.isAfter(currentWeek);
       week = localDay(week, 7)
     ) {
-      final outcome = data.weeklyHabit(tracker, week, last, today);
+      final outcome = data.weeklyHabit(
+        tracker,
+        week,
+        last,
+        today,
+        fromDate: from == null ? null : first,
+      );
       if (week == currentWeek) {
         weekGoal = outcome.target;
         weekCount = outcome.count;

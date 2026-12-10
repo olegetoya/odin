@@ -409,6 +409,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   Widget _entry(GalleryEntry entry) => Builder(
     builder: (context) {
       final theme = Theme.of(context);
+      final goalTemplate = widget.goals && !saved;
       final wide = MediaQuery.sizeOf(context).width >= 580;
       final value = entry.value?.call();
       return Column(
@@ -452,7 +453,11 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                   : 44,
               child: Tooltip(
                 message: entry.added
-                    ? 'Remove from Statistics'
+                    ? (widget.goals
+                          ? 'Remove from Goals'
+                          : 'Remove from Statistics')
+                    : goalTemplate
+                    ? 'Set goal for ${entry.name}'
                     : 'Add ${entry.name}',
                 child: OutlinedButton(
                   onPressed: busy ? null : () => run(entry.toggle),
@@ -470,7 +475,15 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                     children: [
                       Icon(entry.added ? Icons.check : Icons.add, size: 18),
                       if (wide)
-                        Flexible(child: Text(entry.added ? 'Added' : 'Add')),
+                        Flexible(
+                          child: Text(
+                            entry.added
+                                ? 'Added'
+                                : goalTemplate
+                                ? 'Set goal'
+                                : 'Add',
+                          ),
+                        ),
                     ],
                   ),
                 ),

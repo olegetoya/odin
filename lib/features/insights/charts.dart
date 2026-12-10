@@ -222,6 +222,12 @@ class _DataChartState extends State<DataChart> {
     }
   }
 
+  String _seriesMarker(int index) {
+    if (widget.stepSeries.contains(index)) return '\u00b7\u00b7\u00b7';
+    if (widget.movingSeries == index) return '\u2013 \u2013';
+    return '\u2501';
+  }
+
   Widget _tooltip(
     BuildContext context,
     List<Color> colors,
@@ -259,13 +265,30 @@ class _DataChartState extends State<DataChart> {
                     style: const TextStyle(color: secondary, fontSize: 12),
                   ),
                   for (final (index, row) in widget.series.indexed)
-                    Text(
-                      '${row.name}: ${row.values[point] == null ? 'N/A' : display(row.values[point]!)}'
-                      '${row.values[point] != null && widget.kind != ChartKind.histogram && widget.unit.isNotEmpty && widget.format == null ? ' ${widget.unit}' : ''}',
-                      style: TextStyle(
-                        color: colors[index % colors.length],
-                        fontSize: 12,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 5,
+                      children: [
+                        ExcludeSemantics(
+                          child: Text(
+                            _seriesMarker(index),
+                            style: TextStyle(
+                              color: colors[index % colors.length],
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            '${row.name}: ${row.values[point] == null ? 'N/A' : display(row.values[point]!)}'
+                            '${row.values[point] != null && widget.kind != ChartKind.histogram && widget.unit.isNotEmpty && widget.format == null ? ' ${widget.unit}' : ''}',
+                            style: TextStyle(
+                              color: colors[index % colors.length],
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -518,7 +541,7 @@ class _DataChartState extends State<DataChart> {
             children: [
               for (final (i, series) in widget.series.indexed)
                 Text(
-                  '● ${series.name}',
+                  '${_seriesMarker(i)} ${series.name}',
                   style: TextStyle(
                     color: colors[i % colors.length],
                     fontSize: 12,
