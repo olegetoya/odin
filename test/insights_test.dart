@@ -674,6 +674,89 @@ void main() {
     expect((await saved.pins()).single.toJson(), oldPin.toJson());
   });
 
+  testWidgets('Comparison settings retain order and replace the old primary', (
+    tester,
+  ) async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = TrackerRepository(db, clock: () => day(5));
+    final workspace = ReviewWorkspace(
+      TaskRepository(db),
+      repo,
+      ReviewRepository(db),
+    );
+    await repo.create(draft(TrackerKind.duration, title: 'Study'));
+    await repo.create(draft(TrackerKind.numeric, title: 'Weight'));
+    final stats = Statistics(await workspace.read(), day(5));
+    final [study, weight] = stats.facts.trackers.trackers
+        .map(WidgetSource.tracker)
+        .toList();
+    final definition = AnalyticsWidgetDefinition(
+      id: 'my-comparison',
+      sourceId: study.id,
+      view: WidgetView.comparison,
+      measure: WidgetMeasure.total,
+      comparisonMetrics: [
+        (sourceId: weight.id, measure: WidgetMeasure.maximum),
+      ],
+    );
+    WidgetEdit? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await editAnalyticsWidget(
+                  context,
+                  stats,
+                  dates(0, 5),
+                  StatsPeriod.week,
+                  existing: definition,
+                );
+              },
+              child: const Text('Open comparison'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Open comparison'));
+    expect(find.text('Display as'), findsNothing);
+    expect(find.text('What to track'), findsOneWidget);
+    expect(find.text('2 selected'), findsOneWidget);
+    await tap(find.byTooltip('Remove Study'));
+    expect(find.text('1 selected'), findsOneWidget);
+    await tap(find.byTooltip('Remove Weight'));
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Save changes'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(find.text('What to track'));
+    await tester.enterText(find.byType(TextField).last, 'weight');
+    await tester.pumpAndSettle();
+    await tap(find.widgetWithText(CheckboxListTile, 'Weight'));
+    await tester.enterText(find.byType(TextField).last, 'study');
+    await tester.pumpAndSettle();
+    await tap(find.widgetWithText(CheckboxListTile, 'Study'));
+    await tap(find.text('What to track'));
+    await tap(find.widgetWithText(FilledButton, 'Save changes'));
+    expect(result!.definition.id, definition.id);
+    expect(result!.definition.sourceId, weight.id);
+    expect(result!.definition.view, WidgetView.comparison);
+    expect(result!.definition.comparisonMetrics.single.sourceId, study.id);
+  });
+
   testWidgets('Goal duration and legacy dates round trip through the editor', (
     tester,
   ) async {
