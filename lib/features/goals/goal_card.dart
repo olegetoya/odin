@@ -36,7 +36,7 @@ class GoalCard extends StatelessWidget {
               ? 'N/A'
               : '${shortNumber(number)} ${result.unit}'.trim()
         : source.isDuration(goal.measure) && number != null
-        ? '${shortNumber(number / 60)}h'
+        ? _formatDuration(number)
         : formatWidgetValue(context, source, result.unit, number);
     final proportional = target > 0 && value != null && value >= 0;
     final ratio = proportional ? value / target : null;
@@ -166,11 +166,19 @@ class GoalCard extends StatelessWidget {
             ),
         ],
       ),
-      detail: '${result.sourceTitle} · $dates',
+      detail: dates,
       trailingTitleAction: true,
       titleAction: actions,
     );
   }
+}
+
+String _formatDuration(double minutes) {
+  if (minutes < 60) return '${shortNumber(minutes)} min';
+  final hours = minutes ~/ 60;
+  final rest = minutes - hours * 60;
+  if (rest == 0) return '${hours}h';
+  return '${hours}h ${shortNumber(rest)}m';
 }
 
 class GoalProgressIndicator extends StatelessWidget {

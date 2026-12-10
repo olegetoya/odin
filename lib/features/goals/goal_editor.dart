@@ -167,6 +167,23 @@ class _GoalEditorState extends State<_GoalEditor> {
     });
   }
 
+  double? _parseTarget(bool duration) {
+    final text = target.text.trim().replaceAll(',', '.');
+    if (!duration || !text.contains(':')) return double.tryParse(text);
+    final parts = text.split(':');
+    if (parts.length != 2) return null;
+    final hours = int.tryParse(parts.first);
+    final minutes = int.tryParse(parts.last);
+    if (hours == null ||
+        hours < 0 ||
+        minutes == null ||
+        minutes < 0 ||
+        minutes > 59) {
+      return null;
+    }
+    return hours + minutes / 60;
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -179,7 +196,7 @@ class _GoalEditorState extends State<_GoalEditor> {
           ? measure
           : null;
       final duration = calculation != null && item!.isDuration(calculation);
-      final entered = double.tryParse(target.text.trim().replaceAll(',', '.'));
+      final entered = _parseTarget(duration);
       final unchanged =
           widget.existing != null &&
           item?.id == widget.existing!.sourceId &&

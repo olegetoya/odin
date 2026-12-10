@@ -87,6 +87,10 @@ bool validGoalTarget(
               source.tracker?.unit == TrackerUnit.count)) {
     return target > 0 && target == target.truncateToDouble();
   }
+  if (source.tracker?.kind == TrackerKind.duration &&
+      measure == WidgetMeasure.average) {
+    return target >= 0 && target <= 1440;
+  }
   if (source.tracker?.kind == TrackerKind.rating) {
     return target >= 1 && target <= 10;
   }
