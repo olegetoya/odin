@@ -78,14 +78,12 @@ class TrackerValueInput extends StatefulWidget {
 
 class _TrackerValueInputState extends State<TrackerValueInput> {
   final _primary = TextEditingController();
-  final _textScroll = ScrollController();
   Timer? _timer;
   bool _dirty = false;
   bool _focused = false;
   String? _error;
   double? _sliding;
   Object? _submitted;
-  String _committedText = '';
 
   Tracker get tracker => widget.tracker;
   TrackerKind get kind => tracker.kind;
@@ -94,18 +92,9 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   void initState() {
     super.initState();
     _writeFields(widget.value);
-    if (kind == TrackerKind.text) _primary.addListener(_textChanged);
   }
 
   bool get _composing => !_primary.value.composing.isCollapsed;
-
-  void _textChanged() {
-    final text = _primary.text;
-    if (_composing || text == _committedText) return;
-    _committedText = text;
-    _changed(text);
-    if (!_focused) _resetTextViewport();
-  }
 
   @override
   void didUpdateWidget(TrackerValueInput oldWidget) {
@@ -123,7 +112,6 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   void dispose() {
     _flush(showError: false);
     _primary.dispose();
-    _textScroll.dispose();
     super.dispose();
   }
 
@@ -135,14 +123,12 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
           : '${minutes ~/ 60}:${(minutes % 60).toString().padLeft(2, '0')}';
     } else {
       final text = value is num ? _number(value) : value?.toString() ?? '';
-      if (kind == TrackerKind.text) _committedText = text;
       _primary.text = text;
     }
   }
 
   ({Object? value, String? error}) _parse() {
-    final text = (kind == TrackerKind.text ? _committedText : _primary.text)
-        .trim();
+    final text = _primary.text.trim();
     if (kind == TrackerKind.duration) {
       if (text.isEmpty) return (value: null, error: null);
       final parts = text.split(':');
@@ -161,7 +147,6 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
       return (value: hours * 60 + minutes, error: null);
     }
     if (text.isEmpty) return (value: null, error: null);
-    if (kind == TrackerKind.text) return (value: text, error: null);
     final integer =
         kind == TrackerKind.counter || tracker.unit == TrackerUnit.count;
     final value = integer
@@ -267,12 +252,6 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
           ),
         ),
       ),
-      TrackerKind.text => _field(
-        _primary,
-        'Text',
-        keyboard: TextInputType.multiline,
-        multiline: true,
-      ),
     };
     final progress = switch (kind) {
       TrackerKind.duration => _slider(
@@ -301,7 +280,6 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         if (mounted) setState(() => _focused = focused);
         if (!focused) {
           _flush();
-          _resetTextViewport();
         }
       },
       child: control,
@@ -386,15 +364,6 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
       ),
     );
     if (mounted && result != null) _replace(result.value);
-  }
-
-  void _resetTextViewport() {
-    if (kind != TrackerKind.text || _composing) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _focused || _composing) return;
-      _primary.selection = const TextSelection.collapsed(offset: 0);
-      if (_textScroll.hasClients) _textScroll.jumpTo(0);
-    });
   }
 
   Widget _counter(num? value) {
@@ -574,7 +543,6 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     TextInputType keyboard = TextInputType.number,
     String unit = '',
     String hint = 'No entry',
-    bool multiline = false,
     TextAlign alignment = TextAlign.start,
   }) {
     final trailing = unit.isEmpty ? null : unit;
@@ -584,11 +552,10 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         controller: controller,
         keyboardType: keyboard,
         minLines: 1,
-        maxLines: multiline ? 3 : 1,
+        maxLines: 1,
         textAlign: alignment,
-        scrollController: multiline ? _textScroll : null,
         decoration: InputDecoration(
-          hintText: multiline ? 'Write a note' : hint,
+          hintText: hint,
           suffixIconConstraints: const BoxConstraints(),
           suffixIcon: trailing == null
               ? null
@@ -613,7 +580,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
             vertical: 10,
           ),
         ),
-        onChanged: kind == TrackerKind.text ? null : _changed,
+        onChanged: _changed,
         onSubmitted: (_) => _flush(),
       ),
     );

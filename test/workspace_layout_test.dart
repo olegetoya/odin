@@ -70,7 +70,7 @@ void main() {
       for (final name in [
         'Calendar',
         'Trackers',
-        'Insights',
+        'Statistics',
         'Progress',
         'Settings',
         'Today',

@@ -134,7 +134,6 @@ Widget histogram(
 }
 
 List<ChartKind> trackerCharts(Tracker tracker) => switch (tracker.kind) {
-  TrackerKind.text => const [],
   TrackerKind.daily ||
   TrackerKind.weekly ||
   TrackerKind.time ||
@@ -361,7 +360,7 @@ class TrackerDetails extends StatelessWidget {
             Text(
               'Mean local time ${meanTime == null ? 'N/A' : localTime(meanTime)}',
             )
-          else if (kind != TrackerKind.text) ...[
+          else ...[
             if (kind == TrackerKind.duration || kind == TrackerKind.counter)
               Text(
                 'Total ${number(data.numbers.isEmpty ? null : data.sum)} ${tracker.unit.label}',

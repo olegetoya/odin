@@ -8,8 +8,7 @@ enum TrackerKind {
   duration('Duration'),
   rating('Rating'),
   time('Time'),
-  limit('Limit'),
-  text('Text');
+  limit('Limit');
 
   const TrackerKind(this.label);
   final String label;
@@ -53,7 +52,6 @@ enum TrackerKind {
             value.isFinite &&
             value >= 0 &&
             (unit != TrackerUnit.count || value is int),
-      text => value is String && value.trim().isNotEmpty,
     };
   }
 }

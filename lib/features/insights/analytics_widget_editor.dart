@@ -35,9 +35,6 @@ Future<WidgetEdit?> editAnalyticsWidget(
   ChartPin? todayPin,
   bool fixedPresetCalculation = true,
   bool directPin = false,
-  List<ComputedSource> computed = const [],
-  Future<ComputedSource?> Function(ComputedSource?)? editCombined,
-  Future<bool> Function(ComputedSource)? removeCombined,
 }) => showDialog<WidgetEdit>(
   context: context,
   builder: (context) => _WidgetEditor(
@@ -52,9 +49,6 @@ Future<WidgetEdit?> editAnalyticsWidget(
     todayPin,
     fixedPresetCalculation,
     directPin,
-    computed,
-    editCombined,
-    removeCombined,
   ),
 );
 
@@ -71,9 +65,6 @@ class _WidgetEditor extends StatefulWidget {
     this.todayPin,
     this.fixedPresetCalculation,
     this.directPin,
-    this.computed,
-    this.editCombined,
-    this.removeCombined,
   );
   final Statistics stats;
   final DateSpan follow;
@@ -86,20 +77,13 @@ class _WidgetEditor extends StatefulWidget {
   final ChartPin? todayPin;
   final bool fixedPresetCalculation;
   final bool directPin;
-  final List<ComputedSource> computed;
-  final Future<ComputedSource?> Function(ComputedSource?)? editCombined;
-  final Future<bool> Function(ComputedSource)? removeCombined;
 
   @override
   State<_WidgetEditor> createState() => _WidgetEditorState();
 }
 
 class _WidgetEditorState extends State<_WidgetEditor> {
-  late final computed = [...widget.computed];
   List<WidgetSource> get sources => [
-    for (final item in computed)
-      if (item.operands(widget.stats) case (final left, _))
-        WidgetSource.fromComputed(item, left.unit),
     for (final item in GeneralSource.values)
       if (item != GeneralSource.reports ||
           widget.stats.totals(widget.follow).expectedReports > 0 ||
@@ -125,12 +109,9 @@ class _WidgetEditorState extends State<_WidgetEditor> {
       switch (widget.chart) {
         ChartKind.line => WidgetView.line,
         ChartKind.bar => WidgetView.bar,
-        ChartKind.cumulative => WidgetView.cumulative,
+        ChartKind.cumulative => WidgetView.line,
         ChartKind.histogram => WidgetView.distribution,
-        null =>
-          source?.tracker?.kind == TrackerKind.text
-              ? WidgetView.journal
-              : WidgetView.metric,
+        null => WidgetView.metric,
       };
   late WidgetMeasure? measure = widget.existing?.measure;
   bool get goalEditor =>
@@ -195,6 +176,8 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   late WidgetGrouping grouping =
       widget.existing?.grouping ?? WidgetGrouping.auto;
   late bool upper = widget.existing?.upperLimit ?? false;
+  late bool runningTotal =
+      widget.existing?.runningTotal ?? (widget.chart == ChartKind.cumulative);
   late int? rolling = widget.existing?.rolling;
   late String? compareTrackerId = widget.existing?.compareTrackerId;
   late bool showLimit = widget.existing?.showLimit ?? false;
@@ -202,12 +185,9 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   late bool showPace = widget.existing?.showPace ?? false;
   late bool metricComparison = widget.existing?.metricComparison ?? false;
   late int? bins = widget.existing?.bins;
-  late int historyRows = widget.existing?.historyRows ?? 5;
   late bool percentChange = widget.existing?.percentChange ?? false;
   late final comparisonMetrics = [...?widget.existing?.comparisonMetrics];
   String? adjustment;
-  bool comparisonExpanded = false;
-  String comparisonSearch = '';
   bool comparisonInitialized = false;
   bool get settings => widget.existing != null;
   bool get placementPeriod => widget.placement != null && !goalEditor;
@@ -231,103 +211,46 @@ class _WidgetEditorState extends State<_WidgetEditor> {
     }
   }
 
-  void _toggleComparison(WidgetSource item) => setState(() {
-    final index = comparisonMetrics.indexWhere(
-      (row) => row.sourceId == item.id,
-    );
-    if (index >= 0) {
-      comparisonMetrics.removeAt(index);
-    } else {
-      comparisonMetrics.add((
-        sourceId: item.id,
-        measure: item.measures(WidgetView.comparison).first,
-      ));
-    }
-  });
-
-  List<Widget> _comparisonFields(Map<String, WidgetSource> available) {
-    final groups = <String, List<WidgetSource>>{};
-    for (final item in available.values) {
-      final group = item.computed == null
-          ? _sourceGroup(item)
-          : 'Combined sources';
-      if ('${item.title} $group'.toLowerCase().contains(comparisonSearch)) {
-        (groups[group] ??= []).add(item);
-      }
-    }
-    return [
-      ExpansionTile(
-        initiallyExpanded: comparisonExpanded,
-        onExpansionChanged: (expanded) =>
-            setState(() => comparisonExpanded = expanded),
-        tilePadding: EdgeInsets.zero,
-        title: const Text('What to track'),
-        subtitle: Text('${comparisonMetrics.length} selected'),
+  List<Widget> _comparisonFields(Map<String, WidgetSource> available) => [
+    for (final (index, row) in comparisonMetrics.indexed)
+      Row(
+        spacing: 8,
         children: [
-          TextField(
-            decoration: const InputDecoration(
-              hintText: 'Search sources',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onChanged: (value) =>
-                setState(() => comparisonSearch = value.trim().toLowerCase()),
+          TrackerGlyph(
+            available[row.sourceId]?.tracker?.icon ?? TrackerIcon.chartLine,
+            size: 18,
           ),
-          for (final section in groups.entries) ...[
-            ListTile(title: Text(section.key)),
-            for (final item in section.value)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(item.title),
-                subtitle: Text(item.tracker?.kind.label ?? section.key),
-                value: comparisonMetrics.any((row) => row.sourceId == item.id),
-                onChanged: (_) => _toggleComparison(item),
-              ),
-          ],
-        ],
-      ),
-      for (final (index, row) in comparisonMetrics.indexed)
-        Row(
-          spacing: 8,
-          children: [
-            TrackerGlyph(
-              available[row.sourceId]?.tracker?.icon ?? TrackerIcon.chartLine,
-              size: 18,
-            ),
-            Expanded(
-              child: Text(
-                available[row.sourceId]?.title ?? 'Source unavailable',
-              ),
-            ),
-            if (available[row.sourceId] case final item?)
-              if (item.measures(WidgetView.comparison).length > 1)
-                Expanded(
-                  child: _field(
-                    'Calculate',
-                    row.measure,
-                    [
-                      for (final option in item.measures(WidgetView.comparison))
-                        (option, item.measureLabel(option)),
-                    ],
-                    (value) => setState(
-                      () => comparisonMetrics[index] = (
-                        sourceId: row.sourceId,
-                        measure: value,
-                      ),
+          Expanded(
+            child: Text(available[row.sourceId]?.title ?? 'Source unavailable'),
+          ),
+          if (available[row.sourceId] case final item?)
+            if (item.measures(WidgetView.comparison).length > 1)
+              Expanded(
+                child: _field(
+                  'Calculate',
+                  row.measure,
+                  [
+                    for (final option in item.measures(WidgetView.comparison))
+                      (option, item.measureLabel(option)),
+                  ],
+                  (value) => setState(
+                    () => comparisonMetrics[index] = (
+                      sourceId: row.sourceId,
+                      measure: value,
                     ),
                   ),
-                )
-              else
-                Expanded(child: Text(item.measureLabel(row.measure))),
-            IconButton(
-              tooltip: 'Remove ${available[row.sourceId]?.title ?? 'source'}',
-              icon: const Icon(Icons.close),
-              onPressed: () =>
-                  setState(() => comparisonMetrics.removeAt(index)),
+                ),
+              )
+            else
+              Expanded(child: Text(item.measureLabel(row.measure))),
+          if (available[row.sourceId] case final item?)
+            Text(
+              item.unit(row.measure),
+              style: const TextStyle(color: secondary),
             ),
-          ],
-        ),
-    ];
-  }
+        ],
+      ),
+  ];
 
   bool alsoPin = false;
   late final title = TextEditingController(text: widget.existing?.title ?? '');
@@ -368,23 +291,23 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   };
 
   Future<void> _chooseSource() async {
+    final multiple = view == WidgetView.comparison;
+    final selected = [...comparisonMetrics];
     var search = '';
-    final chosen = await showDialog<Object>(
+    await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) {
           final sections = <String, List<WidgetSource>>{};
-          for (final item in sources.where((item) => item.computed == null)) {
+          for (final item in sources) {
             final group = _sourceGroup(item);
-            if ((!goalEditor || item.views.contains(WidgetView.goal)) &&
-                '${item.title} $group'.toLowerCase().contains(search)) {
+            if (multiple && !item.views.contains(WidgetView.comparison)) {
+              continue;
+            }
+            if ('${item.title} $group'.toLowerCase().contains(search)) {
               (sections[group] ??= []).add(item);
             }
           }
-          final combined = computed.where(
-            (item) =>
-                '${item.title} Combined sources'.toLowerCase().contains(search),
-          );
           return AnalyticsDialog(
             title: 'What to track',
             width: 460,
@@ -400,128 +323,69 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                       update(() => search = value.trim().toLowerCase()),
                 ),
                 for (final section in sections.entries) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      section.key,
-                      style: const TextStyle(color: secondary),
-                    ),
-                  ),
+                  ListTile(title: Text(section.key)),
                   for (final item in section.value)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: TrackerGlyph(
-                        item.tracker?.icon ??
-                            (item.computed == null
-                                ? TrackerIcon.chartLine
-                                : TrackerIcon.sigma),
-                        size: 20,
-                      ),
-                      title: Text(item.title),
-                      subtitle: item.tracker == null
-                          ? null
-                          : Text(item.tracker!.kind.label),
-                      selected: source?.id == item.id,
-                      onTap: () => Navigator.pop(context, item),
-                    ),
-                ],
-                if (combined.isNotEmpty) ...[
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: Text(
-                      'Combined sources',
-                      style: TextStyle(color: secondary),
-                    ),
-                  ),
-                  for (final item in combined)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const TrackerGlyph(TrackerIcon.sigma),
-                      title: Text(item.title),
-                      subtitle: item.operands(widget.stats) == null
-                          ? const Text('Source trackers unavailable')
-                          : Text(item.operation.label),
-                      onTap: item.operands(widget.stats) == null
-                          ? null
-                          : () => Navigator.pop(
-                              context,
-                              sources.firstWhere(
-                                (source) => source.id == item.sourceId,
-                              ),
-                            ),
-                      trailing: PopupMenuButton<bool>(
-                        tooltip: 'Manage ${item.title}',
-                        itemBuilder: (_) => [
-                          if (widget.editCombined != null)
-                            const PopupMenuItem(
-                              value: true,
-                              child: Text('Edit combined source'),
-                            ),
-                          if (widget.removeCombined != null)
-                            const PopupMenuItem(
-                              value: false,
-                              child: Text('Remove combined source'),
-                            ),
-                        ],
-                        onSelected: (edit) async {
-                          if (edit) {
-                            final result = await widget.editCombined!(item);
-                            if (!mounted || result == null) return;
-                            setState(() {
-                              computed[computed.indexWhere(
-                                    (candidate) => candidate.id == item.id,
-                                  )] =
-                                  result;
-                              if (source?.id == item.sourceId) {
-                                source = sources
-                                    .where(
-                                      (candidate) =>
-                                          candidate.id == result.sourceId,
-                                    )
-                                    .firstOrNull;
-                              }
-                            });
+                    if (multiple)
+                      CheckboxListTile(
+                        secondary: TrackerGlyph(
+                          item.tracker?.icon ?? TrackerIcon.chartLine,
+                        ),
+                        title: Text(item.title),
+                        subtitle: Text(item.tracker?.kind.label ?? section.key),
+                        value: selected.any((row) => row.sourceId == item.id),
+                        onChanged: (checked) => update(() {
+                          if (checked == true) {
+                            selected.add((
+                              sourceId: item.id,
+                              measure: item
+                                  .measures(WidgetView.comparison)
+                                  .first,
+                            ));
                           } else {
-                            final removed = await widget.removeCombined!(item);
-                            if (!mounted || !removed) return;
-                            setState(() {
-                              computed.removeWhere(
-                                (candidate) => candidate.id == item.id,
-                              );
-                              if (source?.id == item.sourceId) source = null;
-                            });
+                            selected.removeWhere(
+                              (row) => row.sourceId == item.id,
+                            );
                           }
-                          if (context.mounted) update(() {});
+                        }),
+                      )
+                    else
+                      ListTile(
+                        leading: TrackerGlyph(
+                          item.tracker?.icon ?? TrackerIcon.chartLine,
+                        ),
+                        title: Text(item.title),
+                        subtitle: item.tracker == null
+                            ? null
+                            : Text(item.tracker!.kind.label),
+                        selected: source?.id == item.id,
+                        onTap: () {
+                          _selectSource(item);
+                          Navigator.pop(context);
                         },
                       ),
-                    ),
                 ],
-                if (sections.isEmpty && combined.isEmpty)
-                  const Text('No matching sources.'),
               ],
             ),
             actions: [
-              if (widget.editCombined != null)
-                TextButton.icon(
-                  onPressed: () => Navigator.pop(context, true),
-                  icon: const Icon(Icons.functions),
-                  label: const Text('Create combined source'),
+              if (multiple)
+                FilledButton(
+                  onPressed: selected.isEmpty
+                      ? null
+                      : () {
+                          setState(
+                            () => comparisonMetrics
+                              ..clear()
+                              ..addAll(selected),
+                          );
+                          Navigator.pop(context);
+                        },
+                  child: const Text('Confirm sources'),
                 ),
             ],
           );
         },
       ),
     );
-    if (!mounted) return;
-    if (chosen is WidgetSource) _selectSource(chosen);
-    if (chosen == true) {
-      final result = await widget.editCombined!(null);
-      if (!mounted || result == null) return;
-      computed.add(result);
-      if (result.operands(widget.stats) case (final left, _)) {
-        _selectSource(WidgetSource.fromComputed(result, left.unit));
-      }
-    }
   }
 
   Widget _titleField() => TextField(
@@ -561,23 +425,13 @@ class _WidgetEditorState extends State<_WidgetEditor> {
               view.trend ||
               view == WidgetView.comparison ||
               goalEditor);
-      final allowed = [
-        for (final item in [
-          WidgetView.metric,
-          WidgetView.line,
-          WidgetView.bar,
-          WidgetView.cumulative,
-          WidgetView.board,
-          WidgetView.heatmap,
-          WidgetView.distribution,
-          WidgetView.comparison,
-          WidgetView.history,
-          WidgetView.journal,
-          WidgetView.goal,
-        ])
-          if ((source?.views.contains(item) ?? false) &&
-              (goalEditor ? item == WidgetView.goal : item != WidgetView.goal))
-            item,
+      const views = [
+        WidgetView.metric,
+        WidgetView.line,
+        WidgetView.bar,
+        WidgetView.distribution,
+        WidgetView.comparison,
+        WidgetView.board,
       ];
       final comparison = view == WidgetView.comparison;
       if (comparison) _initializeComparison();
@@ -589,14 +443,16 @@ class _WidgetEditorState extends State<_WidgetEditor> {
       final activeSource = comparison
           ? comparisonSources[primary?.sourceId]
           : source;
-      final selected = settings || comparison || allowed.contains(view)
-          ? view
-          : allowed.firstOrNull;
-      final measures = selected == null || activeSource == null
+      final selected = view;
+      final measures = activeSource == null
           ? const <WidgetMeasure>[]
           : activeSource.measures(selected);
       final requested = comparison ? primary?.measure : measure;
-      final aggregate = measures.contains(requested)
+      final aggregate =
+          (settings &&
+                  selected == WidgetView.metric &&
+                  requested == WidgetMeasure.count) ||
+              measures.contains(requested)
           ? requested
           : measures.firstOrNull;
       final isDuration =
@@ -609,7 +465,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
           ? parsedTarget * 60
           : parsedTarget;
       final needsGoal = selected == WidgetView.goal;
-      final chart = selected?.trend == true;
+      final chart = selected.trend;
       final compatible = chart && activeSource != null
           ? widget.stats.facts.trackers.trackers
                 .where(activeSource.compatibleSeries)
@@ -618,9 +474,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
       final compare = compatible
           .where((item) => item.id == compareTrackerId)
           .firstOrNull;
-      final history =
-          selected == WidgetView.history || selected == WidgetView.journal;
-      final editable = selected != null && aggregate != null;
+      final editable = aggregate != null;
       final valid =
           editable &&
           (!comparison ||
@@ -661,11 +515,17 @@ class _WidgetEditorState extends State<_WidgetEditor> {
       final limitChart =
           selected == WidgetView.line &&
           activeSource?.tracker?.kind == TrackerKind.limit;
+      final cumulative =
+          selected == WidgetView.line &&
+          activeSource?.additive == true &&
+          runningTotal;
       final canShowLimit =
+          !cumulative &&
           limitChart &&
           aggregate != null &&
-          limitLineCompatible(selected!, aggregate, effectiveGroup);
+          limitLineCompatible(selected, aggregate, effectiveGroup);
       final canRoll =
+          !cumulative &&
           selected == WidgetView.line &&
           aggregate?.rawEquivalent == true &&
           (rawDaily || aggregate == WidgetMeasure.average) &&
@@ -677,29 +537,19 @@ class _WidgetEditorState extends State<_WidgetEditor> {
           activeSource?.tracker?.kind != TrackerKind.time &&
           effectivePeriod != StatsPeriod.all &&
           effectivePeriod != StatsPeriod.custom;
-      final basicMeasures = [
-        for (final option in measures)
-          if (!(rawDaily &&
-              grouping != WidgetGrouping.auto &&
-              option.rawEquivalent))
-            option,
-      ];
-      if (rawDaily &&
-          grouping != WidgetGrouping.auto &&
-          measures.any((item) => item.rawEquivalent)) {
-        basicMeasures.insert(
-          0,
-          aggregate?.rawEquivalent == true
-              ? aggregate!
-              : measures.firstWhere((item) => item.rawEquivalent),
-        );
-      }
+      final basicMeasures = measures;
+      final legacyMeasure =
+          settings &&
+          selected == WidgetView.metric &&
+          measure == WidgetMeasure.count &&
+          !measures.contains(measure);
       final showCalculate =
           !comparison &&
-          !history &&
+          !cumulative &&
+          !legacyMeasure &&
+          !(rawDaily && activeSource?.tracker != null) &&
           selected != WidgetView.distribution &&
           selected != WidgetView.board &&
-          selected != WidgetView.heatmap &&
           !(settings &&
               (needsGoal ||
                   selected == WidgetView.metric &&
@@ -713,7 +563,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             presetKey: widget.fixedPresetCalculation
                 ? widget.existing?.presetKey
                 : null,
-            view: selected!,
+            view: selected,
             measure: aggregate!,
             title: title.text.trim(),
             period: id != previewId && (placementPeriod || todayPeriod)
@@ -725,6 +575,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                 ? effectiveRange(selected)
                 : null,
             grouping: selected.trend ? selectedGrouping : WidgetGrouping.auto,
+            runningTotal: cumulative,
             rolling: selected == WidgetView.line ? rolling : null,
             goal: needsGoal && goal != null && goal.isFinite && goal > 0
                 ? goal
@@ -743,7 +594,6 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                 ? comparisonMetrics.skip(1).toList()
                 : const [],
             percentChange: comparison && percentChange,
-            historyRows: history ? historyRows : 5,
           );
 
       final preview = Column(
@@ -757,7 +607,6 @@ class _WidgetEditorState extends State<_WidgetEditor> {
               widget.stats,
               definition(previewId).resolve(widget.stats, widget.follow),
               effectivePeriod,
-              computed: computed,
             )
           else
             Text(
@@ -771,9 +620,8 @@ class _WidgetEditorState extends State<_WidgetEditor> {
         spacing: 12,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (comparison)
-            ..._comparisonFields(comparisonSources)
-          else if (settings)
+          _titleField(),
+          if (settings && !comparison)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: TrackerGlyph(
@@ -812,7 +660,11 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                       ),
                       Expanded(
                         child: Text(
-                          source == null
+                          comparison
+                              ? primary == null
+                                    ? 'Choose sources'
+                                    : '${activeSource?.title ?? "Source unavailable"}${comparisonMetrics.length > 1 ? ' +${comparisonMetrics.length - 1} more' : ''}'
+                              : source == null
                               ? 'Choose a source'
                               : [
                                   source!.title,
@@ -827,7 +679,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                 ),
               ),
             ),
-          if (!settings && allowed.isNotEmpty) ...[
+          if (!settings && !goalEditor) ...[
             if (!goalEditor) ...[
               const Text('Display as'),
               LayoutBuilder(
@@ -841,37 +693,41 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final item in allowed)
+                      for (final item in views)
                         SizedBox(
                           width: (box.maxWidth - 6 * (columns - 1)) / columns,
                           child: WidgetVisualizationChoice(
                             item,
                             item == selected,
-                            () => setState(() {
-                              if (view == WidgetView.comparison &&
-                                  item != view) {
-                                comparisonMetrics.clear();
-                                comparisonInitialized = false;
-                              }
-                              view = item;
-                              adjustment = null;
-                              if (!source!.measures(item).contains(measure)) {
-                                measure = null;
-                              }
-                            }),
+                            source?.views.contains(item) != true
+                                ? null
+                                : () => setState(() {
+                                    if (view == WidgetView.comparison &&
+                                        item != view) {
+                                      source = activeSource ?? source;
+                                    }
+                                    view = item;
+                                    adjustment = null;
+                                    if (!source!
+                                        .measures(item)
+                                        .contains(measure)) {
+                                      measure = null;
+                                    }
+                                  }),
                           ),
                         ),
                     ],
                   );
                 },
               ),
-              if (selected != null)
-                Text(selected.hint, style: const TextStyle(color: secondary)),
+              Text(selected.hint, style: const TextStyle(color: secondary)),
             ],
             if (adjustment != null)
               Text(adjustment!, style: const TextStyle(color: secondary)),
           ],
-          if (settings) _titleField(),
+          if (comparison) ..._comparisonFields(comparisonSources),
+          if (legacyMeasure)
+            const Text("Number of records ? legacy calculation"),
           if (needsGoal) ...[
             TextField(
               controller: target,
@@ -926,7 +782,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             ),
           if (showPeriod && period == null)
             const Text(
-              'Follows the period and date selected in Insights.',
+              'Follows the period and date selected in Statistics.',
               style: TextStyle(color: secondary),
             ),
           if (showPeriod && period == StatsPeriod.custom && !goalEditor)
@@ -956,6 +812,13 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             _field('Group by', selectedGrouping, [
               for (final item in groupings) (item, item.label),
             ], (value) => setState(() => grouping = value)),
+          if (selected == WidgetView.line && activeSource?.additive == true)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Running total'),
+              value: runningTotal,
+              onChanged: (value) => setState(() => runningTotal = value),
+            ),
           if (showCalculate) ...[
             _field('Calculate', aggregate, [
               for (final item in basicMeasures)
@@ -1004,7 +867,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
               value: showLimit,
               onChanged: (value) => setState(() => showLimit = value),
             )
-          else if (limitChart)
+          else if (limitChart && !cumulative)
             const Text(
               'The daily limit is comparable with daily values or averages.',
               style: TextStyle(color: secondary),
@@ -1033,17 +896,12 @@ class _WidgetEditorState extends State<_WidgetEditor> {
               value: percentChange,
               onChanged: (value) => setState(() => percentChange = value),
             ),
-          if (history)
-            _field('Visible records', historyRows, [
-              for (final rows in [3, 5, 10]) (rows, '$rows'),
-            ], (value) => setState(() => historyRows = value)),
           if (selected == WidgetView.distribution &&
               activeSource?.tracker?.kind != TrackerKind.rating)
             _field('Number of intervals', bins ?? 0, [
               (0, 'Auto'),
               for (final n in [4, 8, 12, 16]) (n, '$n'),
             ], (value) => setState(() => bins = value == 0 ? null : value)),
-          if (!settings) _titleField(),
           if (widget.existing == null && !widget.directPin)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
@@ -1060,13 +918,13 @@ class _WidgetEditorState extends State<_WidgetEditor> {
           ? 'Save changes'
           : goalEditor
           ? 'Create goal'
-          : 'Create widget';
+          : 'Create analysis';
       return AnalyticsDialog(
         title: widget.directPin
             ? 'Pin to Today'
             : widget.existing != null
             ? (goalEditor ? 'Goal settings' : 'Widget settings')
-            : (goalEditor ? 'Create goal' : 'Create widget'),
+            : (goalEditor ? 'Create goal' : 'Create analysis'),
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,
         content: wide

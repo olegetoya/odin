@@ -91,7 +91,7 @@ void main() {
             expect(find.text(name), findsWidgets);
             if (name == 'Today') {
               checkBoard(tester, comfortable);
-            } else if (name == 'Insights') {
+            } else if (name == 'Statistics') {
               expect(find.text('Last 30 days'), findsOneWidget);
               expect(find.byType(ActivityBoard), findsNothing);
             }
@@ -123,7 +123,7 @@ void main() {
       tester,
     ) async {
       await showWorkspace(tester, const Size(1280, 720), dpr: dpr);
-      await tester.tap(find.text('Insights'));
+      await tester.tap(find.text('Statistics'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Choose period'));
       await tester.pumpAndSettle();

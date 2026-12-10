@@ -101,14 +101,6 @@ List<WidgetPreset> trackerPresets(WidgetSource source) {
         'Days within limit',
       ),
     ],
-    TrackerKind.text => [
-      preset(
-        'Journal',
-        WidgetView.journal,
-        WidgetMeasure.count,
-        'Read recorded entries',
-      ),
-    ],
     null => [
       metric('Total', WidgetMeasure.total, 'Total across matched dates'),
       metric('Average', WidgetMeasure.average, 'Average across matched dates'),

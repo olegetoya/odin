@@ -85,7 +85,6 @@ void main() {
       final repo = TrackerRepository(db, clock: () => today);
       for (final (kind, value) in [
         (TrackerKind.counter, 5),
-        (TrackerKind.text, 'A saved note'),
         (TrackerKind.duration, 125),
         (TrackerKind.rating, null),
         (TrackerKind.weekly, true),
@@ -151,7 +150,6 @@ void main() {
       await tap(tester, find.widgetWithText(ListTile, 'Trackers'));
       for (final kind in [
         TrackerKind.counter,
-        TrackerKind.text,
         TrackerKind.duration,
         TrackerKind.limit,
       ]) {

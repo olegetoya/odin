@@ -248,6 +248,28 @@ class OdinDatabase extends GeneratedDatabase {
       r"""DELETE FROM tracker_defaults WHERE json_extract(data_json, '$.kind') = 'boolean'""",
       "DELETE FROM trackers WHERE kind = 'boolean'",
     ],
+    [
+      r"""CREATE TEMP TABLE retired_tracker_events AS
+         SELECT operation_id, entity, record_id FROM tracker_events WHERE
+         (entity = 'tracker' AND record_id IN (SELECT id FROM trackers WHERE kind = 'text'))
+         OR (entity IN ('entry', 'goal') AND
+           json_extract(after_json, '$.tracker_id') IN (SELECT id FROM trackers WHERE kind = 'text'))""",
+      """DELETE FROM tracker_events WHERE (operation_id, entity, record_id) IN
+         (SELECT operation_id, entity, record_id FROM retired_tracker_events)""",
+      """DELETE FROM retired_tracker_events
+         WHERE operation_id IN (SELECT operation_id FROM tracker_events)""",
+      """UPDATE sync_outbox SET undoes = NULL
+         WHERE undoes IN (SELECT operation_id FROM retired_tracker_events)""",
+      """DELETE FROM sync_outbox
+         WHERE id IN (SELECT operation_id FROM retired_tracker_events)""",
+      'DROP TABLE retired_tracker_events',
+      ...[
+        for (final table in ['tracker_entries', 'tracker_goal_versions'])
+          "DELETE FROM $table WHERE tracker_id IN (SELECT id FROM trackers WHERE kind = 'text')",
+      ],
+      r"""DELETE FROM tracker_defaults WHERE json_extract(data_json, '$.kind') = 'text'""",
+      "DELETE FROM trackers WHERE kind = 'text'",
+    ],
   ];
 
   @override
@@ -263,6 +285,7 @@ class OdinDatabase extends GeneratedDatabase {
     await transaction(() async {
       for (var index = from; index < to; index++) {
         if (index == 11) await _migrateTrackerWidgets();
+        if (index == 12) await _migrateTrackerWidgets(statistics: true);
         for (final statement in _steps[index]) {
           await customStatement(statement);
         }
@@ -270,11 +293,11 @@ class OdinDatabase extends GeneratedDatabase {
     });
   }
 
-  Future<void> _migrateTrackerWidgets() async {
+  Future<void> _migrateTrackerWidgets({bool statistics = false}) async {
     final trackers = {
       for (final row in await customSelect(
         'SELECT id FROM trackers WHERE kind = ?',
-        variables: [const Variable('boolean')],
+        variables: [Variable(statistics ? 'text' : 'boolean')],
       ).get())
         row.read<String>('id'),
     };
@@ -289,7 +312,12 @@ class OdinDatabase extends GeneratedDatabase {
       preferences[name] = jsonDecode(value) as List<dynamic>;
       original[name] = jsonEncode(preferences[name]);
     }
+    bool retiredSource(Object? id) =>
+        invalid.contains(id) ||
+        statistics && id is String && id.startsWith('computed:');
     final computed = preferences['computed.sources'] ?? [];
+    if (statistics) computed.clear();
+
     while (true) {
       final removed = computed
           .whereType<Map>()
@@ -309,16 +337,26 @@ class OdinDatabase extends GeneratedDatabase {
     final removedDefinitions = <Object?>{};
     definitions.removeWhere((entry) {
       if (entry is! Map) return false;
+      if (statistics) {
+        if (['history', 'journal'].contains(entry['view'])) {
+          removedDefinitions.add(entry['id']);
+          return true;
+        }
+        if (entry['view'] == 'heatmap') entry['view'] = 'board';
+        if (entry['view'] == 'cumulative') {
+          entry['view'] = 'line';
+          entry['runningTotal'] = true;
+        }
+        entry.remove('historyRows');
+      }
       if (trackers.contains(entry['compareTracker'])) {
         entry.remove('compareTracker');
       }
       final rows = entry['comparisonMetrics'];
       if (rows is List) {
-        rows.removeWhere(
-          (row) => row is Map && invalid.contains(row['source']),
-        );
+        rows.removeWhere((row) => row is Map && retiredSource(row['source']));
       }
-      if (!invalid.contains(entry['source'])) return false;
+      if (!retiredSource(entry['source'])) return false;
       if (entry['view'] == 'comparison' && rows is List && rows.isNotEmpty) {
         final next = rows.removeAt(0) as Map;
         entry['source'] = next['source'];

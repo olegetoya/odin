@@ -29,11 +29,13 @@ class StreakDisplay extends StatefulWidget {
     required this.progress,
     required this.weekly,
     required this.pulse,
+    this.large = false,
     super.key,
   });
   final HabitProgress progress;
   final bool weekly;
   final int pulse;
+  final bool large;
 
   @override
   State<StreakDisplay> createState() => _StreakDisplayState();
@@ -89,11 +91,15 @@ class _StreakDisplayState extends State<StreakDisplay>
           spacing: 3,
           children: [
             if (classic)
-              Icon(Icons.local_fire_department_outlined, size: 19, color: color)
+              Icon(
+                Icons.local_fire_department_outlined,
+                size: widget.large ? 30 : 19,
+                color: color,
+              )
             else
               RepaintBoundary(
                 child: CustomPaint(
-                  size: const Size(25, 30),
+                  size: widget.large ? const Size(30, 34) : const Size(25, 30),
                   painter: StreakFlamePainter(
                     color: accent,
                     streak: progress.current,
@@ -105,7 +111,9 @@ class _StreakDisplayState extends State<StreakDisplay>
             Text(
               '${progress.current}',
               style:
-                  (classic
+                  (widget.large
+                          ? theme.textTheme.headlineSmall
+                          : classic
                           ? theme.textTheme.bodyMedium
                           : theme.textTheme.titleMedium)
                       ?.copyWith(fontWeight: FontWeight.w700, color: color),

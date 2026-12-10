@@ -58,7 +58,6 @@ void main() {
       final daily = await create(TrackerKind.daily, monday);
       final weekly = await create(TrackerKind.weekly, monday);
       final numeric = await create(TrackerKind.numeric, monday);
-      await create(TrackerKind.text, date(2));
       await tasks.add(monday, [const TaskDraft('One')]);
       final task = (await tasks.read()).on(monday).single;
       await tasks.complete(task, true);

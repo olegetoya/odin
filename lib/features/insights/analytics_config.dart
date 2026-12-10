@@ -444,29 +444,6 @@ class AnalyticsConfig {
 
   static String platformName(bool windows) => windows ? 'windows' : 'android';
 
-  Future<List<ComputedSource>> computedSources() async => [
-    for (final item in await _read('computed.sources') ?? [])
-      if (ComputedSource.parse(item) case final ComputedSource source) source,
-  ];
-
-  Future<void> addComputedSource(ComputedSource source) =>
-      db.transaction(() async {
-        final prior = await _read('computed.sources') ?? [];
-        await _save('computed.sources', [
-          for (final item in prior.whereType<Map>())
-            if (item['id'] != source.id) item,
-          source.toJson(),
-        ]);
-      });
-
-  Future<void> removeComputedSource(String id) => db.transaction(() async {
-    final prior = await _read('computed.sources') ?? [];
-    await _save('computed.sources', [
-      for (final item in prior.whereType<Map>())
-        if (item['id'] != id) item,
-    ]);
-  });
-
   Future<List<AnalyticsWidgetDefinition>> definitions() async => [
     for (final item in await _read('widget.definitions') ?? [])
       if (AnalyticsWidgetDefinition.parse(item)

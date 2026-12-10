@@ -1,5 +1,4 @@
 import 'package:drift/native.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
@@ -90,7 +89,7 @@ void main() {
 
       expect(find.byType(TrackerValueInput), findsOneWidget);
       await tap(find.byKey(const ValueKey(('trackers', false))));
-      expect(find.byType(TrackerValueInput), findsNWidgets(7));
+      expect(find.byType(TrackerValueInput), findsNWidgets(6));
       final cards = tester.widgetList<TrackerCard>(find.byType(TrackerCard));
       expect(
         cards.map((card) => card.tracker.kind).toSet(),
@@ -233,67 +232,6 @@ void main() {
       await tap(find.text('Undo'));
       expect(await value(TrackerKind.limit), 0);
 
-      final text = field(TrackerKind.text);
-      await tester.ensureVisible(text);
-      const unicode = 'Кириллица · é é · 日本語 · עברית · 🧑🏽‍🚀';
-      await tester.showKeyboard(text);
-      tester.testTextInput.updateEditingValue(
-        const TextEditingValue(
-          text: unicode,
-          composing: TextRange(start: 0, end: 9),
-          selection: TextSelection.collapsed(offset: 9),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 450));
-      expect(await value(TrackerKind.text), isNull);
-      tester.testTextInput.updateEditingValue(
-        const TextEditingValue(
-          text: unicode,
-          selection: TextSelection.collapsed(offset: 9),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 450));
-      await tester.pumpAndSettle();
-      expect(await value(TrackerKind.text), unicode);
-
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.getData') return {'text': unicode};
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-      );
-      await tester.enterText(text, '');
-      await tester
-          .state<EditableTextState>(
-            find.descendant(of: text, matching: find.byType(EditableText)),
-          )
-          .pasteText(SelectionChangedCause.toolbar);
-      await tester.pump(const Duration(milliseconds: 450));
-      await tester.pumpAndSettle();
-      expect(await value(TrackerKind.text), unicode);
-      final longNote = '$unicode\nПервая строка\nSecond line\n最後の行';
-      await tester.enterText(text, longNote);
-      FocusManager.instance.primaryFocus?.unfocus();
-      await tester.pumpAndSettle();
-      expect(await value(TrackerKind.text), longNote);
-      final noteField = tester.widget<TextField>(text);
-      expect(noteField.controller!.selection.baseOffset, 0);
-      expect(noteField.scrollController!.offset, 0);
-      await tester.enterText(text, 'Saved on navigation');
-      await tester.tap(find.byType(NavigationDestination).at(2));
-      await tester.pumpAndSettle();
-      expect(await value(TrackerKind.text), 'Saved on navigation');
-      await type(TrackerKind.text, '');
-      expect(await value(TrackerKind.text), isNull);
-      await tap(find.text('Undo'));
-      expect(await value(TrackerKind.text), 'Saved on navigation');
-      expect(
-        tester.widget<TextField>(field(TrackerKind.text)).controller!.text,
-        'Saved on navigation',
-      );
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
         '-1.25',
@@ -304,7 +242,7 @@ void main() {
         find.descendant(of: find.byType(Table), matching: find.text('7')),
       );
       await tap(find.byKey(const ValueKey(('trackers', false))));
-      expect(find.byType(TrackerValueInput), findsNWidgets(7));
+      expect(find.byType(TrackerValueInput), findsNWidgets(6));
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
         '',

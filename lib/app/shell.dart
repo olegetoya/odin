@@ -31,7 +31,7 @@ const destinations = [
   'Today',
   'Calendar',
   'Trackers',
-  'Insights',
+  'Statistics',
   'Progress',
   'Settings',
 ];

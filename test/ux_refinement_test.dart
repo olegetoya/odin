@@ -312,14 +312,14 @@ void main() {
     await repo.create(
       TrackerDraft(
         title: title,
-        kind: TrackerKind.text,
+        kind: TrackerKind.numeric,
         icon: TrackerIcon.book,
         unit: TrackerUnit.unitless,
         start: localDay(today, -1),
       ),
     );
     final tracker = (await repo.read()).trackers.single;
-    await repo.setValue(tracker.id, today, title);
+    await repo.setValue(tracker.id, today, 1.25);
     final row =
         (await old.customSelect('SELECT * FROM tracker_entries').getSingle())
             .data;
@@ -338,7 +338,7 @@ void main() {
     await old.customStatement(
       "UPDATE tracker_entries SET note = 'obsolete', revision = 'comment'",
     );
-    final valueEdit = (await repo.setValue(tracker.id, today, 'New text'))!;
+    final valueEdit = (await repo.setValue(tracker.id, today, 2.5))!;
     await old.customStatement(
       "INSERT INTO sync_outbox VALUES ('only', 'tracker.entry', '2026-12-08', NULL)",
     );
@@ -368,7 +368,7 @@ void main() {
     final archived = data.trackers.single;
     expect(archived.title, title);
     expect(archived.archived, today);
-    expect(data.entry(archived, today)?.value, 'New text');
+    expect(data.entry(archived, today)?.value, 2.5);
     expect(data.entry(archived, localDay(today, -1)), isNull);
     expect(
       (await db.customSelect('PRAGMA table_info(tracker_entries)').get()).map(
@@ -393,6 +393,6 @@ void main() {
       isEmpty,
     );
     expect(await upgraded.undo(valueEdit), isTrue);
-    expect((await upgraded.read()).entry(archived, today)?.value, title);
+    expect((await upgraded.read()).entry(archived, today)?.value, 1.25);
   });
 }

@@ -319,7 +319,6 @@ void main() {
         TrackerKind.rating: 10,
         TrackerKind.time: 0,
         TrackerKind.limit: 0,
-        TrackerKind.text: 'A note',
       };
       for (final item in values.entries) {
         final tracker = await create(

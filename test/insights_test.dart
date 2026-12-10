@@ -209,7 +209,6 @@ void main() {
       (WidgetMeasure.average, 4),
       (WidgetMeasure.minimum, 1),
       (WidgetMeasure.maximum, 7),
-      (WidgetMeasure.latest, 1),
     ]) {
       final result = chart(measure, WidgetGrouping.week);
       expect(result.points.map((point) => point.value), [expected, 0]);
@@ -409,8 +408,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.text('Insights'));
-      await tap(find.byTooltip('Customize Insights'));
+      await tap(find.text('Statistics'));
+      await tap(find.byTooltip('Customize Statistics'));
       await tap(find.text('Reset to default'));
       await tap(find.text('Done'));
       expect(
@@ -595,21 +594,13 @@ void main() {
 
     final definition = AnalyticsWidgetDefinition(
       id: 'study',
-      sourceId: 'computed:study-combined',
+      sourceId: 'tracker:study-duration',
       period: StatsPeriod.custom,
       range: dates(0, 3),
       view: WidgetView.line,
       measure: WidgetMeasure.total,
       title: 'Время учёбы',
     );
-    final combined = ComputedSource(
-      id: 'study-combined',
-      title: 'Study combined',
-      leftId: 'first-duration',
-      rightId: 'second-duration',
-      operation: ComputedOperation.sum,
-    );
-    await config.addComputedSource(combined);
     final pin = ChartPin(
       id: 'placement',
       definitionId: definition.id,
@@ -649,7 +640,6 @@ void main() {
     expect(storedPlacement.range, dates(1, 2));
     expect(storedPlacement.hidden, isTrue);
     expect(storedPlacement.width, PanelWidth.wide);
-    expect((await saved.computedSources()).single.toJson(), combined.toJson());
     expect((await saved.definitions()).map((item) => item.toJson()), [
       definition.toJson(),
       duplicate.toJson(),
@@ -730,26 +720,21 @@ void main() {
     await tap(find.text('Open comparison'));
     expect(find.text('Display as'), findsNothing);
     expect(find.text('What to track'), findsOneWidget);
-    expect(find.text('2 selected'), findsOneWidget);
-    await tap(find.byTooltip('Remove Study'));
-    expect(find.text('1 selected'), findsOneWidget);
-    await tap(find.byTooltip('Remove Weight'));
+    expect(find.text('Study +1 more'), findsOneWidget);
+    await tap(find.text('Study +1 more'));
+    await tap(find.widgetWithText(CheckboxListTile, 'Study'));
+    await tap(find.widgetWithText(CheckboxListTile, 'Weight'));
     expect(
       tester
           .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Save changes'),
+            find.widgetWithText(FilledButton, 'Confirm sources'),
           )
           .onPressed,
       isNull,
     );
-    await tap(find.text('What to track'));
-    await tester.enterText(find.byType(TextField).last, 'weight');
-    await tester.pumpAndSettle();
     await tap(find.widgetWithText(CheckboxListTile, 'Weight'));
-    await tester.enterText(find.byType(TextField).last, 'study');
-    await tester.pumpAndSettle();
     await tap(find.widgetWithText(CheckboxListTile, 'Study'));
-    await tap(find.text('What to track'));
+    await tap(find.text('Confirm sources'));
     await tap(find.widgetWithText(FilledButton, 'Save changes'));
     expect(result!.definition.id, definition.id);
     expect(result!.definition.sourceId, weight.id);
@@ -936,74 +921,60 @@ void main() {
     },
   );
 
-  testWidgets('Long heatmaps reach the first selected date at phone width', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(340, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final db = OdinDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final facts = await ReviewWorkspace(
-      TaskRepository(db),
-      TrackerRepository(db),
-      ReviewRepository(db),
-    ).read();
-    final stats = Statistics(facts, DateTime(2026, 12, 31));
-    final range = (start: DateTime(2025, 1, 3), end: DateTime(2026, 12, 31));
-    const source = WidgetSource.general(GeneralSource.tasks);
-    DateTime? opened;
-    Future<void> heatmap({required bool monthly}) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: WidgetHeatmap(
-                  stats,
-                  source,
-                  range,
-                  monthly: monthly,
-                  openDay: (date) => opened = date,
-                  key: ValueKey(monthly),
+  testWidgets(
+    'Activity Board pages back to the first selected date at phone width',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(340, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final facts = await ReviewWorkspace(
+        TaskRepository(db),
+        TrackerRepository(db),
+        ReviewRepository(db),
+      ).read();
+      final stats = Statistics(facts, DateTime(2026, 12, 31));
+      final range = (start: DateTime(2025, 1, 3), end: DateTime(2026, 12, 31));
+      const source = WidgetSource.general(GeneralSource.tasks);
+      DateTime? opened;
+      Future<void> board() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: WidgetHeatmap(
+                    stats,
+                    source,
+                    range,
+                    openDay: (date) => opened = date,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await board();
+      final earlier = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Earlier weeks',
       );
-      await tester.pumpAndSettle();
-    }
-
-    await heatmap(monthly: true);
-    expect(
-      find.text('Monthly average intensity · Open a month to view its days'),
-      findsOneWidget,
-    );
-    await tester.tap(find.byTooltip('Previous heatmap year'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Jan'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey(DateTime(2025, 1, 1))), findsNothing);
-    await tester.tap(find.byKey(ValueKey(range.start)));
-    expect(opened, range.start);
-
-    await heatmap(monthly: false);
-    final earlier = find.byWidgetPredicate(
-      (widget) => widget is IconButton && widget.tooltip == 'Earlier weeks',
-    );
-    var pages = 0;
-    while (tester.widget<IconButton>(earlier).onPressed != null &&
-        pages++ < 53) {
-      await tester.tap(earlier);
-      await tester.pumpAndSettle();
-    }
-    expect(pages, greaterThan(1));
-    expect(find.byKey(ValueKey(DateTime(2025, 1, 1))), findsNothing);
-    await tester.tap(find.byKey(ValueKey(range.start)));
-    expect(opened, range.start);
-    expect(tester.takeException(), isNull);
-  });
+      var pages = 0;
+      while (tester.widget<IconButton>(earlier).onPressed != null &&
+          pages++ < 53) {
+        await tester.tap(earlier);
+        await tester.pumpAndSettle();
+      }
+      expect(pages, greaterThan(1));
+      expect(find.byKey(ValueKey(DateTime(2025, 1, 1))), findsNothing);
+      await tester.tap(find.byKey(ValueKey(range.start)));
+      expect(opened, range.start);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'Gallery creates, edits and duplicates a widget and restores it after Reset',
@@ -1036,7 +1007,7 @@ void main() {
       expect(find.text('Explore'), findsNothing);
       expect(find.text('Add widget'), findsOneWidget);
       await tap(find.text('Add widget'));
-      await tap(find.text('Create widget'));
+      await tap(find.text('Create custom analysis'));
       expect(find.text('Display as'), findsOneWidget);
       expect(find.text('Single value'), findsOneWidget);
       final title = find.widgetWithText(TextField, 'Widget title (optional)');
@@ -1044,7 +1015,7 @@ void main() {
       expect(find.text('Advanced settings'), findsNothing);
       await tester.ensureVisible(title);
       await tester.enterText(title, 'My tasks');
-      await tap(find.widgetWithText(FilledButton, 'Create widget'));
+      await tap(find.widgetWithText(FilledButton, 'Create analysis'));
       await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
       await tap(find.text('Widget settings'));
@@ -1060,7 +1031,7 @@ void main() {
       final config = AnalyticsConfig(db);
       expect(await config.definitions(), hasLength(2));
       expect(await config.placements(false), hasLength(2));
-      await tap(find.byTooltip('Customize Insights'));
+      await tap(find.byTooltip('Customize Statistics'));
       await tap(find.text('Reset to default'));
       await tap(find.text('Done'));
       expect(await config.placements(false), isEmpty);
@@ -1159,7 +1130,7 @@ void main() {
   );
 
   test(
-    'Tracker presets use supported measures and weekly chart keeps targets',
+    'Tracker presets use supported measures and weekly trends are unavailable',
     () async {
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
@@ -1183,7 +1154,6 @@ void main() {
         expect(
           choices,
           hasLength(switch (item.kind) {
-            TrackerKind.text => 1,
             TrackerKind.daily ||
             TrackerKind.weekly ||
             TrackerKind.limit ||
@@ -1203,7 +1173,7 @@ void main() {
         facts.trackers.trackers.expand(
           (item) => trackerPresets(WidgetSource.tracker(item)),
         ),
-        hasLength(23),
+        hasLength(22),
       );
       final source = WidgetSource.tracker(tracker);
       expect(
@@ -1214,21 +1184,11 @@ void main() {
           ('Current streak', WidgetMeasure.currentStreak),
         ],
       );
-      const chart = (view: WidgetView.bar, measure: WidgetMeasure.positive);
-      final snapshot = widgetSnapshot(
-        AnalyticsWidgetDefinition(
-          sourceId: source.id,
-          view: chart.view,
-          measure: chart.measure,
-        ),
-        source,
-        stats,
-        dates(0, 10),
-        StatsPeriod.last30,
-      );
-      expect(snapshot.series.map((item) => item.label), ['Completed', 'Goal']);
-      expect(snapshot.series.first.values, [1, 0]);
-      expect(snapshot.series.last.values, [3, 3]);
+      expect(source.views, [
+        WidgetView.metric,
+        WidgetView.comparison,
+        WidgetView.board,
+      ]);
     },
   );
 
@@ -1323,13 +1283,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byTooltip('Customize Insights'));
+    await tap(find.byTooltip('Customize Statistics'));
     expect(find.text('Add widget'), findsOneWidget);
     await openFilteredGallery();
     await tap(find.byTooltip('Add Total duration'));
-    expect(find.byTooltip('Remove from Insights'), findsOneWidget);
+    expect(find.byTooltip('Remove from Statistics'), findsOneWidget);
     await tap(find.byTooltip('Add Duration over time'));
-    expect(find.byTooltip('Remove from Insights'), findsNWidgets(2));
+    expect(find.byTooltip('Remove from Statistics'), findsNWidgets(2));
     expect(await config.definitions(), isEmpty);
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.text('Cancel'));
@@ -1347,20 +1307,20 @@ void main() {
       find.text('Could not save widget changes. Try again.'),
       findsOneWidget,
     );
-    expect(find.byTooltip('Remove from Insights'), findsNothing);
+    expect(find.byTooltip('Remove from Statistics'), findsNothing);
     expect(await config.definitions(), isEmpty);
     await db.customStatement('DROP TRIGGER reject_widget_placement');
     await tap(find.byTooltip('Add Total duration'));
-    expect(find.byTooltip('Remove from Insights'), findsOneWidget);
+    expect(find.byTooltip('Remove from Statistics'), findsOneWidget);
     final firstPreset = (await config.definitions()).single;
-    await tap(find.byTooltip('Remove from Insights'));
+    await tap(find.byTooltip('Remove from Statistics'));
     expect((await config.placements(false)).single.hidden, isTrue);
     expect((await config.definitions()).single.id, firstPreset.id);
     await tap(find.byTooltip('Add Total duration'));
     expect((await config.placements(false)).single.hidden, isFalse);
     expect((await config.definitions()).single.id, firstPreset.id);
     await tap(find.byTooltip('Close widget gallery'));
-    await tap(find.byTooltip('Customize Insights'));
+    await tap(find.byTooltip('Customize Statistics'));
     await openFilteredGallery();
     await tap(find.byTooltip('Add Duration over time'));
     await tap(find.byTooltip('Close widget gallery'));
@@ -1475,7 +1435,7 @@ void main() {
       expect(
         find.descendant(
           of: visible,
-          matching: find.byTooltip('Remove from Insights'),
+          matching: find.byTooltip('Remove from Statistics'),
         ),
         findsOneWidget,
       );
@@ -1483,7 +1443,7 @@ void main() {
       await tester.scrollUntilVisible(goalRow, 250, scrollable: scroll);
       final remove = find.descendant(
         of: goalRow,
-        matching: find.byTooltip('Remove from Insights'),
+        matching: find.byTooltip('Remove from Statistics'),
       );
       await tester.ensureVisible(remove);
       await tester.pumpAndSettle();
@@ -1542,7 +1502,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: row,
-        matching: find.byTooltip('Remove from Insights'),
+        matching: find.byTooltip('Remove from Statistics'),
       ),
     );
     await tester.pumpAndSettle();
@@ -1565,25 +1525,19 @@ void main() {
       final tasks = TaskRepository(db);
       final workspace = ReviewWorkspace(tasks, repo, ReviewRepository(db));
       await repo.create(draft(TrackerKind.duration));
-      await repo.create(draft(TrackerKind.text));
-      final [duration, journal] = (await repo.read()).trackers;
+      final duration = (await repo.read()).trackers.single;
       await repo.setValue(duration.id, day(0), 0);
       await repo.setValue(duration.id, day(1), 23);
       await repo.setValue(duration.id, day(2), 47);
-      await repo.setValue(journal.id, day(2), 'Journal text');
       await tasks.add(day(1), [const TaskDraft('Planning record')]);
       await tasks.complete((await tasks.read()).on(day(1)).single, true);
       final facts = await workspace.read();
       final stats = Statistics(facts, day(3));
-      final time = WidgetSource.tracker(duration),
-          text = WidgetSource.tracker(journal);
-      expect(text.views, isNot(contains(WidgetView.line)));
-      expect(text.measures(WidgetView.metric), [WidgetMeasure.count]);
-      expect(time.views, contains(WidgetView.cumulative));
+      final time = WidgetSource.tracker(duration);
       final selected = dates(1, 3);
 
-      for (final view in WidgetView.values) {
-        final source = view == WidgetView.journal ? text : time;
+      for (final view in time.views) {
+        final source = time;
         final definition = AnalyticsWidgetDefinition(
           sourceId: source.id,
           view: view,
@@ -1666,90 +1620,4 @@ void main() {
       );
     },
   );
-
-  test('Computed values normalize units, retain zeros, and recalculate after edits', () async {
-    final db = OdinDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final repo = TrackerRepository(db, clock: () => day(5));
-    final workspace = ReviewWorkspace(
-      TaskRepository(db),
-      repo,
-      ReviewRepository(db),
-    );
-    TrackerDraft limit(String title, TrackerUnit unit) => TrackerDraft(
-      title: title,
-      kind: TrackerKind.limit,
-      icon: TrackerIcon.check,
-      unit: unit,
-      start: monday,
-      limit: 500,
-    );
-    await repo.create(limit('Water A', TrackerUnit.milliliters));
-    await repo.create(limit('Water B', TrackerUnit.liters));
-    await repo.create(draft(TrackerKind.numeric));
-    final [left, right, weight] = (await repo.read()).trackers;
-    expect(ComputedSource.compatible(left, weight), isFalse);
-    expect(ComputedSource.compatible(left, left), isFalse);
-    await repo.setValue(left.id, day(0), 0);
-    await repo.setValue(right.id, day(0), 0);
-    await repo.setValue(left.id, day(1), 200);
-    await repo.setValue(left.id, day(2), 500);
-    await repo.setValue(right.id, day(2), 1);
-
-    final initial = Statistics(await workspace.read(), day(4));
-    for (final (operation, expected) in [
-      (ComputedOperation.sum, 1500),
-      (ComputedOperation.difference, -500),
-      (ComputedOperation.mean, 750),
-    ]) {
-      final item = ComputedSource(
-        title: 'Combined',
-        leftId: left.id,
-        rightId: right.id,
-        operation: operation,
-      );
-      final parsed = ComputedSource.parse(item.toJson())!;
-      expect(parsed.series(initial, dates(0, 3)), [
-        (day: day(0), value: 0.0),
-        (day: day(2), value: expected.toDouble()),
-      ]);
-    }
-    final computed = ComputedSource(
-      title: 'Combined',
-      leftId: left.id,
-      rightId: right.id,
-      operation: ComputedOperation.sum,
-    );
-    final source = WidgetSource.fromComputed(computed, left.unit);
-    final definition = AnalyticsWidgetDefinition(
-      sourceId: computed.sourceId,
-      view: WidgetView.line,
-      measure: WidgetMeasure.total,
-    );
-    final before = widgetSnapshot(
-      definition,
-      source,
-      initial,
-      dates(0, 3),
-      StatsPeriod.last30,
-    );
-    expect(before.points.map((point) => point.value), [0, null, 1500, null]);
-    expect(before.toJson()['unit'], 'mL');
-    expect(before.toJson()['noData'], false);
-    expect(
-      AnalyticsWidgetDefinition.parse(definition.toJson())?.toJson(),
-      definition.toJson(),
-    );
-    await repo.setValue(right.id, day(2), 2);
-    final revised = Statistics(await workspace.read(), day(4));
-    final after = widgetSnapshot(
-      definition,
-      source,
-      revised,
-      dates(0, 3),
-      StatsPeriod.last30,
-    );
-    expect(after.value, 2500);
-    expect(source.value(revised, dates(3, 5), WidgetMeasure.total), isNull);
-  });
 }

@@ -32,7 +32,6 @@ class TrackerCard extends StatelessWidget {
     TrackerKind.weekly => 'Weekly',
     TrackerKind.numeric when onTrackersPage => 'Measurement',
     TrackerKind.counter when onTrackersPage => 'Count',
-    TrackerKind.text when onTrackersPage => 'Note',
     _ when onTrackersPage => tracker.kind.label,
     _ => null,
   };
@@ -43,12 +42,7 @@ class TrackerCard extends StatelessWidget {
     constraints: onTrackersPage
         ? const BoxConstraints(minHeight: minTrackersPageHeight)
         : null,
-    padding: EdgeInsets.fromLTRB(
-      10,
-      6,
-      10,
-      tracker.kind == TrackerKind.text ? 10 : 6,
-    ),
+    padding: EdgeInsets.fromLTRB(10, 6, 10, 6),
     decoration: BoxDecoration(
       color: surface,
       border: Border.all(color: border),

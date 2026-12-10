@@ -111,7 +111,6 @@ class _CalendarPeriodTrackersState extends State<CalendarPeriodTrackers> {
         meanTime == null
             ? 'N/A'
             : '${trackerValue(context, tracker, meanTime.round() % 1440)} average',
-      TrackerKind.text => '$n records',
     };
     final lines = [
       if (!data.span.start.isAfter(data.span.end))

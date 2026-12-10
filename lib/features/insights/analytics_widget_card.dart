@@ -4,6 +4,8 @@ import '../tasks/task_dialogs.dart';
 import '../../core/day.dart';
 import '../../app/obsidian.dart';
 import '../trackers/tracker.dart';
+import '../trackers/streak_display.dart';
+import '../trackers/habit_progress.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
 import 'charts.dart';
@@ -27,7 +29,6 @@ class AnalyticsWidgetCard extends StatelessWidget {
     this.placementRange,
     this.followsPage = false,
     this.openDay,
-    this.computed = const [],
     super.key,
   });
 
@@ -39,7 +40,6 @@ class AnalyticsWidgetCard extends StatelessWidget {
   final DateSpan? placementRange;
   final bool followsPage;
   final Widget? actions;
-  final List<ComputedSource> computed;
   final ValueChanged<DateTime>? openDay;
 
   @override
@@ -55,12 +55,14 @@ class AnalyticsWidgetCard extends StatelessWidget {
       : _buildCard(context);
 
   Widget _buildCard(BuildContext context, {int? pointBudget}) {
-    final source = resolveWidgetSource(stats, definition.sourceId, computed);
+    final source = resolveWidgetSource(stats, definition.sourceId);
     final title = definition.displayTitle(source);
     final view = definition.view;
     if (source == null ||
         !source.views.contains(view) ||
-        !source.measures(view).contains(definition.measure)) {
+        (!source.measures(view).contains(definition.measure) &&
+            !(view == WidgetView.metric &&
+                definition.measure == WidgetMeasure.count))) {
       return Panel(
         title,
         const Text('This source or visualization is unavailable.'),
@@ -73,7 +75,6 @@ class AnalyticsWidgetCard extends StatelessWidget {
       stats,
       range,
       period,
-      computed: computed,
       pointBudget: pointBudget,
     );
     final value = snapshot.value;
@@ -85,15 +86,27 @@ class AnalyticsWidgetCard extends StatelessWidget {
         spacing: 6,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            format(
-              definition.metricComparison
-                  ? source.value(stats, range, definition.measure)
-                  : value,
+          if (definition.measure.streak && value != null)
+            StreakDisplay(
+              progress: HabitProgress(
+                current: value.toInt(),
+                best: value.toInt(),
+                total: value.toInt(),
+              ),
+              weekly: source.tracker?.kind == TrackerKind.weekly,
+              pulse: value.toInt(),
+              large: true,
+            )
+          else
+            Text(
+              format(
+                definition.metricComparison
+                    ? source.value(stats, range, definition.measure)
+                    : value,
+              ),
+              style: Theme.of(context).textTheme.headlineSmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.primary),
             ),
-            style: Theme.of(context).textTheme.headlineSmall
-                ?.copyWith(color: Theme.of(context).colorScheme.primary),
-          ),
           if (definition.metricComparison && !definition.measure.streak)
             _comparison(
               context,
@@ -104,7 +117,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
             ),
         ],
       ),
-      WidgetView.line || WidgetView.bar || WidgetView.cumulative => DataChart(
+      WidgetView.line || WidgetView.bar => DataChart(
         [for (final point in snapshot.points) spanLabel(context, point.range)],
         [
           for (final row in snapshot.series)
@@ -119,11 +132,11 @@ class AnalyticsWidgetCard extends StatelessWidget {
         ],
         kind: switch (view) {
           WidgetView.bar => ChartKind.bar,
-          WidgetView.cumulative => ChartKind.cumulative,
           _ => ChartKind.line,
         },
         unit: unit,
         stepSeries: {?snapshot.limitSeriesIndex},
+        movingSeries: snapshot.movingSeriesIndex,
         fixedScale:
             source.tracker?.kind == TrackerKind.rating &&
                 definition.measure.rawEquivalent
@@ -133,6 +146,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
           definition.sourceId,
           definition.grouping,
           definition.measure,
+          definition.runningTotal,
           range,
         ),
         integralScale: [
@@ -149,26 +163,13 @@ class AnalyticsWidgetCard extends StatelessWidget {
             ? format
             : null,
       ),
-      WidgetView.board || WidgetView.heatmap => WidgetHeatmap(
-        stats,
-        source,
-        range,
-        monthly: view == WidgetView.heatmap,
-        yearOverview: period == StatsPeriod.year || period == StatsPeriod.all,
-        openDay: openDay,
-      ),
+      WidgetView.board => WidgetHeatmap(stats, source, range, openDay: openDay),
       WidgetView.distribution => _distribution(
         stats.tracker(source.tracker!, range),
         source.tracker!.unit.label,
         definition.bins,
         (definition.sourceId, range, definition.bins),
         rating: source.tracker!.kind == TrackerKind.rating,
-      ),
-      WidgetView.history || WidgetView.journal => _WidgetHistory(
-        stats.tracker(source.tracker!, range),
-        openDay,
-        previewRows: definition.historyRows,
-        key: ValueKey((source.id, range, definition.historyRows)),
       ),
       WidgetView.comparison => _comparisonTable(
         context,
@@ -581,90 +582,6 @@ class _GoalProgress extends StatelessWidget {
                 style: TextStyle(color: secondary),
               ),
             ],
-          ),
-      ],
-    );
-  }
-}
-
-class _WidgetHistory extends StatefulWidget {
-  const _WidgetHistory(
-    this.data,
-    this.openDay, {
-    required this.previewRows,
-    super.key,
-  });
-  final TrackerStatistics data;
-  final int previewRows;
-  final ValueChanged<DateTime>? openDay;
-
-  @override
-  State<_WidgetHistory> createState() => _WidgetHistoryState();
-}
-
-class _WidgetHistoryState extends State<_WidgetHistory> {
-  late int shown = widget.previewRows;
-
-  @override
-  Widget build(BuildContext context) {
-    final entries = widget.data.entries;
-    if (entries.isEmpty) return const Text('No records in this period.');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final entry in entries.reversed.take(shown))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              MaterialLocalizations.of(context).formatCompactDate(entry.day),
-            ),
-            subtitle: Text(
-              widget.data.tracker.kind == TrackerKind.text
-                  ? entry.value as String
-                  : entry.value is bool
-                  ? entry.value == true
-                        ? 'Yes'
-                        : 'No'
-                  : formatWidgetValue(
-                      context,
-                      WidgetSource.tracker(widget.data.tracker),
-                      widget.data.tracker.unit.label,
-                      (entry.value as num).toDouble(),
-                    ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: widget.openDay == null
-                ? null
-                : IconButton(
-                    tooltip: 'Open day in Calendar',
-                    icon: const Icon(Icons.calendar_today_outlined),
-                    onPressed: () => widget.openDay!(entry.day),
-                  ),
-            onTap: entry.value is String
-                ? () => showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      scrollable: true,
-                      title: Text(
-                        MaterialLocalizations.of(context)
-                            .formatCompactDate(entry.day),
-                      ),
-                      content: SelectableText(entry.value as String),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    ),
-                  )
-                : null,
-          ),
-        if (entries.length > shown)
-          TextButton(
-            onPressed: () => setState(() => shown += 20),
-            child: const Text('Show more'),
           ),
       ],
     );

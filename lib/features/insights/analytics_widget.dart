@@ -11,18 +11,14 @@ enum WidgetView {
   metric('Single value'),
   line('Line chart'),
   bar('Bar chart'),
-  cumulative('Running total'),
   distribution('Distribution'),
   comparison('Period comparison'),
   goal('Goal progress'),
-  history('History table'),
-  journal('Journal'),
-  board('Activity Board'),
-  heatmap('Calendar heatmap');
+  board('Activity Board');
 
   const WidgetView(this.label);
   final String label;
-  bool get trend => this == line || this == bar || this == cumulative;
+  bool get trend => this == line || this == bar;
 }
 
 enum WidgetMeasure {
@@ -72,183 +68,30 @@ enum GeneralSource {
   String get id => 'general:$name';
 }
 
-enum ComputedOperation {
-  sum('Sum'),
-  difference('Difference'),
-  mean('Average');
-
-  const ComputedOperation(this.label);
-  final String label;
-}
-
-class ComputedSource {
-  ComputedSource({
-    String? id,
-    required this.title,
-    required this.leftId,
-    required this.rightId,
-    required this.operation,
-  }) : id = id ?? newRecordId();
-
-  final String id, title, leftId, rightId;
-  final ComputedOperation operation;
-  String get sourceId => 'computed:$id';
-
-  static bool operandAllowed(Tracker item) => [
-    TrackerKind.duration,
-    TrackerKind.counter,
-    TrackerKind.limit,
-  ].contains(item.kind);
-
-  static (String, double) _unit(TrackerUnit unit) => switch (unit) {
-    TrackerUnit.milligrams => ('mass', .001),
-    TrackerUnit.grams => ('mass', 1),
-    TrackerUnit.kilograms => ('mass', 1000),
-    TrackerUnit.milliliters => ('volume', 1),
-    TrackerUnit.liters => ('volume', 1000),
-    _ => (unit.name, 1),
-  };
-
-  static bool compatible(Tracker a, Tracker b) =>
-      a.id != b.id &&
-      a.kind == b.kind &&
-      operandAllowed(a) &&
-      _unit(a.unit).$1 == _unit(b.unit).$1;
-
-  (Tracker, Tracker)? operands(Statistics stats) {
-    final trackers = stats.facts.trackers.trackers;
-    final left = trackers.where((item) => item.id == leftId).firstOrNull;
-    final right = trackers.where((item) => item.id == rightId).firstOrNull;
-    return left != null && right != null && compatible(left, right)
-        ? (left, right)
-        : null;
-  }
-
-  List<PointValue> series(Statistics stats, DateSpan range) {
-    final pair = operands(stats);
-    if (pair == null) return [];
-    final (left, right) = pair;
-    final factor = _unit(right.unit).$2 / _unit(left.unit).$2;
-    final rightValues = {
-      for (final item in stats.tracker(right, range).numbers)
-        item.day: item.value * factor,
-    };
-    return [
-      for (final item in stats.tracker(left, range).numbers)
-        if (rightValues[item.day] case final double other)
-          (
-            day: item.day,
-            value: switch (operation) {
-              ComputedOperation.sum => item.value + other,
-              ComputedOperation.difference => item.value - other,
-              ComputedOperation.mean => (item.value + other) / 2,
-            },
-          ),
-    ];
-  }
-
-  Map<String, Object> toJson() => {
-    'version': 1,
-    'id': id,
-    'title': title,
-    'left': leftId,
-    'right': rightId,
-    'operation': operation.name,
-  };
-
-  static ComputedSource? parse(Object? raw) {
-    if (raw is! Map || raw['version'] != 1) return null;
-    final id = raw['id'],
-        title = raw['title'],
-        left = raw['left'],
-        right = raw['right'];
-    final op = ComputedOperation.values
-        .where((op) => op.name == raw['operation'])
-        .firstOrNull;
-    if (id is! String ||
-        title is! String ||
-        left is! String ||
-        right is! String ||
-        left == right ||
-        op == null) {
-      return null;
-    }
-    return ComputedSource(
-      id: id,
-      title: title,
-      leftId: left,
-      rightId: right,
-      operation: op,
-    );
-  }
-}
-
 class WidgetSource {
-  const WidgetSource.general(GeneralSource source)
-    : general = source,
-      tracker = null,
-      computed = null,
-      computedUnit = null;
-  const WidgetSource.tracker(Tracker source)
-    : tracker = source,
-      general = null,
-      computed = null,
-      computedUnit = null;
-  const WidgetSource.fromComputed(this.computed, this.computedUnit)
-    : general = null,
-      tracker = null;
+  const WidgetSource.general(this.general) : tracker = null;
+  const WidgetSource.tracker(this.tracker) : general = null;
 
   final GeneralSource? general;
   final Tracker? tracker;
-  final ComputedSource? computed;
-  final TrackerUnit? computedUnit;
-  String get id =>
-      general?.id ?? computed?.sourceId ?? 'tracker:${tracker!.id}';
-  String get title => general?.label ?? computed?.title ?? tracker!.title;
+  String get id => general?.id ?? 'tracker:${tracker!.id}';
+  String get title => general?.label ?? tracker!.title;
 
   List<WidgetView> get views {
-    if (computed != null) {
-      return [
-        WidgetView.metric,
-        WidgetView.line,
-        WidgetView.bar,
-        WidgetView.cumulative,
-        WidgetView.comparison,
-        WidgetView.goal,
-      ];
-    }
     final kind = tracker?.kind;
+    final taskChart =
+        general == GeneralSource.tasks || general == GeneralSource.taskRate;
+    final numeric = kind != null && !kind.habit && kind != TrackerKind.time;
     return [
       WidgetView.metric,
-      if (general == GeneralSource.tasks ||
-          general == GeneralSource.taskRate ||
-          general == GeneralSource.perfect ||
-          kind != null && kind != TrackerKind.time) ...[
-        WidgetView.board,
-        WidgetView.heatmap,
-      ],
-      if (general == GeneralSource.tasks ||
-          general == GeneralSource.taskRate ||
-          kind != null && kind != TrackerKind.text) ...[
-        WidgetView.line,
-        WidgetView.bar,
-        if (additive) WidgetView.cumulative,
-      ],
-      if (kind != null &&
-          !kind.checkable &&
-          kind != TrackerKind.text &&
-          kind != TrackerKind.time)
-        WidgetView.distribution,
+      if (taskChart || numeric || kind == TrackerKind.time) WidgetView.line,
+      if (taskChart || numeric) WidgetView.bar,
+      if (numeric) WidgetView.distribution,
       if (kind != TrackerKind.time) WidgetView.comparison,
-      if (general == GeneralSource.tasks ||
+      if (taskChart ||
           general == GeneralSource.perfect ||
-          kind != null &&
-              !kind.checkable &&
-              kind != TrackerKind.time &&
-              kind != TrackerKind.text)
-        WidgetView.goal,
-      if (kind != null)
-        kind == TrackerKind.text ? WidgetView.journal : WidgetView.history,
+          kind != null && kind != TrackerKind.time)
+        WidgetView.board,
     ];
   }
 
@@ -259,22 +102,18 @@ class WidgetSource {
   };
 
   List<WidgetMeasure> measures(WidgetView view) {
-    if (view == WidgetView.cumulative) {
-      return [WidgetMeasure.total];
-    }
-    if (computed != null) {
-      return [
-        WidgetMeasure.total,
-        WidgetMeasure.average,
-        WidgetMeasure.minimum,
-        WidgetMeasure.maximum,
-        WidgetMeasure.latest,
-        if (view != WidgetView.goal) WidgetMeasure.count,
-      ];
-    }
     final kind = tracker?.kind;
-    if (kind == TrackerKind.weekly && view.trend) {
-      return [WidgetMeasure.positive];
+    if (view.trend && kind != null) {
+      return [
+        if (additive) WidgetMeasure.total,
+        WidgetMeasure.average,
+        if (kind != TrackerKind.time) ...[
+          WidgetMeasure.minimum,
+          WidgetMeasure.maximum,
+        ],
+        if (kind == TrackerKind.numeric || kind == TrackerKind.time)
+          WidgetMeasure.latest,
+      ];
     }
     return switch (kind) {
       null => [
@@ -285,18 +124,12 @@ class WidgetSource {
         else
           WidgetMeasure.total,
       ],
-      TrackerKind.text => [WidgetMeasure.count],
-      TrackerKind.time => [
-        WidgetMeasure.latest,
-        WidgetMeasure.average,
-        if (!view.trend) WidgetMeasure.count,
-      ],
+      TrackerKind.time => [WidgetMeasure.average, WidgetMeasure.latest],
       TrackerKind.daily || TrackerKind.weekly => [
         WidgetMeasure.rate,
         WidgetMeasure.positive,
         if (kind == TrackerKind.weekly) WidgetMeasure.individualCompletions,
-        WidgetMeasure.count,
-        if (!view.trend && kind.habit) ...[
+        if (view == WidgetView.metric) ...[
           WidgetMeasure.currentStreak,
           WidgetMeasure.bestStreak,
         ],
@@ -307,20 +140,27 @@ class WidgetSource {
         WidgetMeasure.minimum,
         WidgetMeasure.maximum,
         WidgetMeasure.latest,
-        if (view != WidgetView.goal) WidgetMeasure.count,
+        if (kind != TrackerKind.limit) WidgetMeasure.count,
         if (kind == TrackerKind.limit) ...[
-          if (view != WidgetView.goal) WidgetMeasure.limitRate,
-          if (view == WidgetView.metric) WidgetMeasure.currentStreak,
+          WidgetMeasure.limitRate,
           WidgetMeasure.violations,
+          if (view == WidgetView.metric) ...[
+            WidgetMeasure.currentStreak,
+            WidgetMeasure.bestStreak,
+          ],
         ],
       ],
     };
   }
 
   String measureLabel(WidgetMeasure measure) =>
-      tracker?.kind == TrackerKind.weekly && measure == WidgetMeasure.positive
-      ? 'Weekly goals met'
-      : measure.label;
+      switch ((tracker?.kind, measure)) {
+        (TrackerKind.weekly, WidgetMeasure.positive) => 'Weekly goals met',
+        (TrackerKind.daily, WidgetMeasure.positive) => 'Total completions',
+        (TrackerKind.time, WidgetMeasure.average) => 'Average time',
+        (TrackerKind.time, WidgetMeasure.latest) => 'Last recorded time',
+        _ => measure.label,
+      };
 
   bool compatibleSeries(Tracker other) {
     final item = tracker;
@@ -328,25 +168,22 @@ class WidgetSource {
         item.id != other.id &&
         item.kind == other.kind &&
         item.unit == other.unit &&
-        !item.kind.checkable &&
-        item.kind != TrackerKind.text;
+        !item.kind.checkable;
   }
 
   bool isDuration(WidgetMeasure measure) =>
       unit(measure) == TrackerUnit.minutes.label &&
-      (tracker?.kind == TrackerKind.duration || computed != null);
+      tracker?.kind == TrackerKind.duration;
 
   bool supportsPace(WidgetMeasure measure) =>
       measure == WidgetMeasure.total &&
-      (additive ||
-          general == GeneralSource.perfect ||
-          computed?.operation == ComputedOperation.sum);
+      (additive || general == GeneralSource.perfect);
 
   String unit(WidgetMeasure measure) {
     if (measure.percentage) return '%';
     if (measure == WidgetMeasure.count) return 'records';
+    if (tracker?.kind == TrackerKind.rating) return 'rating';
     if (measure == WidgetMeasure.violations) return 'violations';
-    if (computedUnit != null) return computedUnit!.label;
     final kind = tracker?.kind;
     if (measure == WidgetMeasure.currentStreak ||
         measure == WidgetMeasure.bestStreak) {
@@ -359,24 +196,32 @@ class WidgetSource {
         (general == GeneralSource.tasks ? 'tasks' : 'days');
   }
 
-  double? value(Statistics stats, DateSpan span, WidgetMeasure measure) {
-    if (computed case final source?) {
-      final values = source
-          .series(stats, span)
-          .map((item) => item.value!)
-          .toList();
-      if (values.isEmpty) return null;
-      final sum = values.fold(0.0, (a, b) => a + b);
-      return switch (measure) {
-        WidgetMeasure.total => sum,
-        WidgetMeasure.average => sum / values.length,
-        WidgetMeasure.minimum => values.reduce(math.min),
-        WidgetMeasure.maximum => values.reduce(math.max),
-        WidgetMeasure.latest => values.last,
-        WidgetMeasure.count => values.length.toDouble(),
-        _ => null,
-      };
+  double? limitStreak(Statistics stats, DateSpan range, {required bool best}) {
+    final item = tracker!;
+    final facts = stats.facts.trackers;
+    final start = later(range.start, item.start);
+    final end = earlier(
+      earlier(range.end, stats.today),
+      item.archived ?? stats.today,
+    );
+    var recorded = false;
+    var current = 0;
+    var longest = 0;
+    for (var date = start; !date.isAfter(end); date = localDay(date, 1)) {
+      final value = facts.entry(item, date)?.value;
+      final limit = facts.goal(item, date)?.limit;
+      if (value is num && limit != null) {
+        recorded = true;
+        current = value <= limit ? current + 1 : 0;
+        longest = math.max(current, longest);
+      } else if (date != stats.today || limit == null) {
+        current = 0;
+      }
     }
+    return recorded ? (best ? longest : current).toDouble() : null;
+  }
+
+  double? value(Statistics stats, DateSpan span, WidgetMeasure measure) {
     final item = tracker;
     if (item == null) {
       if (general == GeneralSource.tasks) {
@@ -404,26 +249,10 @@ class WidgetSource {
       }
       if (item.kind == TrackerKind.limit) {
         if (!item.covers(anchor)) return null;
-        final facts = stats.facts.trackers;
-        final history = stats.tracker(item, (start: item.start, end: anchor));
-        if (!history.numbers.any(
-          (entry) => facts.goal(item, entry.day)?.limit != null,
-        )) {
-          return null;
-        }
-        var day = anchor;
-        if (day == stats.today && facts.entry(item, day)?.value == null) {
-          day = localDay(day, -1);
-        }
-        var streak = 0;
-        while (item.covers(day)) {
-          final value = facts.entry(item, day)?.value;
-          final limit = facts.goal(item, day)?.limit;
-          if (value is! num || limit == null || value > limit) break;
-          streak++;
-          day = localDay(day, -1);
-        }
-        return streak.toDouble();
+        return limitStreak(stats, (
+          start: item.start,
+          end: anchor,
+        ), best: false);
       }
       return HabitProgress.calculate(
         item,
@@ -459,6 +288,9 @@ class WidgetSource {
       case WidgetMeasure.individualCompletions:
         return data.eligible == 0 ? null : data.positive.toDouble();
       case WidgetMeasure.bestStreak:
+        if (item.kind == TrackerKind.limit) {
+          return limitStreak(stats, span, best: true);
+        }
         return data.progress?.best.toDouble();
       case WidgetMeasure.rate:
       case WidgetMeasure.positive:
@@ -488,16 +320,7 @@ class WidgetSource {
   static double? _percent(double? rate) => rate == null ? null : rate * 100;
 }
 
-WidgetSource? resolveWidgetSource(
-  Statistics stats,
-  String id, [
-  List<ComputedSource> computed = const [],
-]) {
-  for (final item in computed) {
-    if (item.operands(stats) case (final left, _) when item.sourceId == id) {
-      return WidgetSource.fromComputed(item, left.unit);
-    }
-  }
+WidgetSource? resolveWidgetSource(Statistics stats, String id) {
   for (final source in GeneralSource.values) {
     if (source.id == id) return WidgetSource.general(source);
   }
@@ -539,7 +362,7 @@ class AnalyticsWidgetDefinition {
     this.bins,
     this.comparisonMetrics = const [],
     this.percentChange = false,
-    this.historyRows = 5,
+    this.runningTotal = false,
   }) : id = id ?? newRecordId();
 
   final String id, sourceId, title;
@@ -556,7 +379,7 @@ class AnalyticsWidgetDefinition {
   final int? bins;
   final List<ComparisonMetric> comparisonMetrics;
   final bool percentChange;
-  final int historyRows;
+  final bool runningTotal;
 
   String displayTitle(WidgetSource? source) {
     if (title.isNotEmpty) return title;
@@ -564,11 +387,7 @@ class AnalyticsWidgetDefinition {
     if (view == WidgetView.goal) return '${source.title} goal';
     if (source.general != null) return source.title;
     final label = switch (view) {
-      WidgetView.history ||
-      WidgetView.journal ||
-      WidgetView.distribution ||
-      WidgetView.board ||
-      WidgetView.heatmap => view.label,
+      WidgetView.distribution || WidgetView.board => view.label,
       _ => measure.label,
     };
     return '${source.title} · $label';
@@ -606,7 +425,7 @@ class AnalyticsWidgetDefinition {
         {'source': item.sourceId, 'measure': item.measure.name},
     ],
     'percentChange': percentChange,
-    'historyRows': historyRows,
+    if (runningTotal) 'runningTotal': true,
   };
 
   static AnalyticsWidgetDefinition? parse(Object? json) {
@@ -676,9 +495,7 @@ class AnalyticsWidgetDefinition {
                 (sourceId: id, measure: measure),
       ],
       percentChange: json['percentChange'] == true,
-      historyRows: [3, 5, 10].contains(json['historyRows'])
-          ? json['historyRows'] as int
-          : 5,
+      runningTotal: json['runningTotal'] == true,
     );
   }
 }
@@ -696,6 +513,7 @@ class AnalyticsSnapshot {
     this.comparedRange,
     this.series = const [],
     this.limitSeriesIndex,
+    this.movingSeriesIndex,
     this.comparisonRows = const [],
   });
 
@@ -706,7 +524,7 @@ class AnalyticsSnapshot {
   final DateSpan? previousRange, comparedRange;
   final List<({DateSpan range, double? value})> points;
   final List<SnapshotSeries> series;
-  final int? limitSeriesIndex;
+  final int? limitSeriesIndex, movingSeriesIndex;
   final List<SnapshotComparison> comparisonRows;
 
   Map<String, Object?> toJson() => {
@@ -758,15 +576,11 @@ AnalyticsSnapshot widgetSnapshot(
   Statistics stats,
   DateSpan range,
   StatsPeriod effectivePeriod, {
-  List<ComputedSource> computed = const [],
   int? pointBudget,
 }) {
   final cache = _snapshots[stats] ??= {};
   final key = (
-    jsonEncode([
-      definition.toJson(),
-      for (final item in computed) item.toJson(),
-    ]),
+    jsonEncode(definition.toJson()),
     range,
     effectivePeriod,
     pointBudget,
@@ -779,7 +593,6 @@ AnalyticsSnapshot widgetSnapshot(
     stats,
     range,
     effectivePeriod,
-    computed,
     pointBudget,
   );
 }
@@ -790,7 +603,6 @@ AnalyticsSnapshot _calculateSnapshot(
   Statistics stats,
   DateSpan range,
   StatsPeriod effectivePeriod,
-  List<ComputedSource> computed,
   int? pointBudget,
 ) {
   final view = definition.view;
@@ -802,52 +614,38 @@ AnalyticsSnapshot _calculateSnapshot(
       ? effectivePeriod.comparison(range, stats.today, equalDays: true)
       : null;
   final current = comparison?.current ?? elapsed;
-  final weekly = view.trend && source.tracker?.kind == TrackerKind.weekly;
+  final runningTotal =
+      view == WidgetView.line && source.additive && definition.runningTotal;
   final groups = view.trend
-      ? widgetBuckets(
-          elapsed,
-          definition.grouping,
-          pointBudget: pointBudget,
-          weekly: weekly,
-        )
+      ? widgetBuckets(elapsed, definition.grouping, pointBudget: pointBudget)
       : <DateSpan>[];
   final effectiveGrouping = effectiveWidgetGrouping(
     elapsed,
     definition.grouping,
     pointBudget: pointBudget,
-    weekly: weekly,
   );
-  final weeklySeries = <SnapshotSeries>[];
-  if (weekly && groups.isNotEmpty) {
-    final weeks = stats.tracker(source.tracker!, elapsed).weeks;
-    final counts = List<double?>.filled(groups.length, null);
-    final targets = List<double?>.filled(groups.length, null);
-    var index = 0;
-    for (final week in weeks) {
-      final date = later(elapsed.start, week.monday);
-      while (index + 1 < groups.length && date.isAfter(groups[index].end)) {
-        index++;
-      }
-      counts[index] = (counts[index] ?? 0) + week.count;
-      targets[index] = (targets[index] ?? 0) + week.target;
-    }
-    weeklySeries.addAll([
-      (label: 'Completed', values: counts),
-      (label: 'Goal', values: targets),
-    ]);
-  }
   List<double?> values(WidgetSource item) {
     var running = 0.0;
     return [
       for (final group in groups)
-        switch (item.value(stats, group, measure)) {
-          final double n when view == WidgetView.cumulative => running += n,
+        switch (item.value(
+          stats,
+          group,
+          runningTotal
+              ? WidgetMeasure.total
+              : effectiveGrouping == WidgetGrouping.day && item.tracker != null
+              ? WidgetMeasure.latest
+              : item.measures(view).contains(measure)
+              ? measure
+              : item.measures(view).first,
+        )) {
+          final double n when runningTotal => running += n,
           final n => n,
         },
     ];
   }
 
-  final primary = weeklySeries.firstOrNull?.values ?? values(source);
+  final primary = values(source);
   final compatible = stats.facts.trackers.trackers
       .where(
         (tracker) =>
@@ -860,12 +658,19 @@ AnalyticsSnapshot _calculateSnapshot(
   final hasLimitLine =
       tracker?.kind == TrackerKind.limit &&
       definition.showLimit &&
+      !runningTotal &&
       limitLineCompatible(view, measure, effectiveGrouping);
+  final hasMovingLine =
+      view == WidgetView.line &&
+      !runningTotal &&
+      moving != null &&
+      tracker != null &&
+      measure.rawEquivalent &&
+      (effectiveGrouping == WidgetGrouping.day ||
+          measure == WidgetMeasure.average) &&
+      tracker.kind != TrackerKind.time;
   final series = <SnapshotSeries>[
-    if (weekly)
-      ...weeklySeries
-    else if (view.trend)
-      (label: source.title, values: primary),
+    if (view.trend) (label: source.title, values: primary),
     if (view.trend && compatible != null)
       (
         label: compatible.title,
@@ -881,13 +686,7 @@ AnalyticsSnapshot _calculateSnapshot(
             _historicalLimit(stats, tracker!, group, effectiveGrouping),
         ],
       ),
-    if (view == WidgetView.line &&
-        moving != null &&
-        tracker != null &&
-        measure.rawEquivalent &&
-        (effectiveGrouping == WidgetGrouping.day ||
-            measure == WidgetMeasure.average) &&
-        tracker.kind != TrackerKind.time)
+    if (hasMovingLine)
       (
         label: '$moving-day average',
         values: _rollingBuckets(
@@ -915,8 +714,7 @@ AnalyticsSnapshot _calculateSnapshot(
         previous: prior,
       ),
       for (final metric in definition.comparisonMetrics)
-        if (resolveWidgetSource(stats, metric.sourceId, computed)
-            case final item?
+        if (resolveWidgetSource(stats, metric.sourceId) case final item?
             when item.views.contains(WidgetView.comparison) &&
                 item.measures(WidgetView.comparison).contains(metric.measure))
           (
@@ -937,7 +735,15 @@ AnalyticsSnapshot _calculateSnapshot(
   return AnalyticsSnapshot(
     range: view == WidgetView.goal ? range : elapsed,
     asOf: stats.asOf,
-    unit: weekly ? 'Weekly completions' : source.unit(measure),
+    unit: source.unit(
+      runningTotal
+          ? WidgetMeasure.total
+          : view.trend &&
+                source.tracker != null &&
+                effectiveGrouping == WidgetGrouping.day
+          ? WidgetMeasure.latest
+          : measure,
+    ),
     value: value,
     goal: definition.goal,
     previous: prior,
@@ -950,6 +756,7 @@ AnalyticsSnapshot _calculateSnapshot(
     ],
     series: series,
     limitSeriesIndex: hasLimitLine ? (compatible == null ? 1 : 2) : null,
+    movingSeriesIndex: hasMovingLine ? series.length - 1 : null,
     comparisonRows: rows,
   );
 }
@@ -1079,7 +886,6 @@ List<DateSpan> widgetBuckets(
     range,
     requested,
     pointBudget: pointBudget,
-    weekly: weekly,
   );
   final period = StatsPeriod.values.byName(group.name);
   return [

@@ -29,7 +29,6 @@ typedef GalleryTemplates = ({
   List<GalleryEntry> general,
   List<GallerySource> active,
   List<GallerySource> archived,
-  List<GallerySource> combined,
 });
 
 class WidgetGallery extends StatefulWidget {
@@ -37,13 +36,14 @@ class WidgetGallery extends StatefulWidget {
     required this.templates,
     required this.savedWidgets,
     required this.createWidget,
-    required this.createGoal,
+    this.goals = false,
     super.key,
   });
 
   final GalleryTemplates Function() templates;
   final List<GalleryEntry> Function() savedWidgets;
-  final Future<void> Function() createWidget, createGoal;
+  final Future<void> Function() createWidget;
+  final bool goals;
 
   @override
   State<WidgetGallery> createState() => _WidgetGalleryState();
@@ -90,6 +90,9 @@ class _WidgetGalleryState extends State<WidgetGallery> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
+          mainAxisSize: OdinLayout.windows
+              ? MainAxisSize.min
+              : MainAxisSize.max,
           spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -97,14 +100,16 @@ class _WidgetGalleryState extends State<WidgetGallery> {
               children: [
                 Expanded(
                   child: Text(
-                    'Add widget',
+                    widget.goals ? 'Add goal' : 'Add widget',
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Close widget gallery',
+                  tooltip: widget.goals
+                      ? 'Close goal gallery'
+                      : 'Close widget gallery',
                   onPressed: busy ? null : () => Navigator.pop(context),
                   icon: const Icon(Icons.close),
                 ),
@@ -118,37 +123,24 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                   style: TextStyle(color: theme.colorScheme.error),
                 ),
               ),
-            Expanded(
+            Flexible(
               child: CustomScrollView(
+                shrinkWrap: OdinLayout.windows,
                 slivers: [
                   SliverToBoxAdapter(
                     child: Column(
                       spacing: 10,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        IntrinsicHeight(
-                          child: Row(
-                            spacing: 8,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: _action(
-                                  Icons.add,
-                                  'Create widget',
-                                  'Build your own chart or statistic',
-                                  widget.createWidget,
-                                ),
-                              ),
-                              Expanded(
-                                child: _action(
-                                  Icons.adjust,
-                                  'Create goal',
-                                  'Set a target and track your progress',
-                                  widget.createGoal,
-                                ),
-                              ),
-                            ],
-                          ),
+                        _action(
+                          widget.goals ? Icons.adjust : Icons.add,
+                          widget.goals
+                              ? 'Create custom goal'
+                              : 'Create custom analysis',
+                          widget.goals
+                              ? 'Build a goal from scratch'
+                              : 'Build your own statistics and charts',
+                          widget.createWidget,
                         ),
                         SegmentedButton<bool>(
                           style: ButtonStyle(
@@ -172,14 +164,16 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                             ),
                           ),
                           showSelectedIcon: false,
-                          segments: const [
+                          segments: [
                             ButtonSegment(
                               value: false,
                               label: Text('Templates'),
                             ),
                             ButtonSegment(
                               value: true,
-                              label: Text('My widgets'),
+                              label: Text(
+                                widget.goals ? 'My goals' : 'My widgets',
+                              ),
                             ),
                           ],
                           selected: {saved},
@@ -199,6 +193,8 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                                           MediaQuery.textScalerOf(context)
                                               .scale(1)
                                 ? 'Search templates'
+                                : widget.goals
+                                ? 'Search goals or trackers'
                                 : 'Search widgets or trackers',
                           ),
                         ),
@@ -215,8 +211,12 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         child: Text(
                           query.isNotEmpty
-                              ? 'No matching widgets.'
-                              : 'Widgets and goals you create appear here.',
+                              ? widget.goals
+                                    ? 'No matching goals.'
+                                    : 'No matching widgets.'
+                              : widget.goals
+                              ? 'Goals you create appear here.'
+                              : 'Widgets you create appear here.',
                         ),
                       ),
                     ),
@@ -233,11 +233,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
               borderRadius: BorderRadius.circular(10),
               side: const BorderSide(color: border),
             ),
-            child: SizedBox(
-              width: 720,
-              height: MediaQuery.sizeOf(context).height * .85,
-              child: content,
-            ),
+            child: SizedBox(width: 720, child: content),
           )
         : Dialog.fullscreen(child: content);
   }
@@ -267,7 +263,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
       );
 
   List<Widget> _templateRows(String query) {
-    final (:general, :active, :archived, :combined) = widget.templates();
+    final (:general, :active, :archived) = widget.templates();
     final searching = query.isNotEmpty;
     final visibleGeneral = searching
         ? general.where(
@@ -284,9 +280,6 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     final archivedRows = [
       if (searching || showArchived)
         for (final source in archived) ..._sourceRows(source, query),
-    ];
-    final combinedRows = [
-      for (final source in combined) ..._sourceRows(source, query),
     ];
     final allActiveVisible = moreActive || active.length <= 3;
     return [
@@ -326,10 +319,6 @@ class _WidgetGalleryState extends State<WidgetGallery> {
             showArchived = false;
           }),
         ),
-      if (combinedRows.isNotEmpty) ...[
-        _heading('Combined sources'),
-        ...combinedRows,
-      ],
     ];
   }
 
@@ -463,7 +452,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                   : 44,
               child: Tooltip(
                 message: entry.added
-                    ? 'Remove from Insights'
+                    ? 'Remove from Statistics'
                     : 'Add ${entry.name}',
                 child: OutlinedButton(
                   onPressed: busy ? null : () => run(entry.toggle),

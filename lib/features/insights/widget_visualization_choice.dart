@@ -8,14 +8,10 @@ extension WidgetViewHint on WidgetView {
     WidgetView.metric => 'Show one calculated value.',
     WidgetView.line => 'See how a value changes over time.',
     WidgetView.bar => 'Compare values across days, weeks or months.',
-    WidgetView.cumulative => 'See how your total grows over time.',
     WidgetView.board => 'See daily activity across a long period.',
-    WidgetView.heatmap => 'Explore daily values in a calendar.',
     WidgetView.distribution => 'See how frequently different values occur.',
     WidgetView.comparison =>
       'Compare statistics with the previous comparable period.',
-    WidgetView.history => 'View individual recorded values.',
-    WidgetView.journal => 'Read recorded text entries.',
     WidgetView.goal => 'Track progress towards a target.',
   };
 }
@@ -30,60 +26,69 @@ class WidgetVisualizationChoice extends StatelessWidget {
 
   final WidgetView view;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
-    return Semantics(
-      selected: selected,
-      child: OutlinedButton(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          foregroundColor: selected
-              ? accent
-              : Theme.of(context).colorScheme.onSurface,
-          backgroundColor: selected
-              ? Color.alphaBlend(accent.withValues(alpha: .12), raised)
-              : raised,
-          side: BorderSide(color: selected ? accent : border),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 5,
-          children: [
-            ExcludeSemantics(
-              child: SizedBox(
-                height: 34,
-                width: double.infinity,
-                child: view == WidgetView.metric
-                    ? Center(
-                        child: Text(
-                          '128',
-                          style: TextStyle(
-                            color: accent,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
+    final accent = onTap == null
+        ? secondary.withValues(alpha: .55)
+        : Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: onTap == null
+          ? "${view.label} is unavailable for this source"
+          : view.hint,
+      child: Semantics(
+        selected: selected,
+        child: OutlinedButton(
+          onPressed: onTap,
+          style: OutlinedButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            foregroundColor: selected
+                ? accent
+                : Theme.of(context).colorScheme.onSurface,
+            backgroundColor: selected
+                ? Color.alphaBlend(accent.withValues(alpha: .12), raised)
+                : raised,
+            side: BorderSide(color: selected ? accent : border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              ExcludeSemantics(
+                child: SizedBox(
+                  height: 34,
+                  width: double.infinity,
+                  child: view == WidgetView.metric
+                      ? Center(
+                          child: Text(
+                            '128',
+                            style: TextStyle(
+                              color: accent,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                      )
-                    : CustomPaint(painter: _Schematic(view, accent)),
+                        )
+                      : CustomPaint(painter: _Schematic(view, accent)),
+                ),
               ),
-            ),
-            Container(
-              constraints: BoxConstraints(
-                minHeight: MediaQuery.textScalerOf(context).scale(12) * 2.4,
+              Container(
+                constraints: BoxConstraints(
+                  minHeight: MediaQuery.textScalerOf(context).scale(12) * 2.4,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  view.label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, height: 1.2),
+                ),
               ),
-              alignment: Alignment.center,
-              child: Text(
-                view.label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12, height: 1.2),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -102,7 +107,6 @@ class _Schematic extends CustomPainter {
     final paint = Paint()..color = accent;
     switch (view) {
       case WidgetView.line:
-      case WidgetView.cumulative:
         final values = view == WidgetView.line
             ? [.75, .42, .62, .2, .48, .12, .29]
             : [.88, .75, .63, .5, .31, .23, .1];
@@ -145,7 +149,6 @@ class _Schematic extends CustomPainter {
           );
         }
       case WidgetView.board:
-      case WidgetView.heatmap:
         final columns = view == WidgetView.board ? 12 : 7;
         final cell = (width / columns).clamp(0.0, height / 5);
         for (var index = 0; index < columns * 5; index++) {
@@ -166,14 +169,8 @@ class _Schematic extends CustomPainter {
             paint..color = accent.withValues(alpha: shade),
           );
         }
-      case WidgetView.history:
       case WidgetView.comparison:
-      case WidgetView.journal:
-        final columns = switch (view) {
-          WidgetView.comparison => 3,
-          WidgetView.history => 2,
-          _ => 1,
-        };
+        const columns = 3;
         for (var row = 0; row < 4; row++) {
           for (var column = 0; column < columns; column++) {
             canvas.drawRRect(

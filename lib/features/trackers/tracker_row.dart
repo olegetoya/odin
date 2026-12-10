@@ -181,7 +181,6 @@ class TrackerRow extends StatelessWidget {
         TrackerKind.time => 103.0,
         TrackerKind.rating => 58.0,
         TrackerKind.duration => 78.0,
-        TrackerKind.text => 228.0,
         _ => 148.0,
       };
       // Reserve space for the title, icon and both possible trailing actions.
@@ -196,11 +195,7 @@ class TrackerRow extends StatelessWidget {
           kind == TrackerKind.rating || kind == TrackerKind.duration;
       final modal =
           (kind == TrackerKind.counter && onToday && !fits) ||
-          (kind == TrackerKind.text && OdinLayout.windows && !fits) ||
-          (compact &&
-              !hasProgress &&
-              kind != TrackerKind.time &&
-              (kind == TrackerKind.text || !fits));
+          (compact && !hasProgress && kind != TrackerKind.time && !fits);
       Widget openInput() => ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 105),
         child: TextButton(

@@ -173,25 +173,14 @@ class PinnedStatistics extends StatefulWidget {
 
 class _PinnedStatisticsState extends State<PinnedStatistics> {
   late Future<
-    ({
-      List<ChartPin> pins,
-      List<AnalyticsWidgetDefinition> definitions,
-      List<ComputedSource> computed,
-    })
+    ({List<ChartPin> pins, List<AnalyticsWidgetDefinition> definitions})
   >
   loading = _load();
 
-  Future<
-    ({
-      List<ChartPin> pins,
-      List<AnalyticsWidgetDefinition> definitions,
-      List<ComputedSource> computed,
-    })
-  >
+  Future<({List<ChartPin> pins, List<AnalyticsWidgetDefinition> definitions})>
   _load() async => (
     pins: await widget.config.pins(),
     definitions: await widget.config.definitions(),
-    computed: await widget.config.computedSources(),
   );
 
   bool _onPlatform(ChartPin pin) =>
@@ -240,15 +229,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
                 context,
                 pin,
                 definitions,
-                snapshot.data?.computed ?? const [],
-                widget.editing
-                    ? _actions(
-                        pins,
-                        index,
-                        definitions,
-                        snapshot.data?.computed ?? const [],
-                      )
-                    : null,
+                widget.editing ? _actions(pins, index, definitions) : null,
               ),
             ),
       ]);
@@ -273,7 +254,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     BuildContext context,
     ChartPin pin,
     List<AnalyticsWidgetDefinition> definitions,
-    List<ComputedSource> computed,
     Widget? actions,
   ) {
     final stats = widget.statistics;
@@ -314,7 +294,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
         placementRange: pin.range,
         actions: actions,
         openDay: widget.openDay,
-        computed: computed,
       );
     }
     final title =
@@ -355,9 +334,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           TrackerKind.weekly =>
             '${data.weeks.where((w) => w.eligible && w.count >= w.target).length} goals met',
           TrackerKind.daily => percent(fraction(data.positive, data.eligible)),
-          TrackerKind.time ||
-          TrackerKind.text => '${data.entries.length} recorded values',
-          _ =>
+          TrackerKind.time || _ =>
             data.average == null
                 ? 'N/A'
                 : '${shortNumber(data.average!)} ${tracker.unit.label}',
@@ -402,7 +379,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
         : switch (pin.chart) {
             ChartKind.line => WidgetView.line,
             ChartKind.bar => WidgetView.bar,
-            ChartKind.cumulative => WidgetView.cumulative,
+            ChartKind.cumulative => WidgetView.line,
             ChartKind.histogram => WidgetView.distribution,
           };
     final resolved = resolveWidgetSource(stats, source);
@@ -449,7 +426,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
   Future<void> _editPinnedWidget(
     ChartPin pin,
     AnalyticsWidgetDefinition definition,
-    List<ComputedSource> computed,
   ) async {
     final stats = widget.statistics;
     final edit = await editAnalyticsWidget(
@@ -461,9 +437,8 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       todayPin: pin,
       fixedPresetCalculation: isCanonicalWidgetPreset(
         definition,
-        resolveWidgetSource(stats, definition.sourceId, computed),
+        resolveWidgetSource(stats, definition.sourceId),
       ),
-      computed: computed,
     );
     if (!mounted || edit == null) return;
     setState(() => busy = true);
@@ -485,7 +460,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     List<ChartPin> pins,
     int index,
     List<AnalyticsWidgetDefinition> definitions,
-    List<ComputedSource> computed,
   ) {
     final pin = pins[index];
     final definition = _definition(pin, definitions);
@@ -547,7 +521,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
             next[later] = pin;
             next[index] = pins[later];
           case 'settings':
-            await _editPinnedWidget(pin, definition!, computed);
+            await _editPinnedWidget(pin, definition!);
             return;
           case 'repair':
             await _editLegacyPin(pin);

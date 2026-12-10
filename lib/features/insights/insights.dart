@@ -16,7 +16,6 @@ import 'analytics_widget.dart';
 import 'analytics_widget_card.dart';
 import 'analytics_widget_editor.dart';
 import 'charts.dart';
-import 'computed_source_editor.dart';
 import 'statistics.dart';
 import 'widget_gallery.dart';
 import 'widget_presets.dart';
@@ -71,7 +70,6 @@ class _InsightsPageState extends State<InsightsPage> {
   ];
   NavigatorState? galleryNavigator;
   List<ChartPin> pins = [];
-  List<ComputedSource> computed = [];
   late Future<void> widgetLoading = _loadWidgets();
 
   Future<void> _loadWidgets() async {
@@ -81,7 +79,6 @@ class _InsightsPageState extends State<InsightsPage> {
       storedHidden,
       storedDefinitions,
       storedPins,
-      storedComputed,
       storedOrder,
       legacy,
     ) = await (
@@ -89,7 +86,6 @@ class _InsightsPageState extends State<InsightsPage> {
       config.hiddenPanels(windows),
       config.definitions(),
       config.pins(),
-      config.computedSources(),
       config.overviewOrder(windows),
       config.hasLegacyOverview(),
     ).wait;
@@ -99,7 +95,6 @@ class _InsightsPageState extends State<InsightsPage> {
       hiddenPanels = storedHidden;
       definitions = storedDefinitions;
       pins = storedPins;
-      computed = storedComputed;
       order = storedOrder;
       hasLegacy = legacy;
     });
@@ -142,7 +137,7 @@ class _InsightsPageState extends State<InsightsPage> {
                   children: [
                     if (draft == null)
                       IconButton(
-                        tooltip: 'Customize Insights',
+                        tooltip: 'Customize Statistics',
                         icon: const Icon(Icons.tune),
                         onPressed: saving ? null : _customize,
                       ),
@@ -375,7 +370,7 @@ class _InsightsPageState extends State<InsightsPage> {
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text('Using your previous Insights layout.'),
+                const Text('Using your previous Statistics layout.'),
                 TextButton(
                   onPressed: saving
                       ? null
@@ -472,7 +467,6 @@ class _InsightsPageState extends State<InsightsPage> {
             templates: () => _templateEntries(current, data),
             savedWidgets: _savedEntries,
             createWidget: _editWidget,
-            createGoal: () => _editWidget(view: WidgetView.goal),
           );
         },
       );
@@ -489,7 +483,7 @@ class _InsightsPageState extends State<InsightsPage> {
         (
           name: _definitionTitle(definition),
           description: [
-            resolveWidgetSource(stats, definition.sourceId, computed)?.title ??
+            resolveWidgetSource(stats, definition.sourceId)?.title ??
                 'Source unavailable',
             definition.view.label,
             definition.period == StatsPeriod.custom && definition.range != null
@@ -591,34 +585,13 @@ class _InsightsPageState extends State<InsightsPage> {
         for (final tracker in trackers)
           if (tracker.archived != null) trackerSource(tracker),
       ],
-      combined: [
-        for (final item in computed)
-          (
-            id: item.sourceId,
-            name: item.title,
-            description: item.operands(stats) == null
-                ? 'Source trackers unavailable'
-                : item.operation.label,
-            icon: TrackerIcon.sigma,
-            archived: false,
-            available: item.operands(stats) != null,
-            presets: () {
-              final source = resolveWidgetSource(
-                stats,
-                item.sourceId,
-                computed,
-              );
-              return source == null ? [] : _sourceTemplates(source);
-            },
-          ),
-      ],
     );
   }
 
   bool _isCanonicalPreset(AnalyticsWidgetDefinition definition) =>
       isCanonicalWidgetPreset(
         definition,
-        resolveWidgetSource(stats, definition.sourceId, computed),
+        resolveWidgetSource(stats, definition.sourceId),
       );
 
   List<GalleryEntry> _sourceTemplates(WidgetSource source) => [
@@ -688,9 +661,8 @@ class _InsightsPageState extends State<InsightsPage> {
   IconData _galleryIcon(WidgetView view) => switch (view) {
     WidgetView.metric => Icons.pin_outlined,
     WidgetView.bar || WidgetView.distribution => Icons.bar_chart,
-    WidgetView.board || WidgetView.heatmap => Icons.grid_on,
-    WidgetView.journal => Icons.notes,
-    WidgetView.comparison || WidgetView.history => Icons.table_chart_outlined,
+    WidgetView.board => Icons.grid_on,
+    WidgetView.comparison => Icons.table_chart_outlined,
     WidgetView.goal => Icons.adjust,
     _ => Icons.show_chart,
   };
@@ -745,26 +717,8 @@ class _InsightsPageState extends State<InsightsPage> {
     }
   }
 
-  Future<ComputedSource?> _saveCombined([ComputedSource? existing]) async {
-    final result = await createComputedSource(
-      context,
-      stats,
-      span,
-      existing: existing,
-    );
-    if (!mounted || result == null) return null;
-    try {
-      await config.addComputedSource(result);
-      if (mounted) await (widgetLoading = _loadWidgets());
-      return result;
-    } catch (_) {
-      _error('Could not save combined source.');
-      return null;
-    }
-  }
-
-  String _definitionTitle(AnalyticsWidgetDefinition definition) => definition
-      .displayTitle(resolveWidgetSource(stats, definition.sourceId, computed));
+  String _definitionTitle(AnalyticsWidgetDefinition definition) =>
+      definition.displayTitle(resolveWidgetSource(stats, definition.sourceId));
 
   Future<void> _editWidget({
     String? sourceId,
@@ -787,9 +741,6 @@ class _InsightsPageState extends State<InsightsPage> {
       placement: placement,
       fixedPresetCalculation: existing == null || _isCanonicalPreset(existing),
       directPin: directPin,
-      computed: computed,
-      editCombined: _saveCombined,
-      removeCombined: _removeCombined,
     );
     if (!mounted || edit == null) return;
     final definition = edit.definition;
@@ -1025,7 +976,6 @@ class _InsightsPageState extends State<InsightsPage> {
             placementPeriod: placement.period,
             placementRange: placement.range,
             followsPage: placement.followPage,
-            computed: computed,
             actions: menu,
             openDay: widget.openDay,
           );
@@ -1146,7 +1096,6 @@ class _InsightsPageState extends State<InsightsPage> {
                   placementPeriod: placement.period,
                   placementRange: placement.range,
                   followsPage: placement.followPage,
-                  computed: computed,
                   openDay: (date) {
                     Navigator.pop(context);
                     widget.openDay(date);
@@ -1634,35 +1583,4 @@ class _InsightsPageState extends State<InsightsPage> {
     ],
     onChanged: (id) => setState(() => trackerId = id),
   );
-
-  Future<bool> _removeCombined(ComputedSource source) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Remove combined source?'),
-        content: const Text(
-          'Widgets using this source will show Source unavailable.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return false;
-    try {
-      await config.removeComputedSource(source.id);
-      if (mounted) await (widgetLoading = _loadWidgets());
-      return true;
-    } catch (_) {
-      _error('Could not remove combined source.');
-      return false;
-    }
-  }
 }

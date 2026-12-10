@@ -75,6 +75,7 @@ class DataChart extends StatefulWidget {
     this.selectionScope,
     this.stepSeries = const {},
     this.fixedScale,
+    this.movingSeries,
     super.key,
   });
 
@@ -86,6 +87,7 @@ class DataChart extends StatefulWidget {
   final bool compact, integralScale;
   final Object? selectionScope;
   final Set<int> stepSeries;
+  final int? movingSeries;
   final (double, double)? fixedScale;
 
   @override
@@ -95,6 +97,54 @@ class DataChart extends StatefulWidget {
 String shortNumber(double number) => number == number.roundToDouble()
     ? number.toStringAsFixed(0)
     : number.toStringAsFixed(2);
+
+List<Color> chartColors(
+  Color accent,
+  int count, {
+  Set<int> limit = const {},
+  int? moving,
+}) {
+  const neutral = Color(0xff949ba5);
+  const candidates = [
+    Color(0xffe6ad49),
+    Color(0xff53d5e6),
+    Color(0xffe891bb),
+    Color(0xffad9def),
+    Color(0xff76d090),
+    Color(0xff6598f2),
+  ];
+  double distance(Color a, Color b) => math.sqrt(
+    math.pow(a.r - b.r, 2) + math.pow(a.g - b.g, 2) + math.pow(a.b - b.b, 2),
+  );
+  final reserved = [accent, if (limit.isNotEmpty) neutral];
+  Color choose() {
+    final color = candidates.firstWhere(
+      (color) => reserved.every((existing) => distance(color, existing) > .26),
+      orElse: () => candidates.reduce(
+        (a, b) =>
+            reserved.map((color) => distance(a, color)).reduce(math.min) >
+                reserved.map((color) => distance(b, color)).reduce(math.min)
+            ? a
+            : b,
+      ),
+    );
+    reserved.add(color);
+    return color;
+  }
+
+  final movingColor = moving == null ? null : choose();
+  return [
+    for (var i = 0; i < count; i++)
+      if (i == 0)
+        accent
+      else if (limit.contains(i))
+        neutral
+      else if (i == moving)
+        movingColor!
+      else
+        choose(),
+  ];
+}
 
 class _DataChartState extends State<DataChart> {
   int? selected;
@@ -235,12 +285,12 @@ class _DataChartState extends State<DataChart> {
       return const Text('No recorded values for this period.');
     }
     final accent = Theme.of(context).colorScheme.primary;
-    final colors = [
+    final colors = chartColors(
       accent,
-      const Color(0xffaebfdf),
-      const Color(0xffe6ad49),
-      const Color(0xffdb9bc1),
-    ];
+      widget.series.length,
+      limit: widget.stepSeries,
+      moving: widget.movingSeries,
+    );
     final low = values.reduce(math.min);
     final high = values.reduce(math.max);
     final bars =
@@ -309,6 +359,7 @@ class _DataChartState extends State<DataChart> {
                           display,
                           steps,
                           widget.stepSeries,
+                          widget.movingSeries,
                         ),
                       ),
                     ),
@@ -522,6 +573,7 @@ class _ChartPaint extends CustomPainter {
     this.format,
     this.steps,
     this.stepSeries,
+    this.movingSeries,
   );
   final List<ChartSeries> series;
   final double min, max;
@@ -529,6 +581,7 @@ class _ChartPaint extends CustomPainter {
   final bool bars;
   final int steps;
   final Set<int> stepSeries;
+  final int? movingSeries;
   final int? selected;
   final String Function(double) format;
 
@@ -585,14 +638,17 @@ class _ChartPaint extends CustomPainter {
         ..strokeWidth = 1.8;
       final color = paint.color;
       final step = stepSeries.contains(seriesIndex);
+      final moving = movingSeries == seriesIndex;
       void dashed(Offset from, Offset to) {
         final delta = to - from;
         final length = delta.distance;
         if (length == 0) return;
-        for (var start = 0.0; start < length; start += 8) {
+        for (var start = 0.0; start < length; start += moving ? 15 : 6) {
           canvas.drawLine(
             from + delta * (start / length),
-            from + delta * (math.min(start + 5, length) / length),
+            from +
+                delta *
+                    (math.min(start + (moving ? 10 : 2.5), length) / length),
             paint,
           );
         }
@@ -632,7 +688,13 @@ class _ChartPaint extends CustomPainter {
           if (selected == i || isolated) canvas.drawCircle(point, 3, paint);
           last = point;
         } else {
-          if (last != null) canvas.drawLine(last, point, paint);
+          if (last != null) {
+            if (moving) {
+              dashed(last, point);
+            } else {
+              canvas.drawLine(last, point, paint);
+            }
+          }
           canvas.drawCircle(
             point,
             selected == i
