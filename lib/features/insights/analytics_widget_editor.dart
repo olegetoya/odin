@@ -34,6 +34,7 @@ Future<WidgetEdit?> editAnalyticsWidget(
   StatsPeriod insightsPeriod, {
   String? sourceId,
   ChartKind? chart,
+  WidgetView? initialView,
   AnalyticsWidgetDefinition? existing,
   bool directPin = false,
   List<ComputedSource> computed = const [],
@@ -45,6 +46,7 @@ Future<WidgetEdit?> editAnalyticsWidget(
     insightsPeriod,
     sourceId,
     chart,
+    initialView,
     existing,
     directPin,
     computed,
@@ -58,6 +60,7 @@ class _WidgetEditor extends StatefulWidget {
     this.insightsPeriod,
     this.sourceId,
     this.chart,
+    this.initialView,
     this.existing,
     this.directPin,
     this.computed,
@@ -67,6 +70,7 @@ class _WidgetEditor extends StatefulWidget {
   final StatsPeriod insightsPeriod;
   final String? sourceId;
   final ChartKind? chart;
+  final WidgetView? initialView;
   final AnalyticsWidgetDefinition? existing;
   final bool directPin;
   final List<ComputedSource> computed;
@@ -92,10 +96,16 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   ];
   late final originalSource = widget.existing?.sourceId ?? widget.sourceId;
   late WidgetSource? source = originalSource == null
-      ? sources.first
+      ? sources.firstWhere(
+          (item) =>
+              widget.initialView == null ||
+              item.views.contains(widget.initialView),
+          orElse: () => sources.first,
+        )
       : sources.where((s) => s.id == originalSource).firstOrNull;
   late WidgetView view =
       widget.existing?.view ??
+      widget.initialView ??
       switch (widget.chart) {
         ChartKind.line => WidgetView.line,
         ChartKind.bar => WidgetView.bar,

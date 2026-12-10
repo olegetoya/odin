@@ -12,7 +12,6 @@ import '../today/dashboard.dart';
 import '../today/dashboard_grid.dart';
 import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
-import '../trackers/tracker_icon_picker.dart';
 import 'analytics_config.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
@@ -22,14 +21,7 @@ import 'charts.dart';
 import 'computed_source_editor.dart';
 import 'pin_editor.dart';
 import 'statistics.dart';
-
-enum _Tab {
-  overview('Overview'),
-  explore('Explore');
-
-  const _Tab(this.label);
-  final String label;
-}
+import 'widget_gallery.dart';
 
 enum _Heat {
   completion('Task completion'),
@@ -70,6 +62,13 @@ class _InsightsPageState extends State<InsightsPage> {
   bool hasLegacy = false;
   List<WidgetPlacement> placements = [];
   List<AnalyticsWidgetDefinition> definitions = [];
+  final draftDefinitions = <AnalyticsWidgetDefinition>[];
+  Iterable<AnalyticsWidgetDefinition> get allDefinitions => [
+    ...definitions,
+    ...draftDefinitions,
+  ];
+  StateSetter? refreshSource;
+  NavigatorState? galleryNavigator;
   List<ChartPin> pins = [];
   List<ComputedSource> computed = [];
   late Future<void> widgetLoading = _loadWidgets();
@@ -105,11 +104,8 @@ class _InsightsPageState extends State<InsightsPage> {
   StatsPeriod period = StatsPeriod.last30;
   DateTime? selectedAnchor;
   DateTime get anchor => selectedAnchor ?? stats.today;
-  String? source;
-  String search = '';
   bool allHabits = false;
   DateSpan? custom;
-  _Tab tab = _Tab.overview;
   _Heat metric = _Heat.completion;
   String? trackerId, compareId;
   ChartKind? chartKind;
@@ -125,62 +121,10 @@ class _InsightsPageState extends State<InsightsPage> {
 
   @override
   Widget build(BuildContext context) {
-    // Load shared definitions even when Explore is opened first.
-    final widgetData = widgetLoading;
     final range = span;
-    final data = stats.totals(range);
     return LayoutBuilder(
       builder: (context, box) {
         final wide = OdinLayout.windows && box.maxWidth >= 770;
-        final tabs = Wrap(
-          spacing: 12,
-          children: [
-            for (final item in _Tab.values)
-              Semantics(
-                selected: tab == item,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: tab == item
-                            ? Theme.of(context).colorScheme.primary
-                            : Colors.transparent,
-                        width: 2,
-                      ),
-                    ),
-                  ),
-                  child: TextButton(
-                    onPressed: saving
-                        ? null
-                        : () => setState(() {
-                            tab = item;
-                            draft = null;
-                            draftPlacements = null;
-                            draftOrder = null;
-                          }),
-                    child: Text(
-                      item.label,
-                      style: TextStyle(color: tab == item ? null : secondary),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-        final actions = tab == _Tab.overview && draft == null
-            ? [
-                IconButton(
-                  tooltip: 'Customize Insights',
-                  icon: const Icon(Icons.tune),
-                  onPressed: saving ? null : _customize,
-                ),
-                IconButton(
-                  tooltip: 'Add widget',
-                  icon: const Icon(Icons.add),
-                  onPressed: saving ? null : _addWidget,
-                ),
-              ]
-            : <Widget>[];
         return Column(
           spacing: OdinLayout.gap,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -190,26 +134,22 @@ class _InsightsPageState extends State<InsightsPage> {
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                tabs,
-                Wrap(
-                  spacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (wide)
-                      SizedBox(width: 248, child: _periodControl(range)),
-                    ...actions,
-                  ],
+                if (wide) SizedBox(width: 248, child: _periodControl(range)),
+                if (draft == null)
+                  IconButton(
+                    tooltip: 'Customize Insights',
+                    icon: const Icon(Icons.tune),
+                    onPressed: saving ? null : _customize,
+                  ),
+                OutlinedButton.icon(
+                  onPressed: saving ? null : _addWidget,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add widget'),
                 ),
               ],
             ),
-            if (!wide && tab == _Tab.overview) _periodControl(range),
-            if (tab == _Tab.overview)
-              _overview(data)
-            else
-              FutureBuilder(
-                future: widgetData,
-                builder: (context, result) => _explore(data, wide),
-              ),
+            if (!wide) _periodControl(range),
+            _overview(stats.totals(range)),
           ],
         );
       },
@@ -221,7 +161,7 @@ class _InsightsPageState extends State<InsightsPage> {
     try {
       final current = saved ?? (await loading).tiles;
       await widgetLoading;
-      if (mounted && tab == _Tab.overview) {
+      if (mounted && draft == null) {
         setState(() {
           draft = [...current];
           draftPlacements = [...placements];
@@ -371,10 +311,6 @@ class _InsightsPageState extends State<InsightsPage> {
               spacing: 8,
               children: [
                 TextButton(
-                  onPressed: saving ? null : _addWidget,
-                  child: const Text('Add widget'),
-                ),
-                TextButton(
                   onPressed: saving
                       ? null
                       : () => setState(() {
@@ -389,6 +325,7 @@ class _InsightsPageState extends State<InsightsPage> {
                       ? null
                       : () => setState(() {
                           draft = null;
+                          draftDefinitions.clear();
                           draftPlacements = null;
                           draftOrder = null;
                         }),
@@ -442,18 +379,6 @@ class _InsightsPageState extends State<InsightsPage> {
               ],
             ),
           _overviewGrid(tiles, data),
-          if (draft == null)
-            OutlinedButton.icon(
-              onPressed: saving ? null : _addWidget,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(44),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              icon: const Icon(Icons.add),
-              label: const Text('Add widget'),
-            ),
         ],
       );
     },
@@ -517,79 +442,360 @@ class _InsightsPageState extends State<InsightsPage> {
   }
 
   Future<void> _addWidget() async {
-    if (saving) return;
+    if (saving || galleryNavigator != null) return;
     try {
       final current = saved ?? (await loading).tiles;
       await widgetLoading;
-      if (!mounted) return;
-      final choices = AnalyticsPanel.values.where(
-        (panel) =>
-            !(draft ?? current).any((tile) => tile.panel == panel) &&
-            (panel != AnalyticsPanel.reports ||
-                _hasReports(stats.totals(span))),
-      );
-      final stored = definitions.where(
-        (definition) => !(draftPlacements ?? placements).any(
-          (p) => p.id == definition.id && !p.hidden,
-        ),
-      );
-      final result = await showDialog<Object>(
+      if (!mounted || galleryNavigator != null) return;
+      final data = stats.totals(span);
+      await showDialog<void>(
         context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('Add widget'),
-          children: [
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, 'create'),
-              child: const Text('Create widget'),
-            ),
-            if (stored.isNotEmpty)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(24, 12, 24, 4),
-                child: Text('Saved widgets'),
-              ),
-            for (final definition in stored)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, definition),
-                child: Text(_definitionTitle(definition)),
-              ),
-            if (choices.isNotEmpty)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(24, 12, 24, 4),
-                child: Text('Ready to add'),
-              ),
-            for (final panel in choices)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, panel),
-                child: Text(panel.label),
-              ),
-          ],
-        ),
+        barrierDismissible: false,
+        builder: (context) {
+          galleryNavigator = Navigator.of(context);
+          return WidgetGallery(
+            entries: (savedView) => savedView
+                ? {'': _savedEntries()}
+                : _templateEntries(current, data),
+            createWidget: _editWidget,
+            createGoal: () => _editWidget(view: WidgetView.goal),
+            manageSources: _manageComputed,
+          );
+        },
       );
-      if (!mounted || result == null) return;
-      if (result == 'create') {
-        await _editWidget();
-      } else if (result is AnalyticsWidgetDefinition) {
-        final next = [...(draftPlacements ?? placements)];
-        final index = next.indexWhere((p) => p.id == result.id);
-        if (index >= 0) {
-          next[index] = next[index].copyWith(hidden: false);
-        } else {
-          next.add(WidgetPlacement.forDefinition(result));
-        }
-        await _changePlacements(next);
-      } else if (result is AnalyticsPanel) {
-        final editing = draft != null;
-        setState(
-          () => draft = [
-            ...(draft ?? current),
-            (panel: result, width: PanelWidth.single),
-          ],
-        );
-        if (!editing) await _saveLayout();
-      }
     } catch (_) {
       _error('Could not open widget gallery.');
+    } finally {
+      galleryNavigator = null;
     }
+  }
+
+  List<GalleryEntry> _savedEntries() => [
+    for (final definition in allDefinitions)
+      if (!_isShown(definition.id))
+        (
+          name: _definitionTitle(definition),
+          description: [
+            resolveWidgetSource(stats, definition.sourceId, computed)?.title ??
+                'Source unavailable',
+            definition.view.label,
+            definition.period == StatsPeriod.custom && definition.range != null
+                ? spanLabel(context, definition.range!)
+                : definition.period?.label ?? 'Use page period',
+          ].join(' ? '),
+          icon: _galleryIcon(definition.view),
+          added: false,
+          add: () => _restoreWidget(definition),
+          open: () => _editWidget(existing: definition),
+        ),
+  ];
+
+  bool _isShown(String id) =>
+      (draftPlacements ?? placements).any((p) => p.id == id && !p.hidden);
+
+  Future<void> _restoreWidget(AnalyticsWidgetDefinition definition) async {
+    final current = draftPlacements ?? placements;
+    if (_isShown(definition.id)) return;
+    final next = [
+      for (final placement in current)
+        if (placement.id == definition.id)
+          placement.copyWith(hidden: false)
+        else
+          placement,
+      if (!current.any((p) => p.id == definition.id))
+        WidgetPlacement.forDefinition(definition),
+    ];
+    if (draftPlacements == null) {
+      await config.savePlacements(OdinLayout.windows, next);
+    }
+    if (!mounted) return;
+    setState(() {
+      if (draftPlacements != null) {
+        draftPlacements = next;
+      } else {
+        placements = next;
+      }
+    });
+  }
+
+  Map<String, List<GalleryEntry>> _templateEntries(
+    List<AnalyticsTile> current,
+    PeriodStatistics data,
+  ) {
+    final layout = draft ?? saved ?? current;
+    final panels = <GalleryEntry>[
+      for (final panel in AnalyticsPanel.values)
+        if (panel != AnalyticsPanel.reports || _hasReports(data))
+          (
+            name: switch (panel) {
+              AnalyticsPanel.board => 'Activity Board',
+              AnalyticsPanel.trend => 'Task trend',
+              AnalyticsPanel.completedTrend => 'Completed tasks (trend)',
+              _ => panel.label,
+            },
+            description: switch (panel) {
+              AnalyticsPanel.metrics =>
+                'Task, habit and daily performance statistics',
+              AnalyticsPanel.board => 'Daily activity and recorded values',
+              AnalyticsPanel.trend => 'Task completion over time',
+              AnalyticsPanel.goals => 'Weekly habit goals and completion',
+              AnalyticsPanel.observations => 'Patterns in recorded activity',
+              AnalyticsPanel.completion =>
+                'Percentage of planned tasks completed',
+              AnalyticsPanel.completed => 'Number of tasks completed',
+              AnalyticsPanel.adherence => 'Daily marks and weekly habit goals',
+              AnalyticsPanel.perfect => 'Number of perfect days',
+              AnalyticsPanel.completedTrend => 'Completed tasks over time',
+              AnalyticsPanel.performance => 'Performance by habit',
+              AnalyticsPanel.coverage => 'Days with recorded data',
+              AnalyticsPanel.reports => 'Consistency of completed reports',
+            },
+            icon: panel == AnalyticsPanel.board
+                ? Icons.grid_on
+                : panel == AnalyticsPanel.trend ||
+                      panel == AnalyticsPanel.completedTrend
+                ? Icons.bar_chart
+                : Icons.analytics_outlined,
+            added: layout.any((tile) => tile.panel == panel),
+            add: () => _addPanel(layout, panel),
+            open: null,
+          ),
+    ];
+    return {
+      'Tasks & habits': [
+        for (final panel in [
+          AnalyticsPanel.completion,
+          AnalyticsPanel.completedTrend,
+          AnalyticsPanel.board,
+          AnalyticsPanel.performance,
+          AnalyticsPanel.completed,
+          AnalyticsPanel.adherence,
+          AnalyticsPanel.goals,
+          AnalyticsPanel.trend,
+        ])
+          panels[panel.index],
+        _sourceDetails(
+          'Tasks',
+          'Task statistics and history',
+          Icons.task_alt,
+          'tasks',
+        ),
+        _sourceDetails(
+          'Habits',
+          'Habit statistics and goals',
+          Icons.check_circle_outline,
+          'habits',
+        ),
+        _sourceDetails(
+          'Daily performance',
+          'Perfect days, reports and activity history',
+          Icons.today,
+          'daily',
+        ),
+      ],
+      'Your trackers': [
+        for (final tracker in trackers.where((item) => item.archived == null))
+          ..._sourceTemplates(WidgetSource.tracker(tracker)),
+      ],
+      'Combined sources': [
+        for (final item in computed)
+          if (resolveWidgetSource(stats, item.sourceId, computed)
+              case final source?)
+            ..._sourceTemplates(source)
+          else
+            _sourceDetails(
+              item.title,
+              'Source trackers unavailable',
+              Icons.functions,
+              item.sourceId,
+            ),
+      ],
+      'Archived trackers': [
+        for (final tracker in trackers.where((item) => item.archived != null))
+          ..._sourceTemplates(WidgetSource.tracker(tracker)),
+      ],
+      'Reports & more': [
+        for (final panel in [
+          AnalyticsPanel.metrics,
+          AnalyticsPanel.perfect,
+          AnalyticsPanel.coverage,
+          AnalyticsPanel.observations,
+        ])
+          panels[panel.index],
+        if (_hasReports(data)) panels.last,
+      ],
+    };
+  }
+
+  GalleryEntry _sourceDetails(
+    String name,
+    String description,
+    IconData icon,
+    String id,
+  ) => (
+    name: name,
+    description: description,
+    icon: icon,
+    added: false,
+    add: null,
+    open: () => _browseSource(id, name),
+  );
+
+  Iterable<GalleryEntry> _sourceTemplates(WidgetSource source) sync* {
+    final kind = source.tracker?.kind;
+    final measure = switch (kind) {
+      TrackerKind.duration ||
+      TrackerKind.counter ||
+      null => WidgetMeasure.total,
+      TrackerKind.daily ||
+      TrackerKind.weekly ||
+      TrackerKind.boolean => WidgetMeasure.rate,
+      TrackerKind.limit => WidgetMeasure.limitRate,
+      TrackerKind.text => WidgetMeasure.count,
+      _ => WidgetMeasure.average,
+    };
+    final view = kind == TrackerKind.text
+        ? WidgetView.journal
+        : WidgetView.metric;
+    final description = switch (kind) {
+      TrackerKind.duration => 'Total recorded duration',
+      TrackerKind.time => 'Average recorded time',
+      TrackerKind.weekly => 'Share of weekly goals met',
+      TrackerKind.daily || TrackerKind.boolean => 'Completion rate',
+      TrackerKind.limit => 'Share of records within the limit',
+      TrackerKind.text => 'Read recorded entries',
+      TrackerKind.counter => 'Total recorded count',
+      null => 'Total across matched dates',
+      _ => 'Average of recorded values',
+    };
+    if (source.views.contains(view) &&
+        source.measures(view).contains(measure)) {
+      yield _preset(
+        source,
+        view,
+        measure,
+        view == WidgetView.journal
+            ? 'Journal'
+            : kind == TrackerKind.weekly
+            ? 'Weekly goals met'
+            : measure.label,
+        description,
+      );
+    }
+    if (kind == TrackerKind.duration || source.computed != null) {
+      yield _preset(
+        source,
+        WidgetView.bar,
+        WidgetMeasure.total,
+        'Trend',
+        'Recorded totals over time',
+      );
+    }
+    if (kind == TrackerKind.numeric || kind == TrackerKind.time) {
+      yield _preset(
+        source,
+        WidgetView.metric,
+        WidgetMeasure.latest,
+        'Latest',
+        'Latest recorded value',
+      );
+    }
+  }
+
+  GalleryEntry _preset(
+    WidgetSource source,
+    WidgetView view,
+    WidgetMeasure measure,
+    String label,
+    String description,
+  ) {
+    final name = '${source.title} ? $label';
+    final matching = allDefinitions
+        .where(
+          (item) =>
+              item.sourceId == source.id &&
+              item.view == view &&
+              item.measure == measure &&
+              item.period == null &&
+              item.grouping == WidgetGrouping.auto &&
+              item.compareTrackerId == null &&
+              item.rolling == null &&
+              !item.showLimit &&
+              !item.metricComparison,
+        )
+        .toList();
+    final restored = matching.firstOrNull;
+    return (
+      name: name,
+      description: source.tracker?.archived == null
+          ? description
+          : '$description ? Archived',
+      icon: _galleryIcon(view),
+      added: matching.any((item) => _isShown(item.id)),
+      add: () async {
+        if (restored != null) {
+          await _restoreWidget(restored);
+          return;
+        }
+        final definition = AnalyticsWidgetDefinition(
+          sourceId: source.id,
+          view: view,
+          measure: measure,
+          title: name,
+        );
+        if (draftPlacements != null) {
+          setState(() {
+            draftDefinitions.add(definition);
+            draftPlacements!.add(WidgetPlacement.forDefinition(definition));
+          });
+        } else {
+          await config.saveWidget(
+            definition,
+            placeOnWindows: OdinLayout.windows,
+          );
+          if (mounted) await (widgetLoading = _loadWidgets());
+        }
+      },
+      open: () => _browseSource(source.id, source.title),
+    );
+  }
+
+  IconData _galleryIcon(WidgetView view) => switch (view) {
+    WidgetView.metric => Icons.pin_outlined,
+    WidgetView.bar || WidgetView.distribution => Icons.bar_chart,
+    WidgetView.board || WidgetView.heatmap => Icons.grid_on,
+    WidgetView.journal => Icons.notes,
+    WidgetView.comparison || WidgetView.history => Icons.table_chart_outlined,
+    WidgetView.goal => Icons.adjust,
+    _ => Icons.show_chart,
+  };
+
+  Future<void> _addPanel(
+    List<AnalyticsTile> layout,
+    AnalyticsPanel panel,
+  ) async {
+    final next = [...layout, (panel: panel, width: PanelWidth.single)];
+    if (draft == null) await config.saveOverview(OdinLayout.windows, next);
+    if (!mounted) return;
+    setState(() {
+      if (draft != null) {
+        draft = next;
+      } else {
+        saved = next;
+      }
+    });
+  }
+
+  Future<void> _manageComputed([ComputedSource? existing]) async {
+    final result = await createComputedSource(
+      context,
+      stats,
+      span,
+      existing: existing,
+    );
+    if (!mounted || result == null) return;
+    await config.addComputedSource(result);
+    if (mounted) await (widgetLoading = _loadWidgets());
   }
 
   String _definitionTitle(AnalyticsWidgetDefinition definition) =>
@@ -601,6 +807,7 @@ class _InsightsPageState extends State<InsightsPage> {
   Future<void> _editWidget({
     String? sourceId,
     ChartKind? chart,
+    WidgetView? view,
     AnalyticsWidgetDefinition? existing,
     bool directPin = false,
   }) async {
@@ -612,6 +819,7 @@ class _InsightsPageState extends State<InsightsPage> {
       period,
       sourceId: sourceId,
       chart: chart,
+      initialView: view,
       existing: existing,
       directPin: directPin,
       computed: computed,
@@ -622,6 +830,13 @@ class _InsightsPageState extends State<InsightsPage> {
         ? await chooseWidgetPin(context, definition, stats, period, span)
         : null;
     if (!mounted || ((edit.alsoPin || directPin) && pin == null)) return;
+    final draftIndex = draftDefinitions.indexWhere(
+      (item) => item.id == definition.id,
+    );
+    if (draftIndex >= 0 && pin == null) {
+      setState(() => draftDefinitions[draftIndex] = definition);
+      return;
+    }
     await _writeWidgets(() async {
       final place = existing == null && !directPin;
       await config.saveWidget(
@@ -631,6 +846,7 @@ class _InsightsPageState extends State<InsightsPage> {
             : null,
         pin: pin,
       );
+      if (draftIndex >= 0) draftDefinitions.removeAt(draftIndex);
       if (place && draftPlacements != null) {
         draftPlacements!.add(WidgetPlacement.forDefinition(definition));
       }
@@ -799,7 +1015,7 @@ class _InsightsPageState extends State<InsightsPage> {
     int index,
   ) {
     final placement = current[index];
-    final definition = definitions
+    final definition = allDefinitions
         .where((item) => item.id == placement.id)
         .firstOrNull;
     final menu = definition == null
@@ -1050,6 +1266,11 @@ class _InsightsPageState extends State<InsightsPage> {
       await config.db.transaction(() async {
         await config.saveOverview(OdinLayout.windows, layout);
         if (nextPlacements case final next?) {
+          for (final definition in draftDefinitions) {
+            if (next.any((placement) => placement.id == definition.id)) {
+              await config.putDefinition(definition);
+            }
+          }
           await config.savePlacements(OdinLayout.windows, next);
           await config.saveOverviewOrder(OdinLayout.windows, nextOrder ?? []);
         }
@@ -1057,6 +1278,16 @@ class _InsightsPageState extends State<InsightsPage> {
       if (mounted) {
         setState(() {
           saved = layout;
+          if (nextPlacements != null) {
+            definitions = [
+              ...definitions,
+              ...draftDefinitions.where(
+                (item) =>
+                    nextPlacements.any((placement) => placement.id == item.id),
+              ),
+            ];
+          }
+          draftDefinitions.clear();
           draft = null;
           placements = nextPlacements ?? placements;
           if (nextOrder != null) order = nextOrder;
@@ -1338,7 +1569,7 @@ class _InsightsPageState extends State<InsightsPage> {
     ),
   );
 
-  Widget _board(PeriodStatistics data) {
+  Widget _board(PeriodStatistics data, {ValueChanged<DateTime>? openDay}) {
     final available = _Heat.values
         .where(
           (item) =>
@@ -1390,7 +1621,7 @@ class _InsightsPageState extends State<InsightsPage> {
         ActivityBoard(
           widget.facts.tasks,
           widget.today,
-          widget.openDay,
+          openDay ?? widget.openDay,
           end: end,
           visibleWeeks: weeks,
           legend:
@@ -1655,7 +1886,7 @@ class _InsightsPageState extends State<InsightsPage> {
           ),
         ),
     ],
-    onChanged: (id) => setState(() {
+    onChanged: (id) => (refreshSource ?? setState)(() {
       trackerId = id;
       chartKind = null;
       compareId = null;
@@ -1663,216 +1894,153 @@ class _InsightsPageState extends State<InsightsPage> {
     }),
   );
 
-  Widget _explore(PeriodStatistics data, bool wide) {
-    final selected = source ?? (wide ? 'tasks' : null);
-    final query = search.trim().toLowerCase();
-    final groups = [
-      (
-        'General statistics',
-        [
-          ('tasks', 'Tasks', TrackerIcon.check, null as Tracker?),
-          ('habits', 'Habits', TrackerIcon.target, null),
-          ('daily', 'Daily performance', TrackerIcon.calendar, null),
-        ],
-      ),
-      (
-        'Your trackers',
-        [
-          for (final archived in [false, true])
-            for (final item in trackers.where(
-              (item) => (item.archived != null) == archived,
-            ))
-              ('tracker:${item.id}', item.title, item.icon, item),
-        ],
-      ),
-      (
-        'Saved computed sources',
-        [
-          for (final item in computed)
-            (item.sourceId, item.title, TrackerIcon.sigma, null),
-        ],
-      ),
-    ];
-    final sources = groups.expand((group) => group.$2);
-    final list = Panel(
-      'Sources',
-      Column(
-        spacing: 8,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextFormField(
-            initialValue: search,
-            decoration: const InputDecoration(hintText: 'Search sources'),
-            onChanged: (value) => setState(() => search = value),
-          ),
-          for (final (group, entries) in groups)
-            if (entries.any(
-              (entry) => entry.$2.toLowerCase().contains(query),
-            )) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(group, style: const TextStyle(color: secondary)),
-              ),
-              for (final (id, name, icon, item) in entries)
-                if (name.toLowerCase().contains(query))
-                  ListTile(
-                    selected: wide && selected == id,
-                    selectedTileColor: Theme.of(context).colorScheme.primary
-                        .withValues(alpha: .1),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                    leading: TrackerGlyph(icon, size: 20),
-                    title: Text(name),
-                    subtitle: item == null
-                        ? null
-                        : Text(
-                            '${item.kind.label}${item.archived == null ? '' : ' · Archived'}',
-                          ),
-                    trailing: wide ? null : const Icon(Icons.chevron_right),
-                    onTap: () => setState(() {
-                      source = id;
-                      trackerId = item?.id;
-                      chartKind = null;
-                      compareId = null;
-                      rolling = null;
-                    }),
-                  ),
-            ],
-          TextButton.icon(
-            onPressed: saving
-                ? null
-                : () async {
-                    final result = await createComputedSource(
-                      context,
-                      stats,
-                      span,
-                    );
-                    if (!mounted || result == null) return;
-                    await _writeWidgets(() => config.addComputedSource(result));
-                    if (mounted &&
-                        computed.any((item) => item.id == result.id)) {
-                      setState(() {
-                        source = result.sourceId;
-                        chartKind = null;
-                      });
-                    }
-                  },
-            icon: const Icon(Icons.add),
-            label: const Text('Create computed source'),
-          ),
-          if (!sources.any((entry) => entry.$2.toLowerCase().contains(query)))
-            const Text('No matching sources.'),
-        ],
-      ),
-    );
-    if (selected == null) return list;
-    final label =
-        sources.where((entry) => entry.$1 == selected).firstOrNull?.$2 ??
-        'Source unavailable';
-    final editorSource = switch (selected) {
+  Future<void> _browseSource(String id, String label) async {
+    final previous = (trackerId, chartKind, rolling, compareId);
+    trackerId = id.startsWith('tracker:') ? id.substring(8) : null;
+    chartKind = null;
+    rolling = null;
+    compareId = null;
+    final editorSource = switch (id) {
       'tasks' => GeneralSource.tasks.id,
       'habits' => GeneralSource.habitRate.id,
       'daily' => GeneralSource.perfect.id,
-      _ => selected,
+      _ => id,
     };
-    final editorChart =
-        chartKind ??
-        switch (selected) {
-          'tasks' => ChartKind.bar,
-          'habits' || 'daily' => null,
-          _ when selected.startsWith('computed:') => ChartKind.line,
-          _ =>
-            tracker?.kind == TrackerKind.weekly
-                ? null
-                : tracker == null
-                ? null
-                : trackerCharts(tracker!).firstOrNull,
-        };
-    final detail = Column(
-      spacing: OdinLayout.gap,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (!wide)
-              IconButton(
-                tooltip: 'Back to sources',
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => setState(() => source = null),
-              ),
-            Text(label, style: Theme.of(context).textTheme.headlineSmall),
-          ],
-        ),
-        if (!wide) _periodControl(span),
-        Wrap(
-          spacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: saving
-                  ? null
-                  : () =>
-                        _editWidget(sourceId: editorSource, chart: editorChart),
-              icon: const Icon(Icons.add),
-              label: const Text('Create widget'),
-            ),
-            TextButton.icon(
-              onPressed: saving
-                  ? null
-                  : () => _editWidget(
-                      sourceId: editorSource,
-                      chart: editorChart,
-                      directPin: true,
+    try {
+      final date = await showDialog<DateTime>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) {
+            refreshSource = update;
+            final data = stats.totals(span);
+            final combined = computed
+                .where((item) => item.sourceId == id)
+                .firstOrNull;
+            return AlertDialog(
+              scrollable: true,
+              title: Text(label),
+              content: SizedBox(
+                width: OdinLayout.readingWidth,
+                child: Column(
+                  spacing: OdinLayout.gap,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(spanLabel(context, span)),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => _editWidget(
+                            sourceId: editorSource,
+                            chart: chartKind,
+                          ),
+                          child: const Text('Create widget'),
+                        ),
+                        TextButton(
+                          onPressed: () => _editWidget(
+                            sourceId: editorSource,
+                            chart: chartKind,
+                            directPin: true,
+                          ),
+                          child: const Text('Pin to Today'),
+                        ),
+                        if (combined != null) ...[
+                          TextButton(
+                            onPressed: () async {
+                              await _manageComputed(combined);
+                              if (context.mounted) update(() {});
+                            },
+                            child: const Text('Edit combined source'),
+                          ),
+                          TextButton(
+                            onPressed: () => _removeCombined(context, combined),
+                            child: const Text('Remove combined source'),
+                          ),
+                        ],
+                      ],
                     ),
-              icon: const Icon(Icons.push_pin_outlined),
-              label: const Text('Pin to Today'),
-            ),
-          ],
+                    switch (id) {
+                      'tasks' => _tasks(data),
+                      'habits' => Column(
+                        spacing: OdinLayout.gap,
+                        children: [
+                          _panel(AnalyticsPanel.adherence, data),
+                          _performance(showMenu: false),
+                          _goals(data),
+                        ],
+                      ),
+                      'daily' => Column(
+                        spacing: OdinLayout.gap,
+                        children: [
+                          _panel(AnalyticsPanel.perfect, data),
+                          _panel(AnalyticsPanel.coverage, data),
+                          if (_hasReports(data))
+                            _panel(AnalyticsPanel.reports, data),
+                          _board(
+                            data,
+                            openDay: (date) => Navigator.pop(context, date),
+                          ),
+                          _observations(data),
+                        ],
+                      ),
+                      _ when combined != null => _computedDetail(id),
+                      _ => _trackers(
+                        openDay: (date) => Navigator.pop(context, date),
+                      ),
+                    },
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
         ),
-        switch (selected) {
-          'tasks' => _tasks(data),
-          'habits' => Column(
-            spacing: OdinLayout.gap,
-            children: [
-              _panel(AnalyticsPanel.adherence, data),
-              _performance(showMenu: false),
-              _goals(data),
-            ],
-          ),
-          'daily' => Column(
-            spacing: OdinLayout.gap,
-            children: [
-              _panel(AnalyticsPanel.perfect, data),
-              _panel(AnalyticsPanel.coverage, data),
-              if (_hasReports(data)) _panel(AnalyticsPanel.reports, data),
-              _board(data),
-              _observations(data),
-            ],
-          ),
-          _ when selected.startsWith('computed:') => _computedDetail(selected),
-          _ =>
-            trackerId != null && trackers.any((t) => t.id == trackerId)
-                ? _trackers()
-                : const Text('This source is unavailable.'),
-        },
-      ],
-    );
-    if (!wide) {
-      return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && source != null) setState(() => source = null);
-        },
-        child: detail,
       );
+      if (date != null && mounted) {
+        galleryNavigator?.pop();
+        widget.openDay(date);
+      }
+    } finally {
+      refreshSource = null;
+      trackerId = previous.$1;
+      chartKind = previous.$2;
+      rolling = previous.$3;
+      compareId = previous.$4;
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: OdinLayout.gap,
-      children: [
-        SizedBox(width: 264, child: list),
-        Expanded(child: detail),
-      ],
+  }
+
+  Future<void> _removeCombined(
+    BuildContext dialogContext,
+    ComputedSource source,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: dialogContext,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove combined source?'),
+        content: const Text(
+          'Widgets using this source will show Source unavailable.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
     );
+    if (confirmed != true || !mounted) return;
+    await config.removeComputedSource(source.id);
+    if (mounted) await (widgetLoading = _loadWidgets());
+    if (dialogContext.mounted) Navigator.pop(dialogContext);
   }
 
   Widget _computedDetail(String id) {
@@ -1909,7 +2077,7 @@ class _InsightsPageState extends State<InsightsPage> {
     );
   }
 
-  Widget _trackers() {
+  Widget _trackers({ValueChanged<DateTime>? openDay}) {
     final item = tracker;
     if (item == null) {
       return const Panel('Trackers', Text('No trackers available.'));
@@ -1949,7 +2117,8 @@ class _InsightsPageState extends State<InsightsPage> {
                       ChoiceChip(
                         label: Text(kind.label),
                         selected: kind == selected,
-                        onSelected: (_) => setState(() => chartKind = kind),
+                        onSelected: (_) =>
+                            (refreshSource ?? setState)(() => chartKind = kind),
                       ),
                   ],
                 ),
@@ -1962,8 +2131,9 @@ class _InsightsPageState extends State<InsightsPage> {
                         FilterChip(
                           label: Text('$days-day average'),
                           selected: rolling == days,
-                          onSelected: (checked) =>
-                              setState(() => rolling = checked ? days : null),
+                          onSelected: (checked) => (refreshSource ?? setState)(
+                            () => rolling = checked ? days : null,
+                          ),
                         ),
                     ],
                   ),
@@ -1988,7 +2158,8 @@ class _InsightsPageState extends State<InsightsPage> {
                           child: Text(t.title, overflow: TextOverflow.ellipsis),
                         ),
                     ],
-                    onChanged: (value) => setState(() => compareId = value),
+                    onChanged: (value) =>
+                        (refreshSource ?? setState)(() => compareId = value),
                   ),
                 trackerChart(
                   context,
@@ -2008,6 +2179,22 @@ class _InsightsPageState extends State<InsightsPage> {
                 : null,
           ),
         TrackerDetails(stats, item, span, key: ValueKey((item.id, span))),
+        AnalyticsWidgetCard(
+          AnalyticsWidgetDefinition(
+            id: 'history-preview',
+            sourceId: WidgetSource.tracker(item).id,
+            view: item.kind == TrackerKind.text
+                ? WidgetView.journal
+                : WidgetView.history,
+            measure: WidgetSource.tracker(item)
+                .measures(WidgetView.history)
+                .first,
+          ),
+          stats,
+          span,
+          period,
+          openDay: openDay,
+        ),
       ],
     );
   }

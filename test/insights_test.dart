@@ -466,7 +466,7 @@ void main() {
   });
 
   testWidgets(
-    'Explore creates, edits and duplicates a widget and can restore it after Reset',
+    'Gallery creates, edits and duplicates a widget and restores it after Reset',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -493,14 +493,15 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.text('Explore'));
-      await tap(find.widgetWithText(ListTile, 'Tasks'));
-      await tap(find.widgetWithText(OutlinedButton, 'Create widget'));
+      expect(find.text('Explore'), findsNothing);
+      expect(find.text('Add widget'), findsOneWidget);
+      await tap(find.text('Add widget'));
+      await tap(find.text('Create widget'));
       final title = find.widgetWithText(TextField, 'Widget title (optional)');
       await tester.ensureVisible(title);
       await tester.enterText(title, 'My tasks');
       await tap(find.widgetWithText(FilledButton, 'Create widget'));
-      await tap(find.text('Overview'));
+      await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
       await tap(find.text('Edit widget'));
       await tester.ensureVisible(title);
@@ -517,12 +518,96 @@ void main() {
       await tap(find.text('Done'));
       expect(await config.placements(false), isEmpty);
       expect(await config.definitions(), hasLength(2));
-      await tap(find.byTooltip('Add widget'));
-      await tap(find.text('Edited task count').first);
+      await tap(find.text('Add widget'));
+      await tap(find.text('My widgets'));
+      await tap(find.byTooltip('Add Edited task count').first);
       expect(await config.placements(false), hasLength(1));
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Gallery quick adds templates and respects the layout draft', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final trackerRepo = TrackerRepository(db);
+    await trackerRepo.create(draft(TrackerKind.duration));
+    final facts = await ReviewWorkspace(
+      TaskRepository(db),
+      trackerRepo,
+      ReviewRepository(db),
+    ).read();
+    final tracker = facts.trackers.trackers.single;
+    final config = AnalyticsConfig(db);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: InsightsPage(facts, day(2), (_) {}, db),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openFilteredGallery() async {
+      await tap(find.text('Add widget'));
+      await tester.enterText(find.byType(TextField), tracker.title);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('Customize Insights'));
+    expect(find.text('Add widget'), findsOneWidget);
+    await openFilteredGallery();
+    await tap(find.byTooltip('Add ${tracker.title} ? Total'));
+    expect(find.byTooltip('Already added'), findsOneWidget);
+    await tap(find.byTooltip('Add ${tracker.title} ? Trend'));
+    expect(find.byTooltip('Already added'), findsNWidgets(2));
+    expect(await config.definitions(), isEmpty);
+    await tap(find.byTooltip('Close widget gallery'));
+    await tap(find.text('Cancel'));
+    expect(await config.placements(false), isEmpty);
+
+    await openFilteredGallery();
+    await tap(find.byTooltip('Add ${tracker.title} ? Total'));
+    expect(find.byTooltip('Already added'), findsOneWidget);
+    await tap(find.byTooltip('Add ${tracker.title} ? Trend'));
+    expect(await config.definitions(), hasLength(2));
+    expect(await config.placements(false), hasLength(2));
+    await tap(find.byTooltip('Close widget gallery'));
+    final saved = (await config.definitions()).first;
+    final placements = await config.placements(false);
+    await config.savePlacements(false, [
+      placements.first.copyWith(hidden: true),
+      placements.last,
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: InsightsPage(facts, day(2), (_) {}, db),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tap(find.text('Add widget'));
+    await tap(find.text('My widgets'));
+    await tap(find.byTooltip('Add ${saved.title}'));
+    expect((await config.placements(false)).first.id, saved.id);
+    expect((await config.placements(false)).first.hidden, isFalse);
+    expect(await config.definitions(), hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'Every visualization renders real values and goal widgets leave tracker facts intact',

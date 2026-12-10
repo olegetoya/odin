@@ -10,14 +10,20 @@ import 'statistics.dart';
 Future<ComputedSource?> createComputedSource(
   BuildContext context,
   Statistics stats,
-  DateSpan range,
-) {
+  DateSpan range, {
+  ComputedSource? existing,
+}) {
   final trackers = stats.facts.trackers.trackers
       .where(ComputedSource.operandAllowed)
       .toList();
-  Tracker? left, right;
-  var title = '';
-  var operation = ComputedOperation.sum;
+  Tracker? left = trackers
+      .where((item) => item.id == existing?.leftId)
+      .firstOrNull;
+  Tracker? right = trackers
+      .where((item) => item.id == existing?.rightId)
+      .firstOrNull;
+  var title = existing?.title ?? '';
+  var operation = existing?.operation ?? ComputedOperation.sum;
   return showDialog<ComputedSource>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -62,7 +68,11 @@ Future<ComputedSource?> createComputedSource(
         );
         return AlertDialog(
           scrollable: true,
-          title: const Text('Create computed source'),
+          title: Text(
+            existing == null
+                ? 'Create combined source'
+                : 'Edit combined source',
+          ),
           content: SizedBox(
             width: 410,
             child: Column(
@@ -74,6 +84,7 @@ Future<ComputedSource?> createComputedSource(
                     'Add two compatible Counter, Duration, or Limit trackers to compute a source.',
                   ),
                 TextFormField(
+                  initialValue: title,
                   decoration: const InputDecoration(labelText: 'Name'),
                   onChanged: (value) => update(() => title = value),
                 ),
@@ -129,13 +140,14 @@ Future<ComputedSource?> createComputedSource(
                   : () => Navigator.pop(
                       context,
                       ComputedSource(
+                        id: existing?.id,
                         title: definition.title,
                         leftId: definition.leftId,
                         rightId: definition.rightId,
                         operation: definition.operation,
                       ),
                     ),
-              child: const Text('Create source'),
+              child: Text(existing == null ? 'Create source' : 'Save changes'),
             ),
           ],
         );

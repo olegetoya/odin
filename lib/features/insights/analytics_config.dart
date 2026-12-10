@@ -348,10 +348,19 @@ class AnalyticsConfig {
       db.transaction(() async {
         final prior = await _read('computed.sources') ?? [];
         await _save('computed.sources', [
-          ...prior.whereType<Map>(),
+          for (final item in prior.whereType<Map>())
+            if (item['id'] != source.id) item,
           source.toJson(),
         ]);
       });
+
+  Future<void> removeComputedSource(String id) => db.transaction(() async {
+    final prior = await _read('computed.sources') ?? [];
+    await _save('computed.sources', [
+      for (final item in prior.whereType<Map>())
+        if (item['id'] != id) item,
+    ]);
+  });
 
   Future<List<AnalyticsWidgetDefinition>> definitions() async => [
     for (final item in await _read('widget.definitions') ?? [])
