@@ -77,9 +77,22 @@ Widget histogram(
   List<double> values,
   String unit, {
   int? bins,
+  bool rating = false,
   Object? selectionScope,
 }) {
   if (values.isEmpty) return const Text('No recorded values for this period.');
+  if (rating) {
+    final counts = List.filled(10, 0.0);
+    for (final value in values) {
+      counts[value.toInt() - 1]++;
+    }
+    return DataChart(
+      [for (var index = 1; index <= 10; index++) '$index'],
+      [(name: 'Observations', values: counts)],
+      kind: ChartKind.histogram,
+      selectionScope: selectionScope,
+    );
+  }
   final start = values.reduce(math.min);
   final end = values.reduce(math.max);
   final scale = (end - start).isFinite ? 1.0 : math.max(start.abs(), end.abs());

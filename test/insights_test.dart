@@ -144,6 +144,142 @@ void main() {
     expect(stats.totals(dates(0, 13)).weeklyMet, 2);
   });
 
+  test('Limit buckets evaluate real values and the historical limit on matching dates', () async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    var clock = day(0);
+    final repo = TrackerRepository(db, clock: () => clock);
+    final workspace = ReviewWorkspace(
+      TaskRepository(db),
+      repo,
+      ReviewRepository(db),
+    );
+    TrackerDraft limit(int cap) => TrackerDraft(
+      title: 'Limit',
+      kind: TrackerKind.limit,
+      icon: TrackerIcon.check,
+      unit: TrackerUnit.count,
+      start: monday,
+      limit: cap,
+    );
+    await repo.create(limit(5));
+    final tracker = (await repo.read()).trackers.single;
+    clock = day(3);
+    await repo.edit(tracker.id, limit(4));
+    await db.customStatement(
+      'UPDATE tracker_goal_versions SET effective_day = ? WHERE tracker_id = ? AND limit_value = 4',
+      [dayKey(day(3)), tracker.id],
+    );
+    clock = day(8);
+    for (final (offset, number) in [3, 5, 7, 2, 4, 6, 1, 0].indexed) {
+      await repo.setValue(tracker.id, day(offset), number);
+    }
+    final stats = Statistics(await workspace.read(), clock);
+    final source = WidgetSource.tracker(tracker);
+    AnalyticsSnapshot chart(WidgetMeasure measure, WidgetGrouping grouping) =>
+        widgetSnapshot(
+          AnalyticsWidgetDefinition(
+            sourceId: source.id,
+            view: WidgetView.line,
+            measure: measure,
+            grouping: grouping,
+            showLimit: true,
+          ),
+          source,
+          stats,
+          dates(0, 8),
+          StatsPeriod.last30,
+        );
+
+    final raw = chart(WidgetMeasure.total, WidgetGrouping.day);
+    expect(raw.points.map((point) => point.value), [
+      3,
+      5,
+      7,
+      2,
+      4,
+      6,
+      1,
+      0,
+      null,
+    ]);
+    expect(raw.series.last.values, [5, 5, 5, 4, 4, 4, 4, 4, 4]);
+    for (final (measure, expected) in [
+      (WidgetMeasure.total, 28),
+      (WidgetMeasure.average, 4),
+      (WidgetMeasure.minimum, 1),
+      (WidgetMeasure.maximum, 7),
+      (WidgetMeasure.latest, 1),
+    ]) {
+      final result = chart(measure, WidgetGrouping.week);
+      expect(result.points.map((point) => point.value), [expected, 0]);
+      if (measure == WidgetMeasure.average) {
+        expect(result.series.last.label, 'Average daily limit');
+        expect(result.series.last.values, [31 / 7, 4]);
+      } else {
+        expect(result.series, hasLength(1));
+      }
+    }
+    expect(source.value(stats, dates(8, 8), WidgetMeasure.currentStreak), 2);
+    expect(source.value(stats, dates(8, 8), WidgetMeasure.average), isNull);
+    expect(
+      source.value(stats, dates(9, 10), WidgetMeasure.currentStreak),
+      isNull,
+    );
+    expect(source.value(stats, dates(0, 8), WidgetMeasure.limitRate), 75);
+    await repo.setValue(tracker.id, day(6), 9);
+    final edited = Statistics(await workspace.read(), clock);
+    expect(source.value(edited, dates(8, 8), WidgetMeasure.currentStreak), 1);
+    clock = day(9);
+    final missing = Statistics(await workspace.read(), clock);
+    expect(source.value(missing, dates(8, 8), WidgetMeasure.currentStreak), 0);
+  });
+
+  test(
+    'Habit streak extends before the range and a historical miss closes it',
+    () async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TrackerRepository(db, clock: () => day(65));
+      final workspace = ReviewWorkspace(
+        TaskRepository(db),
+        repo,
+        ReviewRepository(db),
+      );
+      await repo.create(draft(TrackerKind.daily));
+      final tracker = (await repo.read()).trackers.single;
+      for (var offset = 0; offset < 64; offset++) {
+        await repo.setValue(tracker.id, day(offset), true);
+      }
+      final source = WidgetSource.tracker(tracker);
+      final facts = await workspace.read();
+      expect(
+        source.value(
+          Statistics(facts, day(64)),
+          dates(35, 64),
+          WidgetMeasure.currentStreak,
+        ),
+        64,
+      );
+      expect(
+        source.value(
+          Statistics(facts, day(65)),
+          dates(35, 64),
+          WidgetMeasure.currentStreak,
+        ),
+        0,
+      );
+      expect(
+        source.value(
+          Statistics(facts, day(65)),
+          dates(35, 63),
+          WidgetMeasure.currentStreak,
+        ),
+        64,
+      );
+    },
+  );
+
   test(
     'Comparable dates use calendar boundaries and aligned elapsed samples',
     () {
@@ -667,7 +803,7 @@ void main() {
   });
 
   testWidgets(
-    'Chart pointer exit and new dates clear the point, touch survives exit',
+    'Chart pointer exit and new dates clear the tooltip without changing chart geometry',
     (tester) async {
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
@@ -691,23 +827,28 @@ void main() {
           ),
         );
         await chart(['First date', 'Second date']);
-        final position =
-            tester.getTopLeft(find.byType(MouseRegion).last) +
-            const Offset(75, 35);
+        final tooltip = find.byKey(const ValueKey('chart-tooltip'));
+        final chartSize = tester.getSize(find.byType(DataChart));
+        final origin = tester.getTopLeft(find.byType(DataChart));
+        final position = origin + const Offset(120, 35);
+        expect(tooltip, findsNothing);
+        await mouse.moveTo(origin + const Offset(20, 35));
+        await tester.pump();
+        expect(tooltip, findsNothing);
         await mouse.moveTo(position);
         await tester.pump();
-        expect(find.byTooltip('Previous point'), findsOneWidget);
+        expect(tooltip, findsOneWidget);
         await mouse.moveTo(Offset.zero);
         await tester.pump();
-        expect(find.byTooltip('Previous point'), findsNothing);
+        expect(tooltip, findsNothing);
         await tester.tapAt(position);
         await tester.pump();
-        await mouse.moveTo(position);
-        await mouse.moveTo(Offset.zero);
-        await tester.pump();
-        expect(find.byTooltip('Previous point'), findsOneWidget);
-        await chart(['New first date', 'New second date']);
+        expect(tooltip, findsOneWidget);
+        expect(tester.getSize(find.byType(DataChart)), chartSize);
+        expect(find.text('Series: 2'), findsOneWidget);
         expect(find.byTooltip('Previous point'), findsNothing);
+        await chart(['New first date', 'New second date']);
+        expect(tooltip, findsNothing);
       }
     },
   );
@@ -816,17 +957,19 @@ void main() {
       expect(find.text('Display as'), findsOneWidget);
       expect(find.text('Single value'), findsOneWidget);
       final title = find.widgetWithText(TextField, 'Widget title (optional)');
-      expect(title, findsNothing);
-      await tap(find.text('Advanced settings'));
+      expect(title, findsOneWidget);
+      expect(find.text('Advanced settings'), findsNothing);
       await tester.ensureVisible(title);
       await tester.enterText(title, 'My tasks');
       await tap(find.widgetWithText(FilledButton, 'Create widget'));
       await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
-      await tap(find.text('Edit widget'));
-      await tap(find.text('Advanced settings'));
-      await tester.ensureVisible(title);
-      await tester.enterText(title, 'Edited task count');
+      await tap(find.text('Widget settings'));
+      expect(find.text('Display as'), findsNothing);
+      expect(find.text('What to track'), findsNothing);
+      final settingsTitle = find.widgetWithText(TextField, 'Widget title');
+      await tester.ensureVisible(settingsTitle);
+      await tester.enterText(settingsTitle, 'Edited task count');
       await tap(find.widgetWithText(FilledButton, 'Save changes'));
       await tap(find.byTooltip('Edited task count options'));
       await tap(find.text('Duplicate'));
@@ -973,7 +1116,21 @@ void main() {
           expect(source.measures(choice.view), contains(choice.measure));
         }
       }
+      expect(
+        facts.trackers.trackers.expand(
+          (item) => trackerPresets(WidgetSource.tracker(item)),
+        ),
+        hasLength(23),
+      );
       final source = WidgetSource.tracker(tracker);
+      expect(
+        trackerPresets(source).map((preset) => (preset.label, preset.measure)),
+        [
+          ('Completion rate', WidgetMeasure.rate),
+          ('Total completions', WidgetMeasure.individualCompletions),
+          ('Current streak', WidgetMeasure.currentStreak),
+        ],
+      );
       const chart = (view: WidgetView.bar, measure: WidgetMeasure.positive);
       final snapshot = widgetSnapshot(
         AnalyticsWidgetDefinition(

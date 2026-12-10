@@ -296,7 +296,7 @@ class WidgetSource {
         WidgetMeasure.positive,
         if (kind == TrackerKind.weekly) WidgetMeasure.individualCompletions,
         WidgetMeasure.count,
-        if (view == WidgetView.metric && kind.habit) ...[
+        if (!view.trend && kind.habit) ...[
           WidgetMeasure.currentStreak,
           WidgetMeasure.bestStreak,
         ],
@@ -695,6 +695,7 @@ class AnalyticsSnapshot {
     this.previousRange,
     this.comparedRange,
     this.series = const [],
+    this.limitSeriesIndex,
     this.comparisonRows = const [],
   });
 
@@ -705,6 +706,7 @@ class AnalyticsSnapshot {
   final DateSpan? previousRange, comparedRange;
   final List<({DateSpan range, double? value})> points;
   final List<SnapshotSeries> series;
+  final int? limitSeriesIndex;
   final List<SnapshotComparison> comparisonRows;
 
   Map<String, Object?> toJson() => {
@@ -855,6 +857,10 @@ AnalyticsSnapshot _calculateSnapshot(
       .firstOrNull;
   final tracker = source.tracker;
   final moving = definition.rolling;
+  final hasLimitLine =
+      tracker?.kind == TrackerKind.limit &&
+      definition.showLimit &&
+      limitLineCompatible(view, measure, effectiveGrouping);
   final series = <SnapshotSeries>[
     if (weekly)
       ...weeklySeries
@@ -865,9 +871,7 @@ AnalyticsSnapshot _calculateSnapshot(
         label: compatible.title,
         values: values(WidgetSource.tracker(compatible)),
       ),
-    if (tracker?.kind == TrackerKind.limit &&
-        definition.showLimit &&
-        limitLineCompatible(view, measure, effectiveGrouping))
+    if (hasLimitLine)
       (
         label: effectiveGrouping == WidgetGrouping.day
             ? 'Limit'
@@ -881,6 +885,8 @@ AnalyticsSnapshot _calculateSnapshot(
         moving != null &&
         tracker != null &&
         measure.rawEquivalent &&
+        (effectiveGrouping == WidgetGrouping.day ||
+            measure == WidgetMeasure.average) &&
         tracker.kind != TrackerKind.time)
       (
         label: '$moving-day average',
@@ -902,7 +908,7 @@ AnalyticsSnapshot _calculateSnapshot(
     if (view == WidgetView.comparison) ...[
       (
         label: source.general == null
-            ? '${source.title} · ${measure.label}'
+            ? '${source.title} · ${source.measureLabel(measure)}'
             : source.title,
         unit: source.unit(measure),
         current: value,
@@ -914,7 +920,7 @@ AnalyticsSnapshot _calculateSnapshot(
             when item.views.contains(WidgetView.comparison) &&
                 item.measures(WidgetView.comparison).contains(metric.measure))
           (
-            label: '${item.title} · ${metric.measure.label}',
+            label: '${item.title} · ${item.measureLabel(metric.measure)}',
             unit: item.unit(metric.measure),
             current: item.value(stats, current, metric.measure),
             previous: previous(item, metric.measure),
@@ -936,12 +942,14 @@ AnalyticsSnapshot _calculateSnapshot(
     goal: definition.goal,
     previous: prior,
     previousRange: comparison?.previous,
-    comparedRange: comparison?.current,
+    comparedRange:
+        comparison?.current ?? (view == WidgetView.comparison ? current : null),
     points: [
       for (final (index, group) in groups.indexed)
         (range: group, value: primary[index]),
     ],
     series: series,
+    limitSeriesIndex: hasLimitLine ? (compatible == null ? 1 : 2) : null,
     comparisonRows: rows,
   );
 }
@@ -1001,7 +1009,7 @@ List<WidgetGrouping> groupingChoices(DateSpan range) {
   return [
     WidgetGrouping.auto,
     if (days > 1 && days <= 120) WidgetGrouping.day,
-    if (days > 7 && days <= 120 * 7) WidgetGrouping.week,
+    if (days > 1 && days <= 120 * 7) WidgetGrouping.week,
     if (months > 1 && months <= 120) WidgetGrouping.month,
     if (range.end.year > range.start.year) WidgetGrouping.year,
   ];

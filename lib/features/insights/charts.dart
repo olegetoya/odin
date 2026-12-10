@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
@@ -72,6 +73,8 @@ class DataChart extends StatefulWidget {
     this.compact = false,
     this.integralScale = false,
     this.selectionScope,
+    this.stepSeries = const {},
+    this.fixedScale,
     super.key,
   });
 
@@ -82,6 +85,8 @@ class DataChart extends StatefulWidget {
   final String Function(double)? format;
   final bool compact, integralScale;
   final Object? selectionScope;
+  final Set<int> stepSeries;
+  final (double, double)? fixedScale;
 
   @override
   State<DataChart> createState() => _DataChartState();
@@ -92,15 +97,67 @@ String shortNumber(double number) => number == number.roundToDouble()
     : number.toStringAsFixed(2);
 
 class _DataChartState extends State<DataChart> {
-  int? chosen, hovered;
-  int? get selected => hovered ?? chosen;
+  int? selected;
+  Offset? _anchor;
+  final _portal = OverlayPortalController();
+  ScrollPosition? _scroll;
+  double? _width;
+  Size? _viewport;
   static const _left = 58.0;
   static const _right = 14.0;
+  static const _top = 10.0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scroll = Scrollable.maybeOf(context)?.position;
+    if (_scroll != scroll) {
+      _scroll?.removeListener(_clear);
+      _scroll = scroll;
+      _scroll?.addListener(_clear);
+    }
+    final viewport = MediaQuery.sizeOf(context);
+    if (_viewport != viewport || ModalRoute.isCurrentOf(context) == false) {
+      _viewport = viewport;
+      _resetDuringBuild();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll?.removeListener(_clear);
+    super.dispose();
+  }
+
+  void _resetDuringBuild() {
+    if (selected == null) return;
+    selected = null;
+    _anchor = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && selected == null && _portal.isShowing) _portal.hide();
+    });
+  }
+
+  void _clear() {
+    if (selected == null) return;
+    setState(() {
+      selected = null;
+      _anchor = null;
+    });
+    _portal.hide();
+  }
+
+  void _select(int index, Offset global) {
+    setState(() {
+      selected = index;
+      _anchor = global;
+    });
+    if (!_portal.isShowing) _portal.show();
+  }
 
   @override
   void didUpdateWidget(DataChart oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (selected == null) return;
     if (widget.kind != oldWidget.kind ||
         widget.unit != oldWidget.unit ||
         widget.selectionScope != oldWidget.selectionScope ||
@@ -111,8 +168,62 @@ class _DataChartState extends State<DataChart> {
           return entry.$2.name != old.name ||
               !listEquals(entry.$2.values, old.values);
         })) {
-      chosen = hovered = null;
+      _resetDuringBuild();
     }
+  }
+
+  Widget _tooltip(
+    BuildContext context,
+    List<Color> colors,
+    String Function(double) display,
+  ) {
+    final point = selected;
+    final anchor = _anchor;
+    if (point == null || anchor == null) return const SizedBox.shrink();
+    final viewport =
+        Overlay.of(context).context.findRenderObject() as RenderBox;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: CustomSingleChildLayout(
+          delegate: _ChartTooltipPosition(viewport.globalToLocal(anchor)),
+          child: Material(
+            key: const ValueKey('chart-tooltip'),
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+              side: const BorderSide(color: border),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Text(
+                    widget.labels[point] +
+                        (widget.kind == ChartKind.histogram &&
+                                widget.unit.isNotEmpty
+                            ? ' ${widget.unit}'
+                            : ''),
+                    style: const TextStyle(color: secondary, fontSize: 12),
+                  ),
+                  for (final (index, row) in widget.series.indexed)
+                    Text(
+                      '${row.name}: ${row.values[point] == null ? 'N/A' : display(row.values[point]!)}'
+                      '${row.values[point] != null && widget.kind != ChartKind.histogram && widget.unit.isNotEmpty && widget.format == null ? ' ${widget.unit}' : ''}',
+                      style: TextStyle(
+                        color: colors[index % colors.length],
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -149,7 +260,12 @@ class _DataChartState extends State<DataChart> {
       steps = ((max - min) / stride).round();
     }
     final display = widget.format ?? shortNumber;
-    final point = selected ?? widget.labels.length - 1;
+    final point = selected;
+    if (widget.fixedScale case (final floor, final ceiling)) {
+      min = floor;
+      max = ceiling;
+      steps = 3;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -158,11 +274,13 @@ class _DataChartState extends State<DataChart> {
           Text(widget.unit, style: const TextStyle(color: secondary)),
         LayoutBuilder(
           builder: (context, box) {
+            if (_width != box.maxWidth) {
+              _width = box.maxWidth;
+              _resetDuringBuild();
+            }
+            final plotWidth = math.max(1.0, box.maxWidth - _left - _right);
             int indexAt(Offset position) {
-              final ratio =
-                  ((position.dx - _left) /
-                          math.max(1, box.maxWidth - _left - _right))
-                      .clamp(0, 1);
+              final ratio = (position.dx / plotWidth).clamp(0, 1);
               return bars
                   ? (ratio * widget.labels.length).floor().clamp(
                       0,
@@ -171,48 +289,154 @@ class _DataChartState extends State<DataChart> {
                   : (ratio * (widget.labels.length - 1)).round();
             }
 
-            return Semantics(
-              label: 'Chart, ${widget.labels.length} points',
-              onTap: widget.compact
-                  ? () => setState(() => chosen ??= point)
-                  : null,
-              child: MouseRegion(
-                onHover: (event) {
-                  if (event.kind != PointerDeviceKind.mouse || chosen != null) {
-                    return;
-                  }
-                  final index = indexAt(event.localPosition);
-                  if (hovered != index) setState(() => hovered = index);
-                },
-                onExit: (_) {
-                  if (hovered != null) setState(() => hovered = null);
-                },
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  supportedDevices: const {
-                    PointerDeviceKind.touch,
-                    PointerDeviceKind.stylus,
-                  },
-                  onTapUp: (event) {
-                    final index = indexAt(event.localPosition);
-                    setState(() {
-                      chosen = chosen == index ? null : index;
-                      hovered = null;
-                    });
-                  },
-                  child: CustomPaint(
-                    size: Size(box.maxWidth, 172),
-                    painter: _ChartPaint(
-                      widget.series,
-                      min,
-                      max,
-                      colors,
-                      bars,
-                      selected,
-                      display,
-                      steps,
+            return OverlayPortal(
+              controller: _portal,
+              overlayChildBuilder: (context) =>
+                  _tooltip(context, colors, display),
+              child: SizedBox(
+                height: 172,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _ChartPaint(
+                          widget.series,
+                          min,
+                          max,
+                          colors,
+                          bars,
+                          selected,
+                          display,
+                          steps,
+                          widget.stepSeries,
+                        ),
+                      ),
                     ),
-                  ),
+                    Positioned(
+                      top: _top,
+                      bottom: _top,
+                      left: _left,
+                      right: _right,
+                      child: Focus(
+                        onFocusChange: (focused) {
+                          if (!focused) _clear();
+                        },
+                        onKeyEvent: (node, event) {
+                          if (event is KeyUpEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.escape) {
+                            _clear();
+                            return KeyEventResult.handled;
+                          }
+                          final next = switch (event.logicalKey) {
+                            LogicalKeyboardKey.arrowRight => 1,
+                            LogicalKeyboardKey.arrowLeft => -1,
+                            _ => 0,
+                          };
+                          if (next == 0) return KeyEventResult.ignored;
+                          final index =
+                              ((selected ??
+                                          (next > 0
+                                              ? -1
+                                              : widget.labels.length)) +
+                                      next)
+                                  .clamp(0, widget.labels.length - 1);
+                          final render =
+                              node.context!.findRenderObject() as RenderBox;
+                          final ratio = widget.labels.length == 1
+                              ? .5
+                              : index / (widget.labels.length - 1);
+                          _select(
+                            index,
+                            render.localToGlobal(Offset(plotWidth * ratio, 55)),
+                          );
+                          return KeyEventResult.handled;
+                        },
+                        child: Semantics(
+                          label:
+                              'Chart, ${widget.labels.length} points. Use arrow keys to inspect.',
+                          value: point == null
+                              ? 'No selected point'
+                              : '${widget.labels[point]}: ${widget.series.map((s) => '${s.name} ${s.values[point] == null ? 'N/A' : display(s.values[point]!)}').join(', ')}',
+                          increasedValue:
+                              widget.labels[((point ?? -1) + 1).clamp(
+                                0,
+                                widget.labels.length - 1,
+                              )],
+                          decreasedValue:
+                              widget.labels[((point ?? 1) - 1).clamp(
+                                0,
+                                widget.labels.length - 1,
+                              )],
+                          onIncrease: () {
+                            final render =
+                                context.findRenderObject() as RenderBox;
+                            _select(
+                              ((selected ?? -1) + 1).clamp(
+                                0,
+                                widget.labels.length - 1,
+                              ),
+                              render.localToGlobal(const Offset(_left, 48)),
+                            );
+                          },
+                          onDecrease: () {
+                            final render =
+                                context.findRenderObject() as RenderBox;
+                            _select(
+                              ((selected ?? 1) - 1).clamp(
+                                0,
+                                widget.labels.length - 1,
+                              ),
+                              render.localToGlobal(const Offset(_left, 48)),
+                            );
+                          },
+                          child: TapRegion(
+                            onTapOutside: (_) => _clear(),
+                            child: MouseRegion(
+                              onHover: (event) {
+                                if (event.kind == PointerDeviceKind.mouse) {
+                                  _select(
+                                    indexAt(event.localPosition),
+                                    event.position,
+                                  );
+                                }
+                              },
+                              onExit: (event) {
+                                if (event.kind == PointerDeviceKind.mouse) {
+                                  _clear();
+                                }
+                              },
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                supportedDevices: const {
+                                  PointerDeviceKind.touch,
+                                  PointerDeviceKind.stylus,
+                                },
+                                onTapUp: (event) {
+                                  final index = indexAt(event.localPosition);
+                                  if (selected == index) {
+                                    _clear();
+                                  } else {
+                                    _select(index, event.globalPosition);
+                                  }
+                                },
+                                onHorizontalDragStart: (event) => _select(
+                                  indexAt(event.localPosition),
+                                  event.globalPosition,
+                                ),
+                                onHorizontalDragUpdate: (event) => _select(
+                                  indexAt(event.localPosition),
+                                  event.globalPosition,
+                                ),
+                                onHorizontalDragCancel: _clear,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -251,43 +475,40 @@ class _DataChartState extends State<DataChart> {
                 ),
             ],
           ),
-        if (!widget.compact || selected != null)
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${widget.labels[point]} · ${widget.series.map((s) {
-                    final value = s.values[point];
-                    return '${s.name} ${value == null ? '—' : display(value)}';
-                  }).join(' · ')}',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Previous point',
-                icon: const Icon(Icons.chevron_left, size: 18),
-                onPressed: point == 0
-                    ? null
-                    : () => setState(() {
-                        chosen = point - 1;
-                        hovered = null;
-                      }),
-              ),
-              IconButton(
-                tooltip: 'Next point',
-                icon: const Icon(Icons.chevron_right, size: 18),
-                onPressed: point == widget.labels.length - 1
-                    ? null
-                    : () => setState(() {
-                        chosen = point + 1;
-                        hovered = null;
-                      }),
-              ),
-            ],
-          ),
       ],
     );
   }
+}
+
+class _ChartTooltipPosition extends SingleChildLayoutDelegate {
+  const _ChartTooltipPosition(this.anchor);
+  final Offset anchor;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        maxWidth: math.min(320, math.max(0, constraints.maxWidth - 16)),
+        maxHeight: math.max(0, constraints.maxHeight - 16),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    const gap = 12.0;
+    final x = anchor.dx + gap + childSize.width <= size.width
+        ? anchor.dx + gap
+        : anchor.dx - gap - childSize.width;
+    final y = anchor.dy - gap - childSize.height >= 8
+        ? anchor.dy - gap - childSize.height
+        : anchor.dy + gap;
+    return Offset(
+      x.clamp(8.0, math.max(8, size.width - childSize.width - 8)),
+      y.clamp(8.0, math.max(8, size.height - childSize.height - 8)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_ChartTooltipPosition oldDelegate) =>
+      anchor != oldDelegate.anchor;
 }
 
 class _ChartPaint extends CustomPainter {
@@ -300,12 +521,14 @@ class _ChartPaint extends CustomPainter {
     this.selected,
     this.format,
     this.steps,
+    this.stepSeries,
   );
   final List<ChartSeries> series;
   final double min, max;
   final List<Color> colors;
   final bool bars;
   final int steps;
+  final Set<int> stepSeries;
   final int? selected;
   final String Function(double) format;
 
@@ -313,7 +536,7 @@ class _ChartPaint extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const left = _DataChartState._left;
     final width = math.max(1.0, size.width - left - _DataChartState._right);
-    const top = 10.0;
+    const top = _DataChartState._top;
     final height = size.height - 2 * top;
     final count = series.first.values.length;
     final spacing = width / math.max(1, bars ? count : count - 1);
@@ -349,7 +572,7 @@ class _ChartPaint extends CustomPainter {
       );
       label.dispose();
     }
-    if (selected != null) {
+    if (!bars && selected != null) {
       canvas.drawLine(
         Offset(x(selected!), top),
         Offset(x(selected!), top + height),
@@ -360,6 +583,21 @@ class _ChartPaint extends CustomPainter {
       final paint = Paint()
         ..color = colors[seriesIndex % colors.length]
         ..strokeWidth = 1.8;
+      final color = paint.color;
+      final step = stepSeries.contains(seriesIndex);
+      void dashed(Offset from, Offset to) {
+        final delta = to - from;
+        final length = delta.distance;
+        if (length == 0) return;
+        for (var start = 0.0; start < length; start += 8) {
+          canvas.drawLine(
+            from + delta * (start / length),
+            from + delta * (math.min(start + 5, length) / length),
+            paint,
+          );
+        }
+      }
+
       Offset? last;
       for (final (i, value) in points.values.indexed) {
         if (value == null) {
@@ -368,6 +606,9 @@ class _ChartPaint extends CustomPainter {
         }
         final point = Offset(x(i), y(value));
         if (bars) {
+          paint.color = selected == i
+              ? Color.lerp(color, const Color(0xffffffff), .45)!
+              : color;
           final bar = spacing * .72 / series.length;
           final start = x(i) + bar * (seriesIndex - series.length / 2);
           final base = y(0);
@@ -380,6 +621,14 @@ class _ChartPaint extends CustomPainter {
             ),
             paint,
           );
+        } else if (step) {
+          if (last != null) {
+            final corner = Offset(point.dx, last.dy);
+            dashed(last, corner);
+            dashed(corner, point);
+          }
+          if (selected == i || count == 1) canvas.drawCircle(point, 3, paint);
+          last = point;
         } else {
           if (last != null) canvas.drawLine(last, point, paint);
           canvas.drawCircle(

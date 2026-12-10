@@ -10,6 +10,12 @@ import 'charts.dart';
 import 'statistics.dart';
 import 'widget_heatmap.dart';
 
+int widgetChartBudget(double width) => width < 370
+    ? 22
+    : width < 680
+    ? 34
+    : 50;
+
 class AnalyticsWidgetCard extends StatelessWidget {
   const AnalyticsWidgetCard(
     this.definition,
@@ -19,6 +25,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
     this.actions,
     this.placementPeriod,
     this.placementRange,
+    this.followsPage = false,
     this.openDay,
     this.computed = const [],
     super.key,
@@ -30,6 +37,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
   final StatsPeriod period;
   final StatsPeriod? placementPeriod;
   final DateSpan? placementRange;
+  final bool followsPage;
   final Widget? actions;
   final List<ComputedSource> computed;
   final ValueChanged<DateTime>? openDay;
@@ -38,12 +46,10 @@ class AnalyticsWidgetCard extends StatelessWidget {
   Widget build(BuildContext context) => definition.view.trend
       ? LayoutBuilder(
           builder: (context, box) {
-            final budget = box.maxWidth < 370
-                ? 22
-                : box.maxWidth < 680
-                ? 34
-                : 50;
-            return _buildCard(context, pointBudget: budget);
+            return _buildCard(
+              context,
+              pointBudget: widgetChartBudget(box.maxWidth),
+            );
           },
         )
       : _buildCard(context);
@@ -88,7 +94,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineSmall
                 ?.copyWith(color: Theme.of(context).colorScheme.primary),
           ),
-          if (definition.metricComparison)
+          if (definition.metricComparison && !definition.measure.streak)
             _comparison(
               context,
               snapshot,
@@ -102,7 +108,14 @@ class AnalyticsWidgetCard extends StatelessWidget {
         [for (final point in snapshot.points) spanLabel(context, point.range)],
         [
           for (final row in snapshot.series)
-            (name: row.label, values: row.values),
+            (
+              name: row.label,
+              values:
+                  source.tracker?.kind == TrackerKind.time &&
+                      definition.measure.rawEquivalent
+                  ? _unwrapTime(row.values)
+                  : row.values,
+            ),
         ],
         kind: switch (view) {
           WidgetView.bar => ChartKind.bar,
@@ -110,6 +123,12 @@ class AnalyticsWidgetCard extends StatelessWidget {
           _ => ChartKind.line,
         },
         unit: unit,
+        stepSeries: {?snapshot.limitSeriesIndex},
+        fixedScale:
+            source.tracker?.kind == TrackerKind.rating &&
+                definition.measure.rawEquivalent
+            ? (1.0, 10.0)
+            : null,
         selectionScope: (
           definition.sourceId,
           definition.grouping,
@@ -124,7 +143,11 @@ class AnalyticsWidgetCard extends StatelessWidget {
           'records',
           'violations',
         ].contains(unit),
-        format: source.tracker?.kind == TrackerKind.time ? format : null,
+        format:
+            source.tracker?.kind == TrackerKind.time &&
+                definition.measure.rawEquivalent
+            ? format
+            : null,
       ),
       WidgetView.board || WidgetView.heatmap => WidgetHeatmap(
         stats,
@@ -139,6 +162,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
         source.tracker!.unit.label,
         definition.bins,
         (definition.sourceId, range, definition.bins),
+        rating: source.tracker!.kind == TrackerKind.rating,
       ),
       WidgetView.history || WidgetView.journal => _WidgetHistory(
         stats.tracker(source.tracker!, range),
@@ -160,7 +184,8 @@ class AnalyticsWidgetCard extends StatelessWidget {
         period,
       ),
     };
-    final independent = definition.period != null || placementPeriod != null;
+    final independent =
+        !followsPage && (definition.period != null || placementPeriod != null);
     final legacyFixed = view != WidgetView.goal && period == StatsPeriod.custom;
     final periodDetail = view == WidgetView.goal
         ? placementPeriod != null &&
@@ -176,7 +201,11 @@ class AnalyticsWidgetCard extends StatelessWidget {
     return Panel(
       title,
       body,
-      detail: spanLabel(context, range),
+      detail: definition.measure == WidgetMeasure.currentStreak
+          ? range.end.isBefore(stats.today)
+                ? 'Streak as of ${spanLabel(context, (start: range.end, end: range.end))}'
+                : 'Current streak'
+          : spanLabel(context, range),
       titleAction: independent
           ? Row(
               mainAxisSize: MainAxisSize.min,
@@ -200,6 +229,19 @@ class AnalyticsWidgetCard extends StatelessWidget {
   }
 }
 
+List<double?> _unwrapTime(List<double?> values) {
+  double? previous;
+  return [
+    for (final value in values)
+      if (value == null)
+        null
+      else if (previous case final last?)
+        previous = last + (value - last + 720) % 1440 - 720
+      else
+        previous = value,
+  ];
+}
+
 String formatWidgetValue(
   BuildContext context,
   WidgetSource source,
@@ -217,8 +259,9 @@ Widget _distribution(
   TrackerStatistics data,
   String unit,
   int? bins,
-  Object selectionScope,
-) => Column(
+  Object selectionScope, {
+  required bool rating,
+}) => Column(
   spacing: 8,
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
@@ -227,6 +270,7 @@ Widget _distribution(
       data.numbers.map((entry) => entry.value).toList(),
       unit,
       bins: bins,
+      rating: rating,
       selectionScope: selectionScope,
     ),
   ],
@@ -283,11 +327,6 @@ Widget _comparisonTable(
 ) {
   final previous = snapshot.previousRange;
   final current = snapshot.comparedRange;
-  if (previous == null || current == null) {
-    return const Text(
-      'No comparable previous period. Choose Day, Week, Month, Year or Last 30 days to compare.',
-    );
-  }
   String number(double? value, String unit) {
     if (value == null) return 'N/A';
     return '${shortNumber(value)}${unit == '%' || unit.isEmpty ? unit : ' $unit'}';
@@ -299,7 +338,13 @@ Widget _comparisonTable(
     if (before == null || after == null) return 'N/A';
     final delta = after - before;
     final sign = delta > 0 ? '+' : '';
-    if (row.unit == '%') return '$sign${shortNumber(delta)} pp';
+    if (row.unit == '%') {
+      final points = '$sign${shortNumber(delta)} pp';
+      if (relative && before != 0) {
+        return '$points ($sign${shortNumber(100 * delta / before.abs())}%)';
+      }
+      return points;
+    }
     if (relative) {
       return before == 0
           ? 'N/A'
@@ -312,12 +357,13 @@ Widget _comparisonTable(
     spacing: 8,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (current != null)
+        Text(
+          'Current · ${spanLabel(context, current)}',
+          style: const TextStyle(color: secondary),
+        ),
       Text(
-        'Current · ${spanLabel(context, current)}',
-        style: const TextStyle(color: secondary),
-      ),
-      Text(
-        'Previous · ${spanLabel(context, previous)}',
+        'Previous · ${previous == null ? 'N/A' : spanLabel(context, previous)}',
         style: const TextStyle(color: secondary),
       ),
       Table(
