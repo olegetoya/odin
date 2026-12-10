@@ -1,3 +1,17 @@
+# Insights Gallery Cleanup · D · Приёмка и сборки · 10 декабря 2026
+
+- `dart format` проверил 102 файла. `flutter analyze` без замечаний. `flutter test` — 145 тестов прошли.
+- Интерфейс проверен в запущенных Windows Development и Production с 7 и 2 активными трекерами и на эмуляторе Android 13 с 3 и 6 активными трекерами. Проверены новый Overview, компактная галерея, вложенные пресеты, раскрытие и приглушённое оформление архива, перенос длинного названия. На Windows подтверждён переход Added → Add → Added в Customize и возврат по Cancel. Снимки сохранены локально в `%TEMP%/odin-insights-cleanup-qa`. Физический телефон не проверялся.
+- Android Development APK установлен поверх `app.odin.odin.dev`. Полные логические дампы основных профилей Windows Development, Windows Production и Android Development до и после обновления совпали. Все три базы прошли `PRAGMA integrity_check` и остались на SQLite v11.
+
+Сборки из `4dca601cd3588e6ec17eb1e2b084a1872381dc96`. Для Windows SHA-256 относится к скомпилированному приложению `data/app.so` рядом с `odin.exe`.
+
+| Сборка | Команда | Артефакт с SHA-256 |
+| --- | --- | --- |
+| Windows Development Profile | `flutter build windows --profile -t lib/main_dev.dart` | `build/windows/x64/runner/Profile/data/app.so` · `86b1c56483266d545b11424b374d7c0d0798db83fb0c708a9cb6c34406be9bad` |
+| Windows Production Release | `flutter build windows --release -t lib/main.dart` | `build/windows/x64/runner/Release/data/app.so` · `ce74210ee3aef24338afd07adde24f33fc94efedf56a09d48ad1f20a22a7c172` |
+| Android Development Debug | `flutter build apk --debug --flavor development -t lib/main_dev.dart` | `build/app/outputs/flutter-apk/app-development-debug.apk` · `b2820c0d1848d4cd9f03448798265fab80f66a7d1461a3c3bf8a7508e42a58d5` |
+
 # Insights Gallery Cleanup · C · Размещение · 10 декабря 2026
 
 - Add и Added переключают наличие конкретного размещения. Повторное добавление возвращает исходное определение, размер и период. My widgets показывает все пользовательские определения и цели, в том числе размещённые и закреплённые только на Today.
