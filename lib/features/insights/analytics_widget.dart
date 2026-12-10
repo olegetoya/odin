@@ -318,6 +318,16 @@ class WidgetSource {
         item.kind != TrackerKind.text;
   }
 
+  bool isDuration(WidgetMeasure measure) =>
+      unit(measure) == TrackerUnit.minutes.label &&
+      (tracker?.kind == TrackerKind.duration || computed != null);
+
+  bool supportsPace(WidgetMeasure measure) =>
+      measure == WidgetMeasure.total &&
+      (additive ||
+          general == GeneralSource.perfect ||
+          computed?.operation == ComputedOperation.sum);
+
   String unit(WidgetMeasure measure) {
     if (measure.percentage) return '%';
     if (measure == WidgetMeasure.count) return 'records';
@@ -471,6 +481,7 @@ class AnalyticsWidgetDefinition {
     this.compareTrackerId,
     this.showLimit = false,
     this.ring = false,
+    this.showPace = false,
     this.metricComparison = false,
     this.bins,
     this.comparisonMetrics = const [],
@@ -486,7 +497,7 @@ class AnalyticsWidgetDefinition {
   final WidgetGrouping grouping;
   final int? rolling;
   final double? goal;
-  final bool upperLimit, showLimit, ring, metricComparison;
+  final bool upperLimit, showLimit, ring, metricComparison, showPace;
   final String? compareTrackerId;
   final int? bins;
   final List<ComparisonMetric> comparisonMetrics;
@@ -532,6 +543,7 @@ class AnalyticsWidgetDefinition {
     'compareTracker': compareTrackerId,
     'showLimit': showLimit,
     'ring': ring,
+    if (showPace) 'showPace': true,
     'metricComparison': metricComparison,
     'bins': bins,
     'comparisonMetrics': [
@@ -592,6 +604,7 @@ class AnalyticsWidgetDefinition {
           : null,
       showLimit: json['showLimit'] == true,
       ring: json['ring'] == true,
+      showPace: json['showPace'] == true,
       metricComparison: json['metricComparison'] == true,
       bins: [4, 8, 12, 16].contains(json['bins']) ? json['bins'] as int : null,
       comparisonMetrics: [
@@ -825,6 +838,36 @@ AnalyticsSnapshot _calculateSnapshot(
     ],
     series: series,
     comparisonRows: rows,
+  );
+}
+
+typedef GoalPace = ({double expected, double current, double? required});
+
+GoalPace? goalPace({
+  required DateSpan range,
+  required DateTime today,
+  required double? actual,
+  required double target,
+}) {
+  if (actual == null ||
+      actual < 0 ||
+      target <= 0 ||
+      !actual.isFinite ||
+      !target.isFinite ||
+      today.isBefore(range.start)) {
+    return null;
+  }
+  final totalDays = calendarDays(range);
+  final elapsed = calendarDays((
+    start: range.start,
+    end: earlier(today, range.end),
+  ));
+  if (elapsed == 0) return null;
+  final remaining = totalDays - elapsed;
+  return (
+    expected: target * (elapsed / totalDays),
+    current: actual / elapsed,
+    required: remaining > 0 ? math.max(0.0, target - actual) / remaining : null,
   );
 }
 

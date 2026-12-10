@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/layout.dart';
@@ -12,6 +13,7 @@ import 'package:odin/features/insights/analytics_config.dart';
 import 'package:odin/features/insights/analytics_panels.dart';
 import 'package:odin/features/insights/analytics_widget.dart';
 import 'package:odin/features/insights/analytics_widget_card.dart';
+import 'package:odin/features/insights/analytics_widget_editor.dart';
 import 'package:odin/features/insights/insights.dart';
 import 'package:odin/features/insights/charts.dart';
 import 'package:odin/features/insights/pin_editor.dart';
@@ -465,6 +467,171 @@ void main() {
     expect((await saved.pins()).single.toJson(), oldPin.toJson());
   });
 
+  testWidgets('Goal duration and legacy dates round trip through the editor', (
+    tester,
+  ) async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final trackerRepo = TrackerRepository(db);
+    final tasks = TaskRepository(db);
+    await trackerRepo.create(draft(TrackerKind.duration));
+    final facts = await ReviewWorkspace(
+      tasks,
+      trackerRepo,
+      ReviewRepository(db),
+    ).read();
+    final source = WidgetSource.tracker(facts.trackers.trackers.single);
+    final stats = Statistics(facts, day(3));
+    final legacy = AnalyticsWidgetDefinition(
+      id: 'legacy-duration',
+      sourceId: source.id,
+      view: WidgetView.metric,
+      measure: WidgetMeasure.total,
+      period: StatsPeriod.custom,
+      range: dates(0, 2),
+    );
+    WidgetEdit? result;
+    AnalyticsWidgetDefinition? existing = legacy;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await editAnalyticsWidget(
+                  context,
+                  stats,
+                  dates(0, 3),
+                  StatsPeriod.last30,
+                  sourceId: source.id,
+                  existing: existing,
+                  initialView: existing == null ? WidgetView.goal : null,
+                );
+              },
+              child: const Text('Open editor'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open editor'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Fixed dates (legacy)'));
+    expect(find.text('Fixed dates (legacy)'), findsOneWidget);
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(result!.definition.toJson(), legacy.toJson());
+
+    existing = null;
+    await tester.tap(find.text('Open editor'));
+    await tester.pumpAndSettle();
+    expect(find.text('Display as'), findsNothing);
+    final target = find.widgetWithText(TextField, 'Target (hours)');
+    await tester.ensureVisible(target);
+    await tester.enterText(target, '0');
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a positive number.'), findsOneWidget);
+    await tester.enterText(target, '3.5');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Create goal'));
+    await tester.pumpAndSettle();
+    final goal = result!.definition;
+    expect(goal.goal, 210);
+    expect(goal.range!.start, stats.today);
+    expect(goal.range!.end, DateTime(2026, 12, 31));
+    final placement = WidgetPlacement(
+      id: goal.id,
+      width: PanelWidth.full,
+      period: StatsPeriod.custom,
+      range: dates(0, 2),
+    );
+    final pin = ChartPin(period: StatsPeriod.month, chart: ChartKind.line);
+    expect(placement.resolve(goal, stats, dates(0, 2)), goal.range);
+    expect(pin.resolve(goal, stats), goal.range);
+    expect(placement.toJson()['start'], day(0).toIso8601String());
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Goal pace uses inclusive elapsed calendar dates', () {
+    final range = (start: DateTime(2027, 1, 1), end: DateTime(2027, 3, 31));
+    final pace = goalPace(
+      range: range,
+      today: DateTime(2027, 2, 7),
+      actual: 124,
+      target: 300,
+    )!;
+    expect(pace.required, closeTo(3.38, .01));
+    expect(pace.current, closeTo(3.26, .01));
+    expect(
+      goalPace(
+        range: range,
+        today: range.end,
+        actual: 124,
+        target: 300,
+      )!.required,
+      isNull,
+    );
+    expect(
+      goalPace(
+        range: range,
+        today: DateTime(2026, 12, 31),
+        actual: 0,
+        target: 300,
+      ),
+      isNull,
+    );
+    expect(
+      goalPace(range: range, today: range.end, actual: null, target: 300),
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'Chart pointer exit and new dates clear the point, touch survives exit',
+    (tester) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      for (final kind in [ChartKind.cumulative, ChartKind.histogram]) {
+        Future<void> chart(List<String> labels) => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(20),
+                child: DataChart(
+                  labels,
+                  const [
+                    (name: 'Series', values: [2.0, 5.0]),
+                  ],
+                  kind: kind,
+                  compact: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await chart(['First date', 'Second date']);
+        final position =
+            tester.getTopLeft(find.byType(MouseRegion).last) +
+            const Offset(75, 35);
+        await mouse.moveTo(position);
+        await tester.pump();
+        expect(find.byTooltip('Previous point'), findsOneWidget);
+        await mouse.moveTo(Offset.zero);
+        await tester.pump();
+        expect(find.byTooltip('Previous point'), findsNothing);
+        await tester.tapAt(position);
+        await tester.pump();
+        await mouse.moveTo(position);
+        await mouse.moveTo(Offset.zero);
+        await tester.pump();
+        expect(find.byTooltip('Previous point'), findsOneWidget);
+        await chart(['New first date', 'New second date']);
+        expect(find.byTooltip('Previous point'), findsNothing);
+      }
+    },
+  );
+
   testWidgets(
     'Gallery creates, edits and duplicates a widget and restores it after Reset',
     (tester) async {
@@ -683,7 +850,7 @@ void main() {
         expect(tester.takeException(), isNull, reason: view.name);
         if (view == WidgetView.goal) {
           expect(find.byType(CircularProgressIndicator), findsOneWidget);
-          expect(find.text('40 min over limit'), findsOneWidget);
+          expect(find.text('0.67h over limit'), findsOneWidget);
         }
         if (view == WidgetView.comparison) {
           final results = widgetSnapshot(

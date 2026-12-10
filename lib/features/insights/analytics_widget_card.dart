@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../tasks/task_dialogs.dart';
+import '../../core/day.dart';
 import '../../app/obsidian.dart';
 import '../trackers/tracker.dart';
 import 'analytics_panels.dart';
@@ -16,6 +17,8 @@ class AnalyticsWidgetCard extends StatelessWidget {
     this.range,
     this.period, {
     this.actions,
+    this.placementPeriod,
+    this.placementRange,
     this.openDay,
     this.computed = const [],
     super.key,
@@ -25,6 +28,8 @@ class AnalyticsWidgetCard extends StatelessWidget {
   final Statistics stats;
   final DateSpan range;
   final StatsPeriod period;
+  final StatsPeriod? placementPeriod;
+  final DateSpan? placementRange;
   final Widget? actions;
   final List<ComputedSource> computed;
   final ValueChanged<DateTime>? openDay;
@@ -90,6 +95,12 @@ class AnalyticsWidgetCard extends StatelessWidget {
           _ => ChartKind.line,
         },
         unit: unit,
+        selectionScope: (
+          definition.sourceId,
+          definition.grouping,
+          definition.measure,
+          range,
+        ),
         integralScale: [
           'tasks',
           'days',
@@ -123,19 +134,49 @@ class AnalyticsWidgetCard extends StatelessWidget {
         snapshot,
         definition.percentChange,
       ),
-      WidgetView.goal => _goal(
-        context,
-        snapshot,
-        format,
-        definition.upperLimit,
-        definition.ring,
+      WidgetView.goal => _GoalProgress(
+        definition,
+        source,
+        range,
+        stats.today,
+        snapshot.value,
+        period,
       ),
     };
+    final independent = definition.period != null || placementPeriod != null;
+    final legacyFixed = view != WidgetView.goal && period == StatsPeriod.custom;
+    final periodDetail = view == WidgetView.goal
+        ? placementPeriod != null &&
+                  definition.period != null &&
+                  (placementPeriod != definition.period ||
+                      placementPeriod == StatsPeriod.custom &&
+                          placementRange != definition.range)
+              ? 'Goal dates take precedence over the saved placement period'
+              : 'Goal time period'
+        : legacyFixed
+        ? 'Fixed dates (legacy)'
+        : 'Independent period';
     return Panel(
       title,
       body,
       detail: spanLabel(context, range),
-      titleAction: actions,
+      titleAction: independent
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: periodDetail,
+                  child: Icon(
+                    Icons.calendar_today_outlined,
+                    size: 14,
+                    color: secondary,
+                    semanticLabel: periodDetail,
+                  ),
+                ),
+                ?actions,
+              ],
+            )
+          : actions,
       trailingTitleAction: true,
       headerGap: 8,
     );
@@ -292,54 +333,189 @@ Widget _comparisonTable(
   );
 }
 
-Widget _goal(
-  BuildContext context,
-  AnalyticsSnapshot snapshot,
-  String Function(double?) format,
-  bool upper,
-  bool ring,
-) {
-  final value = snapshot.value;
-  final goal = snapshot.goal;
-  if (goal == null || goal <= 0) return const Text('Set a positive target.');
-  if (value == null) return Text('No data · Target ${format(goal)}');
-  final ratio = value / goal;
-  final diff = upper ? goal - value : value - goal;
-  return Column(
-    spacing: 8,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text('${format(value)} / ${format(goal)} · ${shortNumber(ratio * 100)}%'),
-      if (ring)
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: SizedBox.square(
-            dimension: 54,
-            child: CircularProgressIndicator(
-              value: ratio.clamp(0, 1),
-              backgroundColor: border,
-              color: upper && diff < 0
-                  ? Theme.of(context).colorScheme.error
-                  : null,
-            ),
-          ),
-        )
-      else
-        LinearProgressIndicator(
-          value: ratio.clamp(0, 1),
-          color: upper && diff < 0 ? Theme.of(context).colorScheme.error : null,
-        ),
-      Text(
-        upper
-            ? diff < 0
-                  ? '${format(-diff)} over limit'
-                  : '${format(diff)} remaining before limit'
-            : diff < 0
-            ? '${format(-diff)} remaining'
-            : 'Target reached',
-      ),
-    ],
+class _GoalProgress extends StatelessWidget {
+  const _GoalProgress(
+    this.definition,
+    this.source,
+    this.range,
+    this.today,
+    this.value,
+    this.period,
   );
+  final AnalyticsWidgetDefinition definition;
+  final WidgetSource source;
+  final DateSpan range;
+  final DateTime today;
+  final double? value;
+  final StatsPeriod period;
+
+  String display(double? amount, {bool daily = false}) {
+    if (amount == null) return 'N/A';
+    final duration = source.isDuration(definition.measure);
+    final unit = duration ? 'h' : source.unit(definition.measure);
+    final text = shortNumber(duration ? amount / 60 : amount);
+    return '$text${unit.isEmpty || unit == '%' || duration ? '' : ' '}$unit${daily ? '/day' : ''}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final actual = value;
+    final target = definition.goal;
+    if (target == null || target <= 0 || !target.isFinite) {
+      return const Text('Set a positive target.');
+    }
+    final theme = Theme.of(context);
+    final ratio = actual == null ? null : actual / target;
+    final upper = definition.upperLimit;
+    final future = today.isBefore(range.start);
+    final expired = today.isAfter(range.end);
+    final left = calendarDays((
+      start: later(range.start, localDay(today, 1)),
+      end: range.end,
+    ));
+    final over = upper && actual != null && actual > target;
+    final color = over ? theme.colorScheme.error : theme.colorScheme.primary;
+    final progress = ratio == null || !ratio.isFinite
+        ? 'N/A'
+        : '${shortNumber(ratio * 100)}%';
+    final status = switch (actual) {
+      null =>
+        future
+            ? 'Starts ${MaterialLocalizations.of(context).formatMediumDate(range.start)}'
+            : 'No data',
+      _ when over => '${display(actual - target)} over limit',
+      _ when upper && expired => 'Within limit at deadline',
+      _ when upper => '${display(target - actual)} remaining before limit',
+      _ when actual >= target => 'Target reached',
+      _ => '${display(target - actual)} remaining',
+    };
+    final pace =
+        definition.showPace &&
+            !upper &&
+            source.supportsPace(definition.measure) &&
+            period != StatsPeriod.all &&
+            actual != null &&
+            actual < target
+        ? goalPace(range: range, today: today, actual: actual, target: target)
+        : null;
+    final dated = period != StatsPeriod.all;
+    final text = Column(
+      spacing: 5,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              display(actual),
+              style: theme.textTheme.headlineSmall?.copyWith(color: color),
+            ),
+            Text(
+              '/ ${display(target)}',
+              style: const TextStyle(color: secondary),
+            ),
+          ],
+        ),
+        Text(status),
+        if (dated && !future)
+          Text(
+            expired
+                ? 'Period ended'
+                : left == 0
+                ? 'Ends today'
+                : '$left days left',
+            style: const TextStyle(color: secondary),
+          ),
+      ],
+    );
+    final fill = ratio?.clamp(0.0, 1.0) ?? 0.0;
+    return Column(
+      spacing: 8,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, box) {
+            final scale = MediaQuery.textScalerOf(context).scale(1);
+            if (definition.ring && box.maxWidth >= 148 * scale) {
+              final diameter = box.maxWidth >= 240 * scale ? 72.0 : 56.0;
+              return Row(
+                spacing: 12,
+                children: [
+                  Expanded(child: text),
+                  SizedBox.square(
+                    dimension: diameter,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      fit: StackFit.expand,
+                      children: [
+                        CircularProgressIndicator(
+                          value: fill,
+                          backgroundColor: border,
+                          color: color,
+                          strokeWidth: 4,
+                          semanticsLabel: 'Goal progress',
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(9),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                progress,
+                                style: TextStyle(
+                                  color: color,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }
+            return Column(
+              spacing: 8,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Expanded(child: text),
+                    Text(progress, style: TextStyle(color: color)),
+                  ],
+                ),
+                LinearProgressIndicator(
+                  value: fill,
+                  color: color,
+                  backgroundColor: border,
+                ),
+              ],
+            );
+          },
+        ),
+        if (pace != null)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Pace estimate'),
+            children: [
+              Text('Expected so far ? ${display(pace.expected)}'),
+              Text('Current average ? ${display(pace.current, daily: true)}'),
+              if (pace.required case final required?)
+                Text('Required average ? ${display(required, daily: true)}'),
+              const Text(
+                'Based on a constant daily rate.',
+                style: TextStyle(color: secondary),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
 }
 
 class _WidgetHistory extends StatefulWidget {

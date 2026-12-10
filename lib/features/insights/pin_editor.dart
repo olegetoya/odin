@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/day_picker.dart';
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../today/dashboard.dart';
@@ -27,11 +26,12 @@ Future<void> pinChart(
   bool metricOnly = false,
 }) async {
   var selected = initialTracker;
-  var period = initialPeriod;
+  var period = initialPeriod == StatsPeriod.custom
+      ? StatsPeriod.last30
+      : initialPeriod;
   var chart = initialChart;
   var asMetric = metricOnly;
   var metric = initialMetric;
-  var range = initialRange;
   final pin = await showDialog<ChartPin>(
     context: context,
     builder: (_) => StatefulBuilder(
@@ -109,36 +109,11 @@ Future<void> pinChart(
                   initialValue: period,
                   decoration: const InputDecoration(labelText: 'Period'),
                   items: [
-                    for (final value in StatsPeriod.values)
+                    for (final value in StatsPeriod.standard)
                       DropdownMenuItem(value: value, child: Text(value.label)),
                   ],
                   onChanged: (value) => update(() => period = value!),
                 ),
-                if (period == StatsPeriod.custom)
-                  TextButton(
-                    onPressed: () async {
-                      final start = await pickDay(
-                        context,
-                        range.start,
-                        'Range start',
-                      );
-                      if (start == null || !context.mounted) return;
-                      final end = await pickDay(
-                        context,
-                        range.end,
-                        'Range end',
-                      );
-                      if (end != null && context.mounted) {
-                        update(
-                          () => range = (
-                            start: earlier(start, end),
-                            end: later(start, end),
-                          ),
-                        );
-                      }
-                    },
-                    child: Text(spanLabel(context, range)),
-                  ),
               ],
             ),
           ),
@@ -156,7 +131,6 @@ Future<void> pinChart(
                   chart: effectiveChart ?? ChartKind.bar,
                   asMetric: format == 'metric',
                   metric: metric,
-                  range: period == StatsPeriod.custom ? range : null,
                 ),
               ),
               child: const Text('Pin to Today'),
@@ -326,8 +300,10 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       return AnalyticsWidgetCard(
         definition,
         stats,
-        span,
-        pin.period,
+        pin.resolve(definition, stats),
+        pin.effectivePeriod(definition),
+        placementPeriod: pin.period,
+        placementRange: pin.range,
         actions: actions,
         openDay: widget.openDay,
         computed: computed,
@@ -387,7 +363,14 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           ? taskTrend(context, stats, span, pin.chart)
           : trackerChart(context, stats, tracker, span, pin.chart);
     }
-    return Panel(title, child, detail: pin.period.label, titleAction: actions);
+    return Panel(
+      title,
+      child,
+      detail: pin.period == StatsPeriod.custom
+          ? spanLabel(context, span)
+          : pin.period.label,
+      titleAction: actions,
+    );
   }
 
   Future<void> _editLegacyPin(ChartPin pin) async {
@@ -524,8 +507,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
               context,
               definition!,
               stats,
-              pin.period,
-              pin.period.span(stats.today, stats.first, stats.today, pin.range),
               existing: pin,
             );
             if (!mounted || selected == null) return;

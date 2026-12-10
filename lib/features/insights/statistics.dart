@@ -39,6 +39,10 @@ enum StatsPeriod {
   const StatsPeriod(this.label);
   final String label;
 
+  static Iterable<StatsPeriod> get standard =>
+      values.where((period) => period != custom);
+  String get savedLabel => this == custom ? 'Fixed dates (legacy)' : label;
+
   DateTime shift(DateTime date, int offset) => switch (this) {
     last30 => localDay(date, offset * 30),
     day => localDay(date, offset),

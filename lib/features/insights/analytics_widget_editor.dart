@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/day_picker.dart';
 import '../../app/layout.dart';
 import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
@@ -14,19 +15,6 @@ import 'widget_visualization_choice.dart';
 import 'statistics.dart';
 
 typedef WidgetEdit = ({AnalyticsWidgetDefinition definition, bool alsoPin});
-
-Future<DateSpan?> pickAnalyticsRange(
-  BuildContext context,
-  DateSpan range,
-) async {
-  final selected = await showDateRangePicker(
-    context: context,
-    firstDate: DateTime(1),
-    lastDate: DateTime(9999, 12, 31),
-    initialDateRange: DateTimeRange(start: range.start, end: range.end),
-  );
-  return selected == null ? null : (start: selected.start, end: selected.end);
-}
 
 Future<WidgetEdit?> editAnalyticsWidget(
   BuildContext context,
@@ -123,12 +111,43 @@ class _WidgetEditorState extends State<_WidgetEditor> {
               : WidgetView.metric,
       };
   late WidgetMeasure? measure = widget.existing?.measure;
-  late StatsPeriod? period =
-      widget.existing?.period ??
-      (widget.directPin ? widget.insightsPeriod : null);
-  late DateSpan? custom =
-      widget.existing?.range ??
-      (period == StatsPeriod.custom ? widget.follow : null);
+  bool get goalEditor =>
+      widget.existing?.view == WidgetView.goal ||
+      widget.initialView == WidgetView.goal;
+
+  late StatsPeriod? period = widget.existing != null
+      ? widget.existing!.period
+      : goalEditor
+      ? StatsPeriod.custom
+      : widget.directPin
+      ? StatsPeriod.last30
+      : null;
+  late DateSpan? custom = widget.existing?.range;
+
+  DateSpan get defaultGoalRange => (
+    start: widget.stats.today,
+    end: DateTime(widget.stats.today.year, widget.stats.today.month + 1, 0),
+  );
+
+  DateSpan effectiveRange(WidgetView? selected) =>
+      custom ??
+      (selected == WidgetView.goal ? defaultGoalRange : widget.follow);
+
+  Future<void> _pickGoalDate(bool start, DateSpan range) async {
+    final picked = await pickDay(
+      context,
+      start ? range.start : range.end,
+      start ? 'Start date' : 'End date',
+      earliest: start ? null : range.start,
+    );
+    if (!mounted || picked == null) return;
+    setState(
+      () => custom = start
+          ? (start: picked, end: later(range.end, picked))
+          : (start: range.start, end: picked),
+    );
+  }
+
   late WidgetGrouping grouping =
       widget.existing?.grouping ?? WidgetGrouping.auto;
   late bool upper = widget.existing?.upperLimit ?? false;
@@ -136,18 +155,23 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   late String? compareTrackerId = widget.existing?.compareTrackerId;
   late bool showLimit = widget.existing?.showLimit ?? false;
   late bool ring = widget.existing?.ring ?? false;
+  late bool showPace = widget.existing?.showPace ?? false;
   late bool metricComparison = widget.existing?.metricComparison ?? false;
   late int? bins = widget.existing?.bins;
   late int historyRows = widget.existing?.historyRows ?? 5;
   late bool percentChange = widget.existing?.percentChange ?? false;
   late final comparisonMetrics = [...?widget.existing?.comparisonMetrics];
   String? adjustment;
-  int periodFieldRevision = 0;
   bool alsoPin = false;
   late final title = TextEditingController(text: widget.existing?.title ?? '');
-  late final target = TextEditingController(
-    text: widget.existing?.goal?.toString() ?? '',
-  );
+  late final originalTarget = widget.existing?.goal;
+  late final originalDuration =
+      widget.existing != null &&
+      source?.isDuration(widget.existing!.measure) == true;
+  late final originalTargetText = originalTarget == null
+      ? ''
+      : (originalDuration ? originalTarget! / 60 : originalTarget!).toString();
+  late final target = TextEditingController(text: originalTargetText);
   final previewId = 'preview';
 
   @override
@@ -187,7 +211,8 @@ class _WidgetEditorState extends State<_WidgetEditor> {
           final sections = <String, List<WidgetSource>>{};
           for (final item in sources) {
             final group = _sourceGroup(item);
-            if ('${item.title} $group'.toLowerCase().contains(search)) {
+            if ((!goalEditor || item.views.contains(WidgetView.goal)) &&
+                '${item.title} $group'.toLowerCase().contains(search)) {
               (sections[group] ??= []).add(item);
             }
           }
@@ -262,7 +287,15 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final wide = OdinLayout.windows && box.maxWidth >= 820;
-      final allowed = source?.views ?? const <WidgetView>[];
+      final allowed =
+          source?.views
+              .where(
+                (item) => goalEditor
+                    ? item == WidgetView.goal
+                    : item != WidgetView.goal,
+              )
+              .toList() ??
+          const <WidgetView>[];
       final selected = allowed.contains(view) ? view : allowed.firstOrNull;
       final measures = selected == null
           ? const <WidgetMeasure>[]
@@ -270,7 +303,14 @@ class _WidgetEditorState extends State<_WidgetEditor> {
       final aggregate = measures.contains(measure)
           ? measure!
           : measures.firstOrNull;
-      final goal = double.tryParse(target.text);
+      final isDuration = aggregate != null && source!.isDuration(aggregate);
+      final parsedTarget = double.tryParse(target.text);
+      final goal =
+          target.text == originalTargetText && isDuration == originalDuration
+          ? originalTarget
+          : isDuration && parsedTarget != null
+          ? parsedTarget * 60
+          : parsedTarget;
       final needsGoal = selected == WidgetView.goal;
       final canRoll =
           selected == WidgetView.line &&
@@ -323,7 +363,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             widget.stats.today,
             widget.stats.first,
             widget.stats.today,
-            custom,
+            effectiveRange(selected),
           ) ??
           widget.follow;
       final groupings = {
@@ -338,7 +378,9 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             measure: aggregate!,
             title: title.text.trim(),
             period: period,
-            range: period == StatsPeriod.custom ? custom : null,
+            range: period == StatsPeriod.custom
+                ? effectiveRange(selected)
+                : null,
             grouping: selected.trend ? grouping : WidgetGrouping.auto,
             rolling: canRoll ? rolling : null,
             goal: needsGoal && goal != null && goal.isFinite && goal > 0
@@ -348,6 +390,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             compareTrackerId: compare?.id,
             showLimit: canShowLimit && showLimit,
             ring: needsGoal && ring,
+            showPace: needsGoal && showPace,
             metricComparison: canCompare && metricComparison,
             bins: selected == WidgetView.distribution ? bins : null,
             comparisonMetrics: comparison
@@ -415,39 +458,41 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             ),
           ),
           if (allowed.isNotEmpty) ...[
-            const Text('Display as'),
-            LayoutBuilder(
-              builder: (context, box) {
-                final columns =
-                    box.maxWidth >=
-                        290 * MediaQuery.textScalerOf(context).scale(1)
-                    ? 3
-                    : 2;
-                return Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final item in allowed)
-                      SizedBox(
-                        width: (box.maxWidth - 6 * (columns - 1)) / columns,
-                        child: WidgetVisualizationChoice(
-                          item,
-                          item == selected,
-                          () => setState(() {
-                            view = item;
-                            adjustment = null;
-                            if (!source!.measures(item).contains(measure)) {
-                              measure = null;
-                            }
-                          }),
+            if (!goalEditor) ...[
+              const Text('Display as'),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final columns =
+                      box.maxWidth >=
+                          290 * MediaQuery.textScalerOf(context).scale(1)
+                      ? 3
+                      : 2;
+                  return Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final item in allowed)
+                        SizedBox(
+                          width: (box.maxWidth - 6 * (columns - 1)) / columns,
+                          child: WidgetVisualizationChoice(
+                            item,
+                            item == selected,
+                            () => setState(() {
+                              view = item;
+                              adjustment = null;
+                              if (!source!.measures(item).contains(measure)) {
+                                measure = null;
+                              }
+                            }),
+                          ),
                         ),
-                      ),
-                  ],
-                );
-              },
-            ),
-            if (selected != null)
-              Text(selected.hint, style: const TextStyle(color: secondary)),
+                    ],
+                  );
+                },
+              ),
+              if (selected != null)
+                Text(selected.hint, style: const TextStyle(color: secondary)),
+            ],
             if (adjustment != null)
               Text(adjustment!, style: const TextStyle(color: secondary)),
             if (selected != WidgetView.history &&
@@ -472,46 +517,6 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                 style: const TextStyle(color: secondary),
               ),
           ],
-          _field(
-            'Time period',
-            period?.name ?? 'follow',
-            [
-              if (!widget.directPin) ('follow', 'Use page period'),
-              for (final item in StatsPeriod.values) (item.name, item.label),
-            ],
-            (value) async {
-              final next = value == 'follow'
-                  ? null
-                  : StatsPeriod.values.byName(value);
-              if (next == StatsPeriod.custom) {
-                final picked = await pickAnalyticsRange(
-                  context,
-                  custom ?? widget.follow,
-                );
-                if (!mounted) return;
-                if (picked == null) {
-                  setState(() => periodFieldRevision++);
-                  return;
-                }
-                custom = picked;
-              }
-              setState(() => period = next);
-            },
-            revision: periodFieldRevision,
-          ),
-          if (period == null)
-            const Text(
-              'Follows the period and date selected in Insights.',
-              style: TextStyle(color: secondary),
-            ),
-          if (period == StatsPeriod.custom && custom != null)
-            TextButton(
-              onPressed: () async {
-                final picked = await pickAnalyticsRange(context, custom!);
-                if (mounted && picked != null) setState(() => custom = picked);
-              },
-              child: Text(spanLabel(context, custom!)),
-            ),
           if (needsGoal) ...[
             TextField(
               controller: target,
@@ -519,24 +524,85 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                 decimal: true,
               ),
               decoration: InputDecoration(
-                labelText: 'Target (${source!.unit(aggregate!)})',
+                labelText:
+                    'Target (${isDuration ? 'hours' : source!.unit(aggregate!)})',
+                errorText:
+                    target.text.isNotEmpty &&
+                        (goal == null || !goal.isFinite || goal <= 0)
+                    ? 'Enter a positive number.'
+                    : null,
               ),
               onChanged: (_) => setState(() {}),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Upper limit'),
-              value: upper,
-              onChanged: (value) => setState(() => upper = value),
-            ),
+            _field('Direction', upper, [
+              (false, 'Reach at least'),
+              (true, 'Stay at or below'),
+            ], (value) => setState(() => upper = value)),
           ],
-          if (needsGoal)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show as ring'),
-              value: ring,
-              onChanged: (value) => setState(() => ring = value),
+          _field(
+            'Time period',
+            period?.name ?? 'follow',
+            [
+              if (!goalEditor || period == null)
+                (
+                  'follow',
+                  goalEditor ? 'Use page period (legacy)' : 'Use page period',
+                ),
+              if (goalEditor || period == StatsPeriod.custom)
+                (
+                  'custom',
+                  goalEditor ? 'Fixed dates' : StatsPeriod.custom.savedLabel,
+                ),
+              for (final item in StatsPeriod.standard)
+                if (!goalEditor ||
+                    item != StatsPeriod.all ||
+                    period == StatsPeriod.all)
+                  (
+                    item.name,
+                    !goalEditor && !widget.directPin
+                        ? '${item.label} ? Independent'
+                        : item.label,
+                  ),
+            ],
+            (value) => setState(
+              () => period = value == 'follow'
+                  ? null
+                  : StatsPeriod.values.byName(value),
             ),
+          ),
+          if (period == null)
+            const Text(
+              'Follows the period and date selected in Insights.',
+              style: TextStyle(color: secondary),
+            )
+          else if (period != StatsPeriod.custom)
+            const Text(
+              'Uses its own period based on the current date.',
+              style: TextStyle(color: secondary),
+            ),
+          if (period == StatsPeriod.custom && !goalEditor)
+            Text(spanLabel(context, effectiveRange(selected))),
+          if (period == StatsPeriod.custom && goalEditor)
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final start in [true, false])
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        _pickGoalDate(start, effectiveRange(selected)),
+                    icon: const Icon(Icons.calendar_today, size: 16),
+                    label: Text(
+                      '${start ? 'Start date' : 'End date'} ? ${spanLabel(context, (start: start ? effectiveRange(selected).start : effectiveRange(selected).end, end: start ? effectiveRange(selected).start : effectiveRange(selected).end))}',
+                    ),
+                  ),
+              ],
+            ),
+          if (needsGoal)
+            _field('Display', ring, [
+              (false, 'Progress bar'),
+              (true, 'Progress ring'),
+            ], (value) => setState(() => ring = value)),
           if (comparison) ...[
             for (final (index, metric, item) in rows)
               Row(
@@ -596,7 +662,8 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                         metricComparison ||
                         bins != null ||
                         historyRows != 5 ||
-                        percentChange)
+                        percentChange ||
+                        showPace)
                 ? const Text('Contains saved settings')
                 : null,
             children: [
@@ -611,10 +678,19 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                   TextField(
                     controller: title,
                     onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Widget title (optional)',
+                    decoration: InputDecoration(
+                      labelText: goalEditor
+                          ? 'Goal title (optional)'
+                          : 'Widget title (optional)',
                     ),
                   ),
+                  if (needsGoal && !upper && source!.supportsPace(aggregate!))
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Show pace'),
+                      value: showPace,
+                      onChanged: (value) => setState(() => showPace = value),
+                    ),
                   if (canCompare)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -699,13 +775,15 @@ class _WidgetEditorState extends State<_WidgetEditor> {
           ? 'Pin to Today'
           : widget.existing != null
           ? 'Save changes'
+          : goalEditor
+          ? 'Create goal'
           : 'Create widget';
       return AnalyticsDialog(
         title: widget.directPin
             ? 'Pin to Today'
             : widget.existing != null
-            ? 'Edit widget'
-            : 'Create widget',
+            ? (goalEditor ? 'Edit goal' : 'Edit widget')
+            : (goalEditor ? 'Create goal' : 'Create widget'),
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,
         content: wide
@@ -834,11 +912,8 @@ Widget _field<T>(
 Future<WidgetPlacement?> chooseOverviewPeriod(
   BuildContext context,
   WidgetPlacement placement,
-  DateSpan initialRange,
 ) {
   var period = placement.period;
-  var range = placement.range ?? initialRange;
-  var revision = 0;
   return showDialog<WidgetPlacement>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -849,39 +924,23 @@ Future<WidgetPlacement?> chooseOverviewPeriod(
           spacing: 8,
           children: [
             _field(
-              'Period',
+              'Time period',
               period?.name ?? '',
               [
                 ('', 'Use widget period'),
-                for (final item in StatsPeriod.values) (item.name, item.label),
+                if (period == StatsPeriod.custom)
+                  ('custom', StatsPeriod.custom.savedLabel),
+                for (final item in StatsPeriod.standard)
+                  (item.name, item.label),
               ],
-              (value) async {
-                final next = value.isEmpty
+              (value) => update(
+                () => period = value.isEmpty
                     ? null
-                    : StatsPeriod.values.byName(value);
-                if (next == StatsPeriod.custom) {
-                  final picked = await pickAnalyticsRange(context, range);
-                  if (!context.mounted) return;
-                  if (picked == null) {
-                    update(() => revision++);
-                    return;
-                  }
-                  range = picked;
-                }
-                update(() => period = next);
-              },
-              revision: revision,
-            ),
-            if (period == StatsPeriod.custom)
-              TextButton(
-                onPressed: () async {
-                  final picked = await pickAnalyticsRange(context, range);
-                  if (context.mounted && picked != null) {
-                    update(() => range = picked);
-                  }
-                },
-                child: Text(spanLabel(context, range)),
+                    : StatsPeriod.values.byName(value),
               ),
+            ),
+            if (period == StatsPeriod.custom && placement.range != null)
+              Text(spanLabel(context, placement.range!)),
           ],
         ),
         actions: [
@@ -894,7 +953,7 @@ Future<WidgetPlacement?> chooseOverviewPeriod(
               context,
               placement.withPeriod(
                 period,
-                period == StatsPeriod.custom ? range : null,
+                period == StatsPeriod.custom ? placement.range : null,
               ),
             ),
             child: const Text('Save'),
@@ -908,78 +967,65 @@ Future<WidgetPlacement?> chooseOverviewPeriod(
 Future<ChartPin?> chooseWidgetPin(
   BuildContext context,
   AnalyticsWidgetDefinition definition,
-  Statistics stats,
-  StatsPeriod initialPeriod,
-  DateSpan initialRange, {
+  Statistics stats, {
   ChartPin? existing,
 }) {
-  var period = existing?.period ?? definition.period ?? initialPeriod;
-  var revision = 0;
-  var range = existing?.range ?? definition.range ?? initialRange;
+  final isGoal = definition.view == WidgetView.goal;
+  var period =
+      existing?.period ??
+      (definition.period == StatsPeriod.custom && !isGoal
+          ? StatsPeriod.last30
+          : definition.period ?? StatsPeriod.last30);
+  final range = existing?.range ?? (isGoal ? definition.range : null);
   var width =
       existing?.width ??
       (definition.view == WidgetView.metric
           ? PanelWidth.single
           : PanelWidth.full);
-  final widths = definition.view == WidgetView.metric
-      ? [
-          PanelWidth.single,
-          if (OdinLayout.windows) PanelWidth.wide,
-          PanelWidth.full,
-        ]
-      : [if (OdinLayout.windows) PanelWidth.wide, PanelWidth.full];
-  if (!widths.contains(width)) width = widths.first;
+  final widths = [
+    if (definition.view == WidgetView.metric || width == PanelWidth.single)
+      PanelWidth.single,
+    if (OdinLayout.windows || width == PanelWidth.wide) PanelWidth.wide,
+    PanelWidth.full,
+  ];
   return showDialog<ChartPin>(
     context: context,
     builder: (context) => StatefulBuilder(
-      builder: (context, update) => AlertDialog(
-        scrollable: true,
-        title: Text(existing == null ? 'Pin to Today' : 'Today placement'),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            spacing: 12,
-            children: [
-              _field(
-                'Period',
-                period,
-                [for (final item in StatsPeriod.values) (item, item.label)],
-                (next) async {
-                  if (next == StatsPeriod.custom) {
-                    final picked = await pickAnalyticsRange(context, range);
-                    if (!context.mounted) return;
-                    if (picked == null) {
-                      update(() => revision++);
-                      return;
-                    }
-                    range = picked;
-                  }
-                  update(() => period = next);
-                },
-                revision: revision,
+      builder: (context, update) => AnalyticsDialog(
+        title: existing == null ? 'Pin to Today' : 'Today placement',
+        width: 360,
+        content: Column(
+          spacing: 12,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!isGoal)
+              _field('Time period', period, [
+                if (period == StatsPeriod.custom) (period, period.savedLabel),
+                for (final item in StatsPeriod.standard) (item, item.label),
+              ], (next) => update(() => period = next)),
+            if (isGoal)
+              Text(
+                definition.period == null
+                    ? 'This legacy goal uses its saved pin period on Today.'
+                    : 'Today uses the goal?s own time period.',
               ),
-              if (period == StatsPeriod.custom)
-                TextButton(
-                  onPressed: () async {
-                    final picked = await pickAnalyticsRange(context, range);
-                    if (context.mounted && picked != null) {
-                      update(() => range = picked);
-                    }
-                  },
-                  child: Text(spanLabel(context, range)),
-                )
-              else
-                Text(
-                  spanLabel(
-                    context,
-                    period.span(stats.today, stats.first, stats.today, range),
-                  ),
+            Text(
+              spanLabel(
+                context,
+                (isGoal ? definition.period ?? period : period).span(
+                  stats.today,
+                  stats.first,
+                  stats.today,
+                  isGoal && definition.period != null
+                      ? definition.range
+                      : range,
                 ),
-              _field('Width', width, [
-                for (final item in widths) (item, item.label),
-              ], (next) => update(() => width = next)),
-            ],
-          ),
+              ),
+            ),
+            _field('Width', width, [
+              for (final item in widths) (item, item.label),
+            ], (next) => update(() => width = next)),
+          ],
         ),
         actions: [
           TextButton(
@@ -989,18 +1035,19 @@ Future<ChartPin?> chooseWidgetPin(
           FilledButton(
             onPressed: () => Navigator.pop(
               context,
-              ChartPin(
-                id: existing?.id,
-                hidden: existing?.hidden ?? false,
-                definitionId: definition.id,
-                platform: existing == null
-                    ? AnalyticsConfig.platformName(OdinLayout.windows)
-                    : existing.platform,
-                period: period,
-                range: period == StatsPeriod.custom ? range : null,
-                width: width,
-                chart: existing?.chart ?? ChartKind.line,
-              ),
+              existing?.copyWith(
+                    width: width,
+                    period: period,
+                    range: period == StatsPeriod.custom ? range : null,
+                  ) ??
+                  ChartPin(
+                    definitionId: definition.id,
+                    platform: AnalyticsConfig.platformName(OdinLayout.windows),
+                    period: period,
+                    range: period == StatsPeriod.custom ? range : null,
+                    width: width,
+                    chart: ChartKind.line,
+                  ),
             ),
             child: Text(existing == null ? 'Pin' : 'Save'),
           ),

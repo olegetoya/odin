@@ -105,7 +105,6 @@ class _InsightsPageState extends State<InsightsPage> {
   DateTime? selectedAnchor;
   DateTime get anchor => selectedAnchor ?? stats.today;
   bool allHabits = false;
-  DateSpan? custom;
   _Heat metric = _Heat.completion;
   String? trackerId, compareId;
   ChartKind? chartKind;
@@ -117,7 +116,7 @@ class _InsightsPageState extends State<InsightsPage> {
   Tracker? get tracker =>
       trackers.where((t) => t.id == trackerId).firstOrNull ??
       trackers.firstOrNull;
-  DateSpan get span => period.span(anchor, stats.first, stats.today, custom);
+  DateSpan get span => period.span(anchor, stats.first, stats.today);
 
   @override
   Widget build(BuildContext context) {
@@ -174,7 +173,7 @@ class _InsightsPageState extends State<InsightsPage> {
   }
 
   Widget _periodControl(DateSpan range) {
-    final navigable = period != StatsPeriod.all && period != StatsPeriod.custom;
+    final navigable = period != StatsPeriod.all;
     final previous = period.shift(anchor, -1);
     final next = period.shift(anchor, 1);
     final label = selectedAnchor == null
@@ -216,7 +215,7 @@ class _InsightsPageState extends State<InsightsPage> {
                     value: period,
                     child: const Text('Current period'),
                   ),
-                for (final item in StatsPeriod.values)
+                for (final item in StatsPeriod.standard)
                   CheckedPopupMenuItem(
                     value: item,
                     checked: period == item,
@@ -270,22 +269,10 @@ class _InsightsPageState extends State<InsightsPage> {
     );
   }
 
-  Future<void> _period(StatsPeriod next) async {
-    if (next != StatsPeriod.custom) {
-      setState(() {
-        period = next;
-        selectedAnchor = null;
-      });
-      return;
-    }
-    final picked = await pickAnalyticsRange(context, custom ?? span);
-    if (!mounted || picked == null) return;
-    setState(() {
-      period = next;
-      selectedAnchor = null;
-      custom = picked;
-    });
-  }
+  void _period(StatsPeriod next) => setState(() {
+    period = next;
+    selectedAnchor = null;
+  });
 
   Widget _overview(PeriodStatistics data) => FutureBuilder(
     future: loading,
@@ -837,7 +824,7 @@ class _InsightsPageState extends State<InsightsPage> {
     if (!mounted || edit == null) return;
     final definition = edit.definition;
     final pin = edit.alsoPin || directPin
-        ? await chooseWidgetPin(context, definition, stats, period, span)
+        ? await chooseWidgetPin(context, definition, stats)
         : null;
     if (!mounted || ((edit.alsoPin || directPin) && pin == null)) return;
     final draftIndex = draftDefinitions.indexWhere(
@@ -1049,7 +1036,9 @@ class _InsightsPageState extends State<InsightsPage> {
             definition,
             stats,
             placement.resolve(definition, stats, span),
-            placement.period ?? definition.period ?? period,
+            placement.effectivePeriod(definition, period),
+            placementPeriod: placement.period,
+            placementRange: placement.range,
             computed: computed,
             actions: menu,
             openDay: widget.openDay,
@@ -1116,10 +1105,11 @@ class _InsightsPageState extends State<InsightsPage> {
               checked: placement.width == width,
               child: Text(width.label),
             ),
-          const PopupMenuItem(
-            value: 'period',
-            child: Text('Set placement period'),
-          ),
+          if (definition.view != WidgetView.goal)
+            const PopupMenuItem(
+              value: 'period',
+              child: Text('Set placement period'),
+            ),
           ..._moveMenu(id),
         ],
         PopupMenuItem(
@@ -1147,8 +1137,6 @@ class _InsightsPageState extends State<InsightsPage> {
               context,
               definition,
               stats,
-              period,
-              span,
               existing: pin,
             );
             if (mounted && selected != null) {
@@ -1170,7 +1158,9 @@ class _InsightsPageState extends State<InsightsPage> {
                   definition,
                   stats,
                   placement.resolve(definition, stats, span),
-                  placement.period ?? definition.period ?? period,
+                  placement.effectivePeriod(definition, period),
+                  placementPeriod: placement.period,
+                  placementRange: placement.range,
                   computed: computed,
                   openDay: (date) {
                     Navigator.pop(context);
@@ -1186,11 +1176,7 @@ class _InsightsPageState extends State<InsightsPage> {
               ),
             );
           case 'period':
-            final result = await chooseOverviewPeriod(
-              context,
-              placement,
-              placement.resolve(definition, stats, span),
-            );
+            final result = await chooseOverviewPeriod(context, placement);
             if (!mounted || result == null || draftPlacements == null) return;
             final next = [...current]..[index] = result;
             await _changePlacements(next);

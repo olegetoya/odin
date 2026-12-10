@@ -86,7 +86,9 @@ class ChartPin {
     period: period ?? this.period,
     chart: chart,
     trackerId: trackerId,
-    range: range ?? this.range,
+    range: period != null && period != StatsPeriod.custom
+        ? null
+        : range ?? this.range,
     width: width ?? this.width,
     hidden: hidden ?? this.hidden,
     asMetric: asMetric,
@@ -95,6 +97,16 @@ class ChartPin {
     definitionId: definitionId ?? this.definitionId,
     platform: platform,
   );
+
+  StatsPeriod effectivePeriod(AnalyticsWidgetDefinition definition) =>
+      definition.view == WidgetView.goal ? definition.period ?? period : period;
+
+  DateSpan resolve(AnalyticsWidgetDefinition definition, Statistics stats) {
+    final pinned = period.span(stats.today, stats.first, stats.today, range);
+    return definition.view == WidgetView.goal
+        ? definition.resolve(stats, pinned)
+        : pinned;
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -194,8 +206,18 @@ class WidgetPlacement {
     Statistics stats,
     DateSpan follow,
   ) =>
-      period?.span(stats.today, stats.first, stats.today, range) ??
+      (definition.view == WidgetView.goal
+          ? null
+          : period?.span(stats.today, stats.first, stats.today, range)) ??
       definition.resolve(stats, follow);
+
+  StatsPeriod effectivePeriod(
+    AnalyticsWidgetDefinition definition,
+    StatsPeriod page,
+  ) =>
+      (definition.view == WidgetView.goal ? null : period) ??
+      definition.period ??
+      page;
 
   Map<String, Object?> toJson() => {
     'id': id,

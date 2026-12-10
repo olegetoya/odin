@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
@@ -69,6 +71,7 @@ class DataChart extends StatefulWidget {
     this.format,
     this.compact = false,
     this.integralScale = false,
+    this.selectionScope,
     super.key,
   });
 
@@ -78,6 +81,7 @@ class DataChart extends StatefulWidget {
   final String unit;
   final String Function(double)? format;
   final bool compact, integralScale;
+  final Object? selectionScope;
 
   @override
   State<DataChart> createState() => _DataChartState();
@@ -88,14 +92,27 @@ String shortNumber(double number) => number == number.roundToDouble()
     : number.toStringAsFixed(2);
 
 class _DataChartState extends State<DataChart> {
-  int? selected;
+  int? chosen, hovered;
+  int? get selected => hovered ?? chosen;
   static const _left = 58.0;
   static const _right = 14.0;
 
   @override
   void didUpdateWidget(DataChart oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (selected != null && selected! >= widget.labels.length) selected = null;
+    if (selected == null) return;
+    if (widget.kind != oldWidget.kind ||
+        widget.unit != oldWidget.unit ||
+        widget.selectionScope != oldWidget.selectionScope ||
+        !listEquals(widget.labels, oldWidget.labels) ||
+        widget.series.length != oldWidget.series.length ||
+        widget.series.indexed.any((entry) {
+          final old = oldWidget.series[entry.$1];
+          return entry.$2.name != old.name ||
+              !listEquals(entry.$2.values, old.values);
+        })) {
+      chosen = hovered = null;
+    }
   }
 
   @override
@@ -141,30 +158,48 @@ class _DataChartState extends State<DataChart> {
           Text(widget.unit, style: const TextStyle(color: secondary)),
         LayoutBuilder(
           builder: (context, box) {
-            void select(Offset position) {
+            int indexAt(Offset position) {
               final ratio =
                   ((position.dx - _left) /
                           math.max(1, box.maxWidth - _left - _right))
                       .clamp(0, 1);
-              final index = bars
+              return bars
                   ? (ratio * widget.labels.length).floor().clamp(
                       0,
                       widget.labels.length - 1,
                     )
                   : (ratio * (widget.labels.length - 1)).round();
-              if (selected != index) setState(() => selected = index);
             }
 
             return Semantics(
               label: 'Chart, ${widget.labels.length} points',
               onTap: widget.compact
-                  ? () => setState(() => selected ??= point)
+                  ? () => setState(() => chosen ??= point)
                   : null,
               child: MouseRegion(
-                onHover: (event) => select(event.localPosition),
+                onHover: (event) {
+                  if (event.kind != PointerDeviceKind.mouse || chosen != null) {
+                    return;
+                  }
+                  final index = indexAt(event.localPosition);
+                  if (hovered != index) setState(() => hovered = index);
+                },
+                onExit: (_) {
+                  if (hovered != null) setState(() => hovered = null);
+                },
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTapDown: (event) => select(event.localPosition),
+                  supportedDevices: const {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.stylus,
+                  },
+                  onTapUp: (event) {
+                    final index = indexAt(event.localPosition);
+                    setState(() {
+                      chosen = chosen == index ? null : index;
+                      hovered = null;
+                    });
+                  },
                   child: CustomPaint(
                     size: Size(box.maxWidth, 172),
                     painter: _ChartPaint(
@@ -233,14 +268,20 @@ class _DataChartState extends State<DataChart> {
                 icon: const Icon(Icons.chevron_left, size: 18),
                 onPressed: point == 0
                     ? null
-                    : () => setState(() => selected = point - 1),
+                    : () => setState(() {
+                        chosen = point - 1;
+                        hovered = null;
+                      }),
               ),
               IconButton(
                 tooltip: 'Next point',
                 icon: const Icon(Icons.chevron_right, size: 18),
                 onPressed: point == widget.labels.length - 1
                     ? null
-                    : () => setState(() => selected = point + 1),
+                    : () => setState(() {
+                        chosen = point + 1;
+                        hovered = null;
+                      }),
               ),
             ],
           ),
