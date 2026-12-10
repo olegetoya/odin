@@ -201,7 +201,6 @@ class _WidgetEditorState extends State<_WidgetEditor> {
     GeneralSource.taskRate || GeneralSource.tasks => 'Tasks',
     GeneralSource.habitRate => 'Habits',
     _ when item.general != null => 'Daily performance',
-    _ when item.computed != null => 'Combined sources',
     _ when item.tracker?.archived != null => 'Archived trackers',
     _ => 'Your trackers',
   };
@@ -455,10 +454,16 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             effectiveRange(selected),
           ) ??
           widget.follow;
-      final groupings = {
-        ...groupingChoices(widget.stats.elapsed(previewRange)),
-        grouping,
-      };
+      final groupings =
+          {...groupingChoices(widget.stats.elapsed(previewRange)), grouping}
+            ..removeWhere(
+              (item) =>
+                  source?.tracker?.kind == TrackerKind.weekly &&
+                  item == WidgetGrouping.day,
+            );
+      final selectedGrouping = groupings.contains(grouping)
+          ? grouping
+          : WidgetGrouping.auto;
       AnalyticsWidgetDefinition definition(String? id) =>
           AnalyticsWidgetDefinition(
             id: id,
@@ -470,7 +475,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             range: period == StatsPeriod.custom
                 ? effectiveRange(selected)
                 : null,
-            grouping: selected.trend ? grouping : WidgetGrouping.auto,
+            grouping: selected.trend ? selectedGrouping : WidgetGrouping.auto,
             rolling: canRoll ? rolling : null,
             goal: needsGoal && goal != null && goal.isFinite && goal > 0
                 ? goal
@@ -761,7 +766,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (selected?.trend == true && groupings.length > 1)
-                    _field('Group by', grouping, [
+                    _field('Group by', selectedGrouping, [
                       for (final item in groupings) (item, item.label),
                     ], (value) => setState(() => grouping = value)),
                   TextField(

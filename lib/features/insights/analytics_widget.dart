@@ -473,6 +473,7 @@ class AnalyticsWidgetDefinition {
     required this.view,
     required this.measure,
     this.title = '',
+    this.presetKey,
     this.period,
     this.range,
     this.grouping = WidgetGrouping.auto,
@@ -491,6 +492,7 @@ class AnalyticsWidgetDefinition {
   }) : id = id ?? newRecordId();
 
   final String id, sourceId, title;
+  final String? presetKey;
   final WidgetView view;
   final WidgetMeasure measure;
   final StatsPeriod? period;
@@ -522,7 +524,7 @@ class AnalyticsWidgetDefinition {
   }
 
   AnalyticsWidgetDefinition duplicate() =>
-      parse({...toJson(), 'id': newRecordId()})!;
+      parse({...toJson(), 'id': newRecordId(), 'galleryPreset': null})!;
 
   DateSpan resolve(Statistics stats, DateSpan follow) =>
       period?.span(stats.today, stats.first, stats.today, range) ?? follow;
@@ -534,6 +536,7 @@ class AnalyticsWidgetDefinition {
     'view': view.name,
     'measure': measure.name,
     'title': title,
+    if (presetKey != null) 'galleryPreset': presetKey,
     'period': period?.name,
     'start': range?.start.toIso8601String(),
     'end': range?.end.toIso8601String(),
@@ -589,6 +592,9 @@ class AnalyticsWidgetDefinition {
       measure: measure,
       period: period,
       title: json['title'] is String ? json['title'] as String : '',
+      presetKey: json['galleryPreset'] is String
+          ? json['galleryPreset'] as String
+          : null,
       range: from == null || to == null ? null : (start: from, end: to),
       grouping:
           WidgetGrouping.values

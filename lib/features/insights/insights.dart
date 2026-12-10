@@ -55,6 +55,8 @@ class _InsightsPageState extends State<InsightsPage> {
   late Future<({List<AnalyticsTile> tiles, bool legacy})> loading = config
       .overview(OdinLayout.windows);
   List<AnalyticsTile>? saved, draft;
+  List<AnalyticsTile> hiddenPanels = [];
+  List<AnalyticsTile>? draftHiddenPanels;
   List<WidgetPlacement>? draftPlacements;
   List<String> order = [];
   List<String>? draftOrder;
@@ -62,6 +64,7 @@ class _InsightsPageState extends State<InsightsPage> {
   List<WidgetPlacement> placements = [];
   List<AnalyticsWidgetDefinition> definitions = [];
   final draftDefinitions = <AnalyticsWidgetDefinition>[];
+  final draftPins = <String, ChartPin>{};
   Iterable<AnalyticsWidgetDefinition> get allDefinitions => [
     ...definitions,
     ...draftDefinitions,
@@ -75,6 +78,7 @@ class _InsightsPageState extends State<InsightsPage> {
     final windows = OdinLayout.windows;
     final (
       storedPlacements,
+      storedHidden,
       storedDefinitions,
       storedPins,
       storedComputed,
@@ -82,6 +86,7 @@ class _InsightsPageState extends State<InsightsPage> {
       legacy,
     ) = await (
       config.placements(windows),
+      config.hiddenPanels(windows),
       config.definitions(),
       config.pins(),
       config.computedSources(),
@@ -91,6 +96,7 @@ class _InsightsPageState extends State<InsightsPage> {
     if (!mounted) return;
     setState(() {
       placements = storedPlacements;
+      hiddenPanels = storedHidden;
       definitions = storedDefinitions;
       pins = storedPins;
       computed = storedComputed;
@@ -171,7 +177,8 @@ class _InsightsPageState extends State<InsightsPage> {
         setState(() {
           draft = [...current];
           draftPlacements = [...placements];
-          draftOrder = _orderedIds(current, placements);
+          draftHiddenPanels = [...hiddenPanels];
+          draftOrder = _orderedIds([...current, ...hiddenPanels], placements);
         });
       }
     } catch (_) {
@@ -310,6 +317,7 @@ class _InsightsPageState extends State<InsightsPage> {
                       : () => setState(() {
                           draft = AnalyticsConfig.overviewDefaults();
                           draftPlacements = [];
+                          draftHiddenPanels = [];
                           draftOrder = [];
                         }),
                   child: const Text('Reset to default'),
@@ -320,6 +328,8 @@ class _InsightsPageState extends State<InsightsPage> {
                       : () => setState(() {
                           draft = null;
                           draftDefinitions.clear();
+                          draftPins.clear();
+                          draftHiddenPanels = null;
                           draftPlacements = null;
                           draftOrder = null;
                         }),
@@ -337,6 +347,11 @@ class _InsightsPageState extends State<InsightsPage> {
                               if (!mounted || draft == null) return;
                               setState(() {
                                 draft = previous;
+                                draftHiddenPanels?.removeWhere(
+                                  (item) => previous.any(
+                                    (tile) => tile.panel == item.panel,
+                                  ),
+                                );
                                 draftOrder = [
                                   for (final tile in previous)
                                     _panelId(tile.panel),
@@ -470,7 +485,7 @@ class _InsightsPageState extends State<InsightsPage> {
 
   List<GalleryEntry> _savedEntries() => [
     for (final definition in allDefinitions)
-      if (!_isShown(definition.id))
+      if (definition.presetKey == null)
         (
           name: _definitionTitle(definition),
           description: [
@@ -483,8 +498,8 @@ class _InsightsPageState extends State<InsightsPage> {
           ].join(' · '),
           icon: _galleryIcon(definition.view),
           value: null,
-          added: false,
-          add: () => _restoreWidget(definition),
+          added: _isShown(definition.id),
+          toggle: () => _toggleWidget(definition),
           open: () => _editWidget(existing: definition),
         ),
   ];
@@ -492,29 +507,25 @@ class _InsightsPageState extends State<InsightsPage> {
   bool _isShown(String id) =>
       (draftPlacements ?? placements).any((p) => p.id == id && !p.hidden);
 
-  Future<void> _restoreWidget(AnalyticsWidgetDefinition definition) async {
-    final current = draftPlacements ?? placements;
-    if (_isShown(definition.id)) return;
-    final next = [
-      for (final placement in current)
-        if (placement.id == definition.id)
-          placement.copyWith(hidden: false)
-        else
-          placement,
-      if (!current.any((p) => p.id == definition.id))
-        WidgetPlacement.forDefinition(definition),
-    ];
-    if (draftPlacements == null) {
-      await config.savePlacements(OdinLayout.windows, next);
+  Future<void> _toggleWidget(AnalyticsWidgetDefinition definition) async {
+    final visible = !_isShown(definition.id);
+    final pending = draftPlacements;
+    if (pending != null) {
+      setState(() {
+        draftPlacements = AnalyticsConfig.visiblyPlace(
+          pending,
+          definition,
+          visible: visible,
+        );
+      });
+    } else {
+      final next = await config.setWidgetVisibility(
+        OdinLayout.windows,
+        definition,
+        visible: visible,
+      );
+      if (mounted) setState(() => placements = next);
     }
-    if (!mounted) return;
-    setState(() {
-      if (draftPlacements != null) {
-        draftPlacements = next;
-      } else {
-        placements = next;
-      }
-    });
   }
 
   GalleryTemplates _templateEntries(
@@ -568,7 +579,7 @@ class _InsightsPageState extends State<InsightsPage> {
                 _ => null,
               },
               added: layout.any((tile) => tile.panel == panel),
-              add: () => _addPanel(layout, panel),
+              toggle: () => _togglePanel(layout, panel),
               open: null,
             ),
       ],
@@ -622,22 +633,10 @@ class _InsightsPageState extends State<InsightsPage> {
     String label,
     String description,
   ) {
-    final name = '${source.title} · $label';
-    final matching = allDefinitions
-        .where(
-          (item) =>
-              item.sourceId == source.id &&
-              item.view == view &&
-              item.measure == measure &&
-              item.period == null &&
-              item.grouping == WidgetGrouping.auto &&
-              item.compareTrackerId == null &&
-              item.rolling == null &&
-              !item.showLimit &&
-              !item.metricComparison,
-        )
-        .toList();
-    final restored = matching.firstOrNull;
+    final key = '${source.id}:${view.name}:${measure.name}';
+    final restored = allDefinitions
+        .where((item) => item.presetKey == key)
+        .firstOrNull;
     return (
       name: label,
       description: description,
@@ -650,17 +649,18 @@ class _InsightsPageState extends State<InsightsPage> {
               source.value(stats, span, measure),
             )
           : null,
-      added: matching.any((item) => _isShown(item.id)),
-      add: () async {
+      added: restored != null && _isShown(restored.id),
+      toggle: () async {
         if (restored != null) {
-          await _restoreWidget(restored);
+          await _toggleWidget(restored);
           return;
         }
         final definition = AnalyticsWidgetDefinition(
           sourceId: source.id,
           view: view,
           measure: measure,
-          title: name,
+          title: '${source.title} · $label',
+          presetKey: key,
         );
         if (draftPlacements != null) {
           setState(() {
@@ -668,10 +668,7 @@ class _InsightsPageState extends State<InsightsPage> {
             draftPlacements!.add(WidgetPlacement.forDefinition(definition));
           });
         } else {
-          await config.saveWidget(
-            definition,
-            placeOnWindows: OdinLayout.windows,
-          );
+          await config.addPreset(OdinLayout.windows, definition);
           if (mounted) await (widgetLoading = _loadWidgets());
         }
       },
@@ -689,20 +686,54 @@ class _InsightsPageState extends State<InsightsPage> {
     _ => Icons.show_chart,
   };
 
-  Future<void> _addPanel(
+  Future<void> _togglePanel(
     List<AnalyticsTile> layout,
     AnalyticsPanel panel,
   ) async {
-    final next = [...layout, (panel: panel, width: PanelWidth.single)];
-    if (draft == null) await config.saveOverview(OdinLayout.windows, next);
-    if (!mounted) return;
-    setState(() {
-      if (draft != null) {
+    final hidden = draftHiddenPanels ?? hiddenPanels;
+    final visible = layout.where((tile) => tile.panel == panel).firstOrNull;
+    final removed = hidden.where((tile) => tile.panel == panel).firstOrNull;
+    final nextHidden = [
+      for (final tile in hidden)
+        if (tile.panel != panel) tile,
+      ?visible,
+    ];
+    final next = [
+      for (final tile in layout)
+        if (tile.panel != panel) tile,
+      if (visible == null) removed ?? (panel: panel, width: PanelWidth.single),
+    ];
+    final nextOrder = _orderedIds([
+      ...layout,
+      ...hidden,
+      if (visible == null && removed == null) next.last,
+    ], draftPlacements ?? placements);
+    next.sort(
+      (a, b) => nextOrder
+          .indexOf(_panelId(a.panel))
+          .compareTo(nextOrder.indexOf(_panelId(b.panel))),
+    );
+    if (draft != null) {
+      setState(() {
         draft = next;
-      } else {
-        saved = next;
-      }
+        draftHiddenPanels = nextHidden;
+        draftOrder = nextOrder;
+      });
+      return;
+    }
+    final windows = OdinLayout.windows;
+    await config.db.transaction(() async {
+      await config.saveOverview(windows, next);
+      await config.saveHiddenPanels(windows, nextHidden);
+      await config.saveOverviewOrder(windows, nextOrder);
     });
+    if (mounted) {
+      setState(() {
+        saved = next;
+        hiddenPanels = nextHidden;
+        order = nextOrder;
+      });
+    }
   }
 
   Future<ComputedSource?> _saveCombined([ComputedSource? existing]) async {
@@ -757,24 +788,26 @@ class _InsightsPageState extends State<InsightsPage> {
     final draftIndex = draftDefinitions.indexWhere(
       (item) => item.id == definition.id,
     );
-    if (draftIndex >= 0 && pin == null) {
-      setState(() => draftDefinitions[draftIndex] = definition);
+    final place = existing == null && !directPin;
+    if (draftPlacements != null && (place || draftIndex >= 0)) {
+      setState(() {
+        if (draftIndex >= 0) {
+          draftDefinitions[draftIndex] = definition;
+        } else {
+          draftDefinitions.add(definition);
+          draftPlacements!.add(WidgetPlacement.forDefinition(definition));
+        }
+        if (pin != null) draftPins[definition.id] = pin;
+      });
       return;
     }
-    await _writeWidgets(() async {
-      final place = existing == null && !directPin;
-      await config.saveWidget(
+    await _writeWidgets(
+      () => config.saveWidget(
         definition,
-        placeOnWindows: place && draftPlacements == null
-            ? OdinLayout.windows
-            : null,
+        placeOnWindows: place ? OdinLayout.windows : null,
         pin: pin,
-      );
-      if (draftIndex >= 0) draftDefinitions.removeAt(draftIndex);
-      if (place && draftPlacements != null) {
-        draftPlacements!.add(WidgetPlacement.forDefinition(definition));
-      }
-    });
+      ),
+    );
   }
 
   Future<void> _writeWidgets(Future<void> Function() write) async {
@@ -829,7 +862,18 @@ class _InsightsPageState extends State<InsightsPage> {
     final current = _orderedIds(draft!, draftPlacements!);
     final index = current.indexOf(id);
     current.insert(index + offset, current.removeAt(index));
-    draftOrder = current;
+    final visible = current.toSet();
+    final iterator = current.iterator;
+    draftOrder = [
+      for (final item in _orderedIds([
+        ...draft!,
+        ...?draftHiddenPanels,
+      ], draftPlacements!))
+        if (visible.contains(item) && iterator.moveNext())
+          iterator.current
+        else
+          item,
+    ];
   });
 
   List<PopupMenuEntry<String>> _moveMenu(String id) {
@@ -1152,7 +1196,7 @@ class _InsightsPageState extends State<InsightsPage> {
                   action == 'earlier' ? -1 : 1,
                 );
               case 'hide':
-                setState(() => draft!.removeAt(index));
+                _togglePanel(draft!, tile.panel);
               default:
                 setState(
                   () => draft![index] = (
@@ -1180,19 +1224,37 @@ class _InsightsPageState extends State<InsightsPage> {
   Future<void> _saveLayout() async {
     if (saving || draft == null) return;
     final layout = [...draft!];
-    final nextPlacements = draftPlacements;
+    final newDefinitions = [
+      for (final definition in draftDefinitions)
+        if (draftPins.containsKey(definition.id) ||
+            (draftPlacements ?? []).any(
+              (placement) => placement.id == definition.id && !placement.hidden,
+            ))
+          definition,
+    ];
+    final pendingIds = draftDefinitions.map((item) => item.id).toSet();
+    final keptIds = newDefinitions.map((item) => item.id).toSet();
+    final nextPlacements = draftPlacements == null
+        ? null
+        : [
+            for (final item in draftPlacements!)
+              if (!pendingIds.contains(item.id) || keptIds.contains(item.id))
+                item,
+          ];
+    final nextHidden = draftHiddenPanels;
     final nextOrder = draftOrder == null
         ? null
-        : _orderedIds(layout, nextPlacements!);
+        : _orderedIds([...layout, ...?nextHidden], nextPlacements!);
     setState(() => saving = true);
     try {
       await config.db.transaction(() async {
         await config.saveOverview(OdinLayout.windows, layout);
+        if (nextHidden != null) {
+          await config.saveHiddenPanels(OdinLayout.windows, nextHidden);
+        }
         if (nextPlacements case final next?) {
-          for (final definition in draftDefinitions) {
-            if (next.any((placement) => placement.id == definition.id)) {
-              await config.putDefinition(definition);
-            }
+          for (final definition in newDefinitions) {
+            await config.saveWidget(definition, pin: draftPins[definition.id]);
           }
           await config.savePlacements(OdinLayout.windows, next);
           await config.saveOverviewOrder(OdinLayout.windows, nextOrder ?? []);
@@ -1201,16 +1263,24 @@ class _InsightsPageState extends State<InsightsPage> {
       if (mounted) {
         setState(() {
           saved = layout;
-          if (nextPlacements != null) {
-            definitions = [
-              ...definitions,
-              ...draftDefinitions.where(
-                (item) =>
-                    nextPlacements.any((placement) => placement.id == item.id),
-              ),
+          definitions = [...definitions, ...newDefinitions];
+          hiddenPanels = nextHidden ?? hiddenPanels;
+          if (draftPins.isNotEmpty) {
+            final nextPins = draftPins.values.toList();
+            pins = [
+              for (final pin in pins)
+                if (!nextPins.any(
+                  (item) =>
+                      item.definitionId == pin.definitionId &&
+                      item.platform == pin.platform,
+                ))
+                  pin,
+              ...nextPins,
             ];
           }
           draftDefinitions.clear();
+          draftPins.clear();
+          draftHiddenPanels = null;
           draft = null;
           placements = nextPlacements ?? placements;
           if (nextOrder != null) order = nextOrder;
@@ -1317,10 +1387,11 @@ class _InsightsPageState extends State<InsightsPage> {
         case 'hide':
           final current = saved ?? (await loading).tiles;
           if (!mounted) return;
-          setState(
-            () => draft = current.where((tile) => tile.panel != panel).toList(),
-          );
-          await _saveLayout();
+          try {
+            await _togglePanel(current, panel);
+          } catch (_) {
+            _error('Could not save layout.');
+          }
       }
     },
   );

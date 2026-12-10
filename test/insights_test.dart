@@ -992,6 +992,54 @@ void main() {
     },
   );
 
+  for (final count in [0, 1, 3]) {
+    testWidgets('Archive remains reachable with $count active trackers', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(410, 1350));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TrackerRepository(db, clock: () => day(5));
+      for (var index = 0; index < count; index++) {
+        await repo.create(draft(TrackerKind.duration, title: 'Active $index'));
+      }
+      await repo.create(draft(TrackerKind.time, title: 'Morning log'));
+      await repo.archive((await repo.read()).trackers.last.id);
+      final facts = await ReviewWorkspace(
+        TaskRepository(db),
+        repo,
+        ReviewRepository(db),
+      ).read();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: InsightsPage(facts, day(5), (_) {}, db),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add widget'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Your trackers'),
+        count == 0 ? findsNothing : findsOneWidget,
+      );
+      expect(find.text('More active trackers'), findsNothing);
+      expect(find.text('Morning log'), findsNothing);
+      await tester.tap(find.text('Show archived trackers'));
+      await tester.pumpAndSettle();
+      expect(find.text('Morning log'), findsOneWidget);
+      await tester.tap(find.text('Morning log'));
+      await tester.pumpAndSettle();
+      expect(find.text('Average time'), findsOneWidget);
+      expect(find.text('Time over time'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Gallery quick adds templates and respects the layout draft', (
     tester,
   ) async {
@@ -1039,9 +1087,9 @@ void main() {
     expect(find.text('Add widget'), findsOneWidget);
     await openFilteredGallery();
     await tap(find.byTooltip('Add Total duration'));
-    expect(find.byTooltip('Already added'), findsOneWidget);
+    expect(find.byTooltip('Remove from Insights'), findsOneWidget);
     await tap(find.byTooltip('Add Duration over time'));
-    expect(find.byTooltip('Already added'), findsNWidgets(2));
+    expect(find.byTooltip('Remove from Insights'), findsNWidgets(2));
     expect(await config.definitions(), isEmpty);
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.text('Cancel'));
@@ -1059,11 +1107,18 @@ void main() {
       find.text('Could not save widget changes. Try again.'),
       findsOneWidget,
     );
-    expect(find.byTooltip('Already added'), findsNothing);
+    expect(find.byTooltip('Remove from Insights'), findsNothing);
     expect(await config.definitions(), isEmpty);
     await db.customStatement('DROP TRIGGER reject_widget_placement');
     await tap(find.byTooltip('Add Total duration'));
-    expect(find.byTooltip('Already added'), findsOneWidget);
+    expect(find.byTooltip('Remove from Insights'), findsOneWidget);
+    final firstPreset = (await config.definitions()).single;
+    await tap(find.byTooltip('Remove from Insights'));
+    expect((await config.placements(false)).single.hidden, isTrue);
+    expect((await config.definitions()).single.id, firstPreset.id);
+    await tap(find.byTooltip('Add Total duration'));
+    expect((await config.placements(false)).single.hidden, isFalse);
+    expect((await config.definitions()).single.id, firstPreset.id);
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.byTooltip('Customize Insights'));
     await openFilteredGallery();
@@ -1089,13 +1144,174 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tap(find.text('Add widget'));
-    await tap(find.text('My widgets'));
-    await tap(find.byTooltip('Add ${saved.title}'));
+    await openFilteredGallery();
+    await tap(find.byTooltip('Add Total duration'));
     expect((await config.placements(false)).first.id, saved.id);
     expect((await config.placements(false)).first.hidden, isFalse);
     expect(await config.definitions(), hasLength(2));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'My widgets toggles one placement and keeps goal, pin and scroll state',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(410, 770));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final config = AnalyticsConfig(db);
+      final goal = AnalyticsWidgetDefinition(
+        id: 'my-goal',
+        sourceId: GeneralSource.tasks.id,
+        view: WidgetView.goal,
+        measure: WidgetMeasure.total,
+        title: 'Pinned goal',
+        goal: 20,
+        period: StatsPeriod.custom,
+        range: dates(0, 8),
+      );
+      final pin = ChartPin(
+        id: 'today-goal',
+        definitionId: goal.id,
+        period: StatsPeriod.custom,
+        range: dates(0, 8),
+        chart: ChartKind.line,
+        platform: 'android',
+      );
+      for (var index = 0; index < 8; index++) {
+        await config.putDefinition(
+          AnalyticsWidgetDefinition(
+            id: 'manual-$index',
+            sourceId: GeneralSource.tasks.id,
+            view: WidgetView.metric,
+            measure: WidgetMeasure.total,
+            title: 'Custom count $index',
+          ),
+        );
+      }
+      await config.saveWidget(goal, pin: pin);
+      final goalPlacement = WidgetPlacement(
+        id: goal.id,
+        width: PanelWidth.wide,
+        period: StatsPeriod.month,
+      );
+      await config.savePlacements(false, [
+        const WidgetPlacement(id: 'manual-0', width: PanelWidth.single),
+        goalPlacement,
+      ]);
+      final tasks = TaskRepository(db);
+      final facts = await ReviewWorkspace(
+        tasks,
+        TrackerRepository(db),
+        ReviewRepository(db),
+      ).read();
+      await tasks.add(day(0), [const TaskDraft('Preserved task')]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: InsightsPage(facts, day(2), (_) {}, db),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Add widget'));
+      await tap(find.text('My widgets'));
+      final scroll = find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final visible = find.widgetWithText(ListTile, 'Custom count 0');
+      expect(
+        find.descendant(
+          of: visible,
+          matching: find.byTooltip('Remove from Insights'),
+        ),
+        findsOneWidget,
+      );
+      final goalRow = find.widgetWithText(ListTile, 'Pinned goal');
+      await tester.scrollUntilVisible(goalRow, 250, scrollable: scroll);
+      final remove = find.descendant(
+        of: goalRow,
+        matching: find.byTooltip('Remove from Insights'),
+      );
+      await tester.ensureVisible(remove);
+      await tester.pumpAndSettle();
+      final offset = tester.state<ScrollableState>(scroll).position.pixels;
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(tester.state<ScrollableState>(scroll).position.pixels, offset);
+      final placements = await config.placements(false);
+      expect(placements.first.hidden, isFalse);
+      expect(
+        placements.last.toJson(),
+        goalPlacement.copyWith(hidden: true).toJson(),
+      );
+      expect((await config.pins()).single.toJson(), pin.toJson());
+      expect((await config.definitions()).last.toJson(), goal.toJson());
+      await tap(find.byTooltip('Add Pinned goal'));
+      expect(
+        (await config.placements(false)).last.toJson(),
+        goalPlacement.toJson(),
+      );
+      expect((await tasks.read()).on(day(0)), hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('General toggle restores built-in width and layout order', (
+    tester,
+  ) async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final config = AnalyticsConfig(db);
+    final layout = [
+      (panel: AnalyticsPanel.perfect, width: PanelWidth.full),
+      (panel: AnalyticsPanel.completion, width: PanelWidth.wide),
+      (panel: AnalyticsPanel.adherence, width: PanelWidth.single),
+    ];
+    await config.saveOverview(false, layout);
+    final facts = await ReviewWorkspace(
+      TaskRepository(db),
+      TrackerRepository(db),
+      ReviewRepository(db),
+    ).read();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: InsightsPage(facts, day(2), (_) {}, db),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add widget'));
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(ListTile, 'Task completion');
+    await tester.tap(
+      find.descendant(
+        of: row,
+        matching: find.byTooltip('Remove from Insights'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect((await config.overview(false)).tiles, [layout.first, layout.last]);
+    expect(await config.hiddenPanels(false), [layout[1]]);
+    await tester.tap(find.byTooltip('Add Task completion'));
+    await tester.pumpAndSettle();
+    expect((await config.overview(false)).tiles, layout);
+    expect(await config.hiddenPanels(false), isEmpty);
   });
 
   testWidgets(

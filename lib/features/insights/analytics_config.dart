@@ -396,6 +396,18 @@ class AnalyticsConfig {
           {'panel': tile.panel.name, 'width': tile.width.name},
       ]);
 
+  String _hiddenPanelKey(bool windows) =>
+      'overview.hidden.${platformName(windows)}';
+
+  Future<List<AnalyticsTile>> hiddenPanels(bool windows) async =>
+      activeOverview(_tiles(await _read(_hiddenPanelKey(windows)) ?? []));
+
+  Future<void> saveHiddenPanels(bool windows, List<AnalyticsTile> layout) =>
+      _save(_hiddenPanelKey(windows), [
+        for (final tile in layout)
+          {'panel': tile.panel.name, 'width': tile.width.name},
+      ]);
+
   List<AnalyticsTile> _tiles(List<Object?> raw) {
     final seen = <AnalyticsPanel>{};
     return [
@@ -474,6 +486,47 @@ class AnalyticsConfig {
       _save(_placementsKey(windows), [
         for (final placement in placements) placement.toJson(),
       ]);
+
+  static List<WidgetPlacement> visiblyPlace(
+    List<WidgetPlacement> current,
+    AnalyticsWidgetDefinition definition, {
+    required bool visible,
+  }) => [
+    for (final placement in current)
+      if (placement.id == definition.id)
+        placement.copyWith(hidden: !visible)
+      else
+        placement,
+    if (visible && !current.any((placement) => placement.id == definition.id))
+      WidgetPlacement.forDefinition(definition),
+  ];
+
+  Future<List<WidgetPlacement>> setWidgetVisibility(
+    bool windows,
+    AnalyticsWidgetDefinition definition, {
+    required bool visible,
+  }) => db.transaction(() async {
+    final next = visiblyPlace(
+      await placements(windows),
+      definition,
+      visible: visible,
+    );
+    await savePlacements(windows, next);
+    return next;
+  });
+
+  Future<void> addPreset(bool windows, AnalyticsWidgetDefinition candidate) =>
+      db.transaction(() async {
+        final existing = (await definitions())
+            .where((item) => item.presetKey == candidate.presetKey)
+            .firstOrNull;
+        if (existing == null) await putDefinition(candidate);
+        await setWidgetVisibility(
+          windows,
+          existing ?? candidate,
+          visible: true,
+        );
+      });
 
   Future<void> saveWidget(
     AnalyticsWidgetDefinition definition, {

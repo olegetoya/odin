@@ -11,7 +11,7 @@ typedef GalleryEntry = ({
   IconData icon,
   String? Function()? value,
   bool added,
-  Future<void> Function()? add,
+  Future<void> Function() toggle,
   Future<void> Function()? open,
 });
 
@@ -214,7 +214,9 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         child: Text(
-                          query.isNotEmpty ? 'No matching widgets.' : 'Saved, hidden and Today-only widgets appear here when they are absent from Insights.',
+                          query.isNotEmpty
+                              ? 'No matching widgets.'
+                              : 'Widgets and goals you create appear here.',
                         ),
                       ),
                     ),
@@ -439,33 +441,36 @@ class _WidgetGalleryState extends State<WidgetGallery> {
               style: const TextStyle(color: secondary),
             ),
             onTap: busy || entry.open == null ? null : () => run(entry.open!),
-            trailing: entry.add == null && !entry.added
-                ? const Icon(Icons.chevron_right)
-                : OutlinedButton(
-                    onPressed: busy || entry.added
-                        ? null
-                        : () => run(entry.add!),
-                    style: OutlinedButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      minimumSize: const Size(44, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
+            trailing: SizedBox(
+              width: wide
+                  ? 44 + MediaQuery.textScalerOf(context).scale(44)
+                  : 44,
+              child: Tooltip(
+                message: entry.added
+                    ? 'Remove from Insights'
+                    : 'Add ${entry.name}',
+                child: OutlinedButton(
+                  onPressed: busy ? null : () => run(entry.toggle),
+                  style: OutlinedButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
                     ),
-                    child: Tooltip(
-                      message: entry.added
-                          ? 'Already added'
-                          : 'Add ${entry.name}',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 4,
-                        children: [
-                          Icon(entry.added ? Icons.check : Icons.add, size: 18),
-                          if (wide) Text(entry.added ? 'Added' : 'Add'),
-                        ],
-                      ),
-                    ),
+                    minimumSize: const Size(44, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    backgroundColor: entry.added ? raised : null,
                   ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      Icon(entry.added ? Icons.check : Icons.add, size: 18),
+                      if (wide)
+                        Flexible(child: Text(entry.added ? 'Added' : 'Add')),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
           const Divider(height: 1, color: border),
         ],
