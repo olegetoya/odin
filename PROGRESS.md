@@ -15,10 +15,10 @@
 | Артефакт | SHA-256 |
 | --- | --- |
 | \`build/windows/x64/runner/Profile/odin.exe\` | \`18B38BAF1A59822302A80409640EC97B8F61EAE44191081C3B69965B2CEF5375\` |
-| \`build/windows/x64/runner/Profile/data/app.so\` | \`69BFD442262DE981D96AEB91553F0AB3833A5C71EC79E67AA921E46D6156666F\` |
+| \`build/windows/x64/runner/Profile/data/app.so\` | \`08A77582DF3B7F25ADD842C276E7BEE0EDBE203CC445979F3F934C3F4F3A060A\` |
 | \`build/windows/x64/runner/Release/odin.exe\` | \`9571961646962A07A8FD2AD62C3EF14D9B114E832F096F1FE5CE36A9391038A4\` |
-| \`build/windows/x64/runner/Release/data/app.so\` | \`981AB5CDE7BA515300CC6F28D92ECB382699C8BEC1F3E2EA48BFA3A9DA1D63DD\` |
-| \`build/app/outputs/flutter-apk/app-development-debug.apk\` | \`0251BB0F956626DD8F7C3E71B762D67161B90F5041A22CCA37439F98B24B4FD1\` |
+| \`build/windows/x64/runner/Release/data/app.so\` | \`6FA025A2BF396C1F7BF7B6B30BADD6A45DBC37A18410F1730A0B8502BF8179E5\` |
+| \`build/app/outputs/flutter-apk/app-development-debug.apk\` | \`54406E6FB13E4E60598E6D6384543D9A372BE6EC17741A37D906DD8BC958B55F\` |
 
 # Android Tracker UI · 11 декабря 2026
 
