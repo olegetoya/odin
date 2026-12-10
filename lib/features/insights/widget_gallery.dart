@@ -2,28 +2,48 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
+import '../trackers/tracker.dart';
+import '../trackers/tracker_icon_picker.dart';
 
 typedef GalleryEntry = ({
   String name,
   String description,
   IconData icon,
-  String? value,
+  String? Function()? value,
   bool added,
   Future<void> Function()? add,
   Future<void> Function()? open,
 });
 
+typedef GallerySource = ({
+  String id,
+  String name,
+  String description,
+  TrackerIcon icon,
+  bool archived,
+  bool available,
+  List<GalleryEntry> Function() presets,
+});
+
+typedef GalleryTemplates = ({
+  List<GalleryEntry> general,
+  List<GallerySource> active,
+  List<GallerySource> archived,
+  List<GallerySource> combined,
+});
+
 class WidgetGallery extends StatefulWidget {
   const WidgetGallery({
-    required this.entries,
+    required this.templates,
+    required this.savedWidgets,
     required this.createWidget,
     required this.createGoal,
-    required this.manageSources,
     super.key,
   });
 
-  final Map<String, List<GalleryEntry>> Function(bool saved) entries;
-  final Future<void> Function() createWidget, createGoal, manageSources;
+  final GalleryTemplates Function() templates;
+  final List<GalleryEntry> Function() savedWidgets;
+  final Future<void> Function() createWidget, createGoal;
 
   @override
   State<WidgetGallery> createState() => _WidgetGalleryState();
@@ -34,6 +54,10 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   bool busy = false;
   String search = '';
   String? error;
+  bool moreTemplates = false;
+  bool moreActive = false;
+  bool showArchived = false;
+  final expandedSources = <String>{};
 
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
@@ -56,108 +80,12 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final query = search.trim().toLowerCase();
-    final rows = <Widget>[];
-    final wide = MediaQuery.sizeOf(context).width >= 580;
-    for (final section in widget.entries(saved).entries) {
-      final entries = section.value
-          .where(
-            (entry) => '${section.key} ${entry.name} ${entry.description}'
-                .toLowerCase()
-                .contains(query),
-          )
-          .toList();
-      if (entries.isEmpty) continue;
-      if (section.key.isNotEmpty) {
-        rows.add(
-          Padding(
-            padding: const EdgeInsets.only(top: 12, bottom: 4),
-            child: Text(
-              section.key,
-              style: theme.textTheme.labelLarge?.copyWith(color: secondary),
-            ),
-          ),
-        );
-      }
-      for (final entry in entries) {
-        rows.add(
-          Column(
-            children: [
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: raised,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: entry.value == null
-                      ? Icon(
-                          entry.icon,
-                          color: theme.colorScheme.primary,
-                          size: 22,
-                        )
-                      : Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                entry.value!,
-                                style: TextStyle(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                ),
-                title: Text(entry.name, style: theme.textTheme.titleSmall),
-                subtitle: Text(
-                  entry.description,
-                  style: const TextStyle(color: secondary),
-                ),
-                onTap: busy || entry.open == null
-                    ? null
-                    : () => run(entry.open!),
-                trailing: entry.add == null && !entry.added
-                    ? const Icon(Icons.chevron_right)
-                    : OutlinedButton(
-                        onPressed: busy || entry.added
-                            ? null
-                            : () => run(entry.add!),
-                        style: OutlinedButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          minimumSize: const Size(44, 44),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        child: Tooltip(
-                          message: entry.added
-                              ? 'Already added'
-                              : 'Add ${entry.name}',
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 4,
-                            children: [
-                              Icon(
-                                entry.added ? Icons.check : Icons.add,
-                                size: 18,
-                              ),
-                              if (wide) Text(entry.added ? 'Added' : 'Add'),
-                            ],
-                          ),
-                        ),
-                      ),
-              ),
-              const Divider(height: 1, color: border),
-            ],
-          ),
-        );
-      }
-    }
+    final rows = saved
+        ? [
+            for (final entry in widget.savedWidgets())
+              if (_matches(query, entry.name, entry.description)) _entry(entry),
+          ]
+        : _templateRows(query);
     final content = SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -271,7 +199,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                                           MediaQuery.textScalerOf(context)
                                               .scale(1)
                                 ? 'Search templates'
-                                : 'Search templates or trackers',
+                                : 'Search widgets or trackers',
                           ),
                         ),
                       ],
@@ -288,16 +216,6 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                         child: Text(
                           query.isNotEmpty ? 'No matching widgets.' : 'Saved, hidden and Today-only widgets appear here when they are absent from Insights.',
                         ),
-                      ),
-                    ),
-                  if (!saved)
-                    SliverToBoxAdapter(
-                      child: TextButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () => run(widget.manageSources),
-                        icon: const Icon(Icons.functions),
-                        label: const Text('Create combined source'),
                       ),
                     ),
                 ],
@@ -321,6 +239,239 @@ class _WidgetGalleryState extends State<WidgetGallery> {
           )
         : Dialog.fullscreen(child: content);
   }
+
+  bool _matches(String query, String name, String description) =>
+      '$name $description'.toLowerCase().contains(query);
+
+  Widget _heading(String name) => Padding(
+    padding: const EdgeInsets.only(top: 12, bottom: 4),
+    child: Text(
+      name,
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(color: secondary),
+    ),
+  );
+
+  Widget _disclosure(String name, bool expanded, VoidCallback onPressed) =>
+      Center(
+        child: TextButton.icon(
+          onPressed: busy ? null : onPressed,
+          iconAlignment: IconAlignment.end,
+          icon: Icon(
+            expanded ? Icons.expand_less : Icons.expand_more,
+            size: 18,
+          ),
+          label: Text(name),
+        ),
+      );
+
+  List<Widget> _templateRows(String query) {
+    final (:general, :active, :archived, :combined) = widget.templates();
+    final searching = query.isNotEmpty;
+    final visibleGeneral = searching
+        ? general.where(
+            (entry) =>
+                _matches(query, entry.name, '${entry.description} General'),
+          )
+        : moreTemplates
+        ? general
+        : general.take(3);
+    final activeRows = [
+      for (final source in searching || moreActive ? active : active.take(3))
+        ..._sourceRows(source, query),
+    ];
+    final archivedRows = [
+      if (searching || showArchived)
+        for (final source in archived) ..._sourceRows(source, query),
+    ];
+    final combinedRows = [
+      for (final source in combined) ..._sourceRows(source, query),
+    ];
+    final allActiveVisible = moreActive || active.length <= 3;
+    return [
+      if (visibleGeneral.isNotEmpty) ...[
+        _heading('General'),
+        for (final entry in visibleGeneral) _entry(entry),
+        if (!searching && general.length > 3)
+          _disclosure(
+            moreTemplates ? 'Show less' : 'More templates',
+            moreTemplates,
+            () => setState(() => moreTemplates = !moreTemplates),
+          ),
+      ],
+      if (activeRows.isNotEmpty) ...[_heading('Your trackers'), ...activeRows],
+      if (!searching && !allActiveVisible)
+        _disclosure(
+          'More active trackers',
+          false,
+          () => setState(() => moreActive = true),
+        ),
+      if (archivedRows.isNotEmpty) ...[
+        _heading('Archived trackers'),
+        ...archivedRows,
+      ],
+      if (!searching && allActiveVisible && archived.isNotEmpty)
+        _disclosure(
+          showArchived ? 'Hide archived trackers' : 'Show archived trackers',
+          showArchived,
+          () => setState(() => showArchived = !showArchived),
+        ),
+      if (!searching && moreActive)
+        _disclosure(
+          'Show less',
+          true,
+          () => setState(() {
+            moreActive = false;
+            showArchived = false;
+          }),
+        ),
+      if (combinedRows.isNotEmpty) ...[
+        _heading('Combined sources'),
+        ...combinedRows,
+      ],
+    ];
+  }
+
+  Iterable<Widget> _sourceRows(GallerySource source, String query) sync* {
+    final searching = query.isNotEmpty;
+    final expanded = searching || expandedSources.contains(source.id);
+    final variants = expanded ? source.presets() : const <GalleryEntry>[];
+    final entries =
+        searching && !_matches(query, source.name, source.description)
+        ? variants
+              .where((item) => _matches(query, item.name, item.description))
+              .toList()
+        : variants;
+    final available = source.available;
+    if (searching &&
+        entries.isEmpty &&
+        !_matches(query, source.name, source.description)) {
+      return;
+    }
+    final theme = Theme.of(context);
+    yield Semantics(
+      expanded: available ? expanded : null,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: _thumbnail(
+          Opacity(
+            opacity: source.archived ? .58 : 1,
+            child: TrackerGlyph(source.icon, size: 22),
+          ),
+        ),
+        title: Text(
+          source.name,
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: source.archived ? secondary : null,
+          ),
+        ),
+        subtitle: Text(
+          source.description,
+          style: const TextStyle(color: secondary),
+        ),
+        trailing: available
+            ? Icon(expanded ? Icons.expand_less : Icons.expand_more)
+            : null,
+        onTap: busy || searching || !available
+            ? null
+            : () => setState(() {
+                if (!expandedSources.remove(source.id)) {
+                  expandedSources.add(source.id);
+                }
+              }),
+      ),
+    );
+    yield const Divider(height: 1, color: border);
+    for (final entry in entries) {
+      yield Padding(
+        padding: const EdgeInsetsDirectional.only(start: 16),
+        child: _entry(entry),
+      );
+    }
+  }
+
+  Widget _thumbnail(Widget child) => Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: raised,
+      borderRadius: BorderRadius.circular(5),
+    ),
+    child: Center(child: child),
+  );
+
+  Widget _entry(GalleryEntry entry) => Builder(
+    builder: (context) {
+      final theme = Theme.of(context);
+      final wide = MediaQuery.sizeOf(context).width >= 580;
+      final value = entry.value?.call();
+      return Column(
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: raised,
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: value == null
+                  ? Icon(entry.icon, color: theme.colorScheme.primary, size: 22)
+                  : Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            value,
+                            style: TextStyle(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+            title: Text(entry.name, style: theme.textTheme.titleSmall),
+            subtitle: Text(
+              entry.description,
+              style: const TextStyle(color: secondary),
+            ),
+            onTap: busy || entry.open == null ? null : () => run(entry.open!),
+            trailing: entry.add == null && !entry.added
+                ? const Icon(Icons.chevron_right)
+                : OutlinedButton(
+                    onPressed: busy || entry.added
+                        ? null
+                        : () => run(entry.add!),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      minimumSize: const Size(44, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    child: Tooltip(
+                      message: entry.added
+                          ? 'Already added'
+                          : 'Add ${entry.name}',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 4,
+                        children: [
+                          Icon(entry.added ? Icons.check : Icons.add, size: 18),
+                          if (wide) Text(entry.added ? 'Added' : 'Add'),
+                        ],
+                      ),
+                    ),
+                  ),
+          ),
+          const Divider(height: 1, color: border),
+        ],
+      );
+    },
+  );
 
   Widget _action(
     IconData icon,

@@ -19,6 +19,7 @@ import 'package:odin/features/insights/charts.dart';
 import 'package:odin/features/insights/pin_editor.dart';
 import 'package:odin/features/insights/statistics.dart';
 import 'package:odin/features/insights/widget_heatmap.dart';
+import 'package:odin/features/insights/widget_presets.dart';
 import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/reviews/review_workspace.dart';
 import 'package:odin/features/tasks/task.dart';
@@ -39,6 +40,7 @@ TrackerDraft draft(TrackerKind kind, {int target = 1, String? title}) =>
       unit: kind.units.first,
       start: monday,
       target: target,
+      limit: kind == TrackerKind.limit ? 10 : null,
     );
 
 void main() {
@@ -845,6 +847,151 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Gallery search and disclosure preserve tracker order and archive access',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 1350));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TrackerRepository(db, clock: () => day(5));
+      const names = ['Zulu', 'Alpha', 'Echo', 'Delta', 'Bravo'];
+      for (final (index, name) in names.indexed) {
+        await repo.create(
+          draft(
+            index == 4 ? TrackerKind.time : TrackerKind.duration,
+            title: name,
+          ),
+        );
+      }
+      await repo.create(draft(TrackerKind.rating, title: 'Archived rating'));
+      await repo.archive((await repo.read()).trackers.last.id);
+      final facts = await ReviewWorkspace(
+        TaskRepository(db),
+        repo,
+        ReviewRepository(db),
+      ).read();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: InsightsPage(facts, day(5), (_) {}, db),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Add widget'));
+      expect(find.text('General'), findsOneWidget);
+      expect(find.text('Completed tasks chart'), findsOneWidget);
+      expect(find.text('Activity Board'), findsNothing);
+      expect(find.text('Key metrics'), findsNothing);
+      expect(find.text('Zulu'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Zulu')).dy,
+        lessThan(tester.getTopLeft(find.text('Alpha')).dy),
+      );
+      expect(find.text('Delta'), findsNothing);
+      expect(find.text('Show archived trackers'), findsNothing);
+      await tap(find.text('Zulu'));
+      await tap(find.text('Alpha'));
+      expect(find.text('Average duration'), findsNWidgets(2));
+      final search = find.byType(TextField);
+      await tester.enterText(search, 'Time over time');
+      await tester.pumpAndSettle();
+      expect(find.text('Bravo'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Time over time'), findsOneWidget);
+      await tester.enterText(search, 'Average rating');
+      await tester.pumpAndSettle();
+      expect(find.text('Archived rating'), findsOneWidget);
+      expect(find.text('Rating · Archived'), findsOneWidget);
+      await tester.enterText(search, '');
+      await tester.pumpAndSettle();
+      expect(find.text('Average duration'), findsNWidgets(2));
+      await tap(find.text('Alpha'));
+      await tap(find.text('Zulu'));
+      await tap(find.text('More active trackers'));
+      expect(find.text('Delta'), findsOneWidget);
+      await tap(find.text('Show archived trackers'));
+      expect(find.text('Archived trackers'), findsOneWidget);
+      await tap(find.text('Hide archived trackers'));
+      expect(find.text('Archived rating'), findsNothing);
+      await tap(find.text('Show less'));
+      expect(find.text('Bravo'), findsNothing);
+      await tap(find.text('More templates'));
+      expect(find.text('Activity Board'), findsOneWidget);
+      expect(find.text('Habit progress'), findsNothing);
+      expect(find.text('Reports & more'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'Tracker presets use supported measures and weekly chart keeps targets',
+    () async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TrackerRepository(db, clock: () => day(10));
+      for (final kind in TrackerKind.values.where(
+        (kind) => kind != TrackerKind.boolean,
+      )) {
+        await repo.create(draft(kind, target: 3));
+      }
+      final tracker = (await repo.read()).trackers.firstWhere(
+        (item) => item.kind == TrackerKind.weekly,
+      );
+      await repo.setValue(tracker.id, day(0), true);
+      final facts = await ReviewWorkspace(
+        TaskRepository(db),
+        repo,
+        ReviewRepository(db),
+      ).read();
+      final stats = Statistics(facts, day(10));
+      for (final item in facts.trackers.trackers) {
+        final source = WidgetSource.tracker(item);
+        final choices = trackerPresets(source);
+        expect(
+          choices,
+          hasLength(switch (item.kind) {
+            TrackerKind.text => 1,
+            TrackerKind.daily ||
+            TrackerKind.duration ||
+            TrackerKind.counter ||
+            TrackerKind.numeric => 3,
+            _ => 2,
+          }),
+          reason: item.kind.label,
+        );
+        for (final choice in choices) {
+          expect(source.views, contains(choice.view));
+          expect(source.measures(choice.view), contains(choice.measure));
+        }
+      }
+      final source = WidgetSource.tracker(tracker);
+      final chart = trackerPresets(source).last;
+      final snapshot = widgetSnapshot(
+        AnalyticsWidgetDefinition(
+          sourceId: source.id,
+          view: chart.view,
+          measure: chart.measure,
+        ),
+        source,
+        stats,
+        dates(0, 10),
+        StatsPeriod.last30,
+      );
+      expect(snapshot.series.map((item) => item.label), ['Completed', 'Goal']);
+      expect(snapshot.series.first.values, [1, 0]);
+      expect(snapshot.series.last.values, [3, 3]);
+    },
+  );
+
   testWidgets('Gallery quick adds templates and respects the layout draft', (
     tester,
   ) async {
@@ -891,9 +1038,9 @@ void main() {
     await tap(find.byTooltip('Customize Insights'));
     expect(find.text('Add widget'), findsOneWidget);
     await openFilteredGallery();
-    await tap(find.byTooltip('Add ${tracker.title} · Total'));
+    await tap(find.byTooltip('Add Total duration'));
     expect(find.byTooltip('Already added'), findsOneWidget);
-    await tap(find.byTooltip('Add ${tracker.title} · Trend'));
+    await tap(find.byTooltip('Add Duration over time'));
     expect(find.byTooltip('Already added'), findsNWidgets(2));
     expect(await config.definitions(), isEmpty);
     await tap(find.byTooltip('Close widget gallery'));
@@ -907,7 +1054,7 @@ void main() {
         BEGIN SELECT RAISE(ABORT, 'placement failed'); END
       """);
     await openFilteredGallery();
-    await tap(find.byTooltip('Add ${tracker.title} · Total'));
+    await tap(find.byTooltip('Add Total duration'));
     expect(
       find.text('Could not save widget changes. Try again.'),
       findsOneWidget,
@@ -915,12 +1062,12 @@ void main() {
     expect(find.byTooltip('Already added'), findsNothing);
     expect(await config.definitions(), isEmpty);
     await db.customStatement('DROP TRIGGER reject_widget_placement');
-    await tap(find.byTooltip('Add ${tracker.title} · Total'));
+    await tap(find.byTooltip('Add Total duration'));
     expect(find.byTooltip('Already added'), findsOneWidget);
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.byTooltip('Customize Insights'));
     await openFilteredGallery();
-    await tap(find.byTooltip('Add ${tracker.title} · Trend'));
+    await tap(find.byTooltip('Add Duration over time'));
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.text('Done'));
     expect(await config.definitions(), hasLength(2));

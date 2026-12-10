@@ -72,7 +72,8 @@ class AnalyticsWidgetCard extends StatelessWidget {
     );
     final value = snapshot.value;
     final unit = snapshot.unit;
-    String format(double? number) => _format(context, source, unit, number);
+    String format(double? number) =>
+        formatWidgetValue(context, source, unit, number);
     final body = switch (view) {
       WidgetView.metric => Column(
         spacing: 6,
@@ -199,7 +200,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
   }
 }
 
-String _format(
+String formatWidgetValue(
   BuildContext context,
   WidgetSource source,
   String unit,
@@ -578,7 +579,7 @@ class _WidgetHistoryState extends State<_WidgetHistory> {
                   ? entry.value == true
                         ? 'Yes'
                         : 'No'
-                  : _format(
+                  : formatWidgetValue(
                       context,
                       WidgetSource.tracker(widget.data.tracker),
                       widget.data.tracker.unit.label,

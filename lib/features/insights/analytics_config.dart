@@ -355,8 +355,9 @@ class AnalyticsConfig {
     bool windows,
   ) async {
     final current = await _read(_overviewKey(windows));
-    if (current != null)
+    if (current != null) {
       return (tiles: activeOverview(_tiles(current)), legacy: false);
+    }
     final old = await _read('layout');
     return old == null
         ? (tiles: overviewDefaults(), legacy: false)

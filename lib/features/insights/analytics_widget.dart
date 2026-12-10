@@ -223,9 +223,7 @@ class WidgetSource {
       ],
       if (general == GeneralSource.tasks ||
           general == GeneralSource.taskRate ||
-          kind != null &&
-              kind != TrackerKind.text &&
-              kind != TrackerKind.weekly) ...[
+          kind != null && kind != TrackerKind.text) ...[
         WidgetView.line,
         WidgetView.bar,
         if (additive) WidgetView.cumulative,
@@ -269,6 +267,9 @@ class WidgetSource {
       ];
     }
     final kind = tracker?.kind;
+    if (kind == TrackerKind.weekly && view.trend) {
+      return [WidgetMeasure.positive];
+    }
     return switch (kind) {
       null => [
         if (general == GeneralSource.taskRate ||
@@ -741,9 +742,34 @@ AnalyticsSnapshot _calculateSnapshot(
       ? effectivePeriod.comparison(range, stats.today, equalDays: true)
       : null;
   final current = comparison?.current ?? elapsed;
+  final weekly = view.trend && source.tracker?.kind == TrackerKind.weekly;
   final groups = view.trend
-      ? widgetBuckets(elapsed, definition.grouping, pointBudget: pointBudget)
+      ? widgetBuckets(
+          elapsed,
+          definition.grouping,
+          pointBudget: pointBudget,
+          weekly: weekly,
+        )
       : <DateSpan>[];
+  final weeklySeries = <SnapshotSeries>[];
+  if (weekly && groups.isNotEmpty) {
+    final weeks = stats.tracker(source.tracker!, elapsed).weeks;
+    final counts = List<double?>.filled(groups.length, null);
+    final targets = List<double?>.filled(groups.length, null);
+    var index = 0;
+    for (final week in weeks) {
+      final date = later(elapsed.start, week.monday);
+      while (index + 1 < groups.length && date.isAfter(groups[index].end)) {
+        index++;
+      }
+      counts[index] = (counts[index] ?? 0) + week.count;
+      targets[index] = (targets[index] ?? 0) + week.target;
+    }
+    weeklySeries.addAll([
+      (label: 'Completed', values: counts),
+      (label: 'Goal', values: targets),
+    ]);
+  }
   List<double?> values(WidgetSource item) {
     var running = 0.0;
     return [
@@ -755,7 +781,7 @@ AnalyticsSnapshot _calculateSnapshot(
     ];
   }
 
-  final primary = values(source);
+  final primary = weeklySeries.firstOrNull?.values ?? values(source);
   final compatible = stats.facts.trackers.trackers
       .where(
         (tracker) =>
@@ -766,7 +792,10 @@ AnalyticsSnapshot _calculateSnapshot(
   final tracker = source.tracker;
   final moving = definition.rolling;
   final series = <SnapshotSeries>[
-    if (view.trend) (label: source.title, values: primary),
+    if (weekly)
+      ...weeklySeries
+    else if (view.trend)
+      (label: source.title, values: primary),
     if (view.trend && compatible != null)
       (
         label: compatible.title,
@@ -837,7 +866,7 @@ AnalyticsSnapshot _calculateSnapshot(
   return AnalyticsSnapshot(
     range: view == WidgetView.goal ? range : elapsed,
     asOf: stats.asOf,
-    unit: source.unit(measure),
+    unit: weekly ? 'Weekly completions' : source.unit(measure),
     value: value,
     goal: definition.goal,
     previous: prior,
@@ -917,9 +946,10 @@ List<DateSpan> widgetBuckets(
   DateSpan range,
   WidgetGrouping requested, {
   int? pointBudget,
+  bool weekly = false,
 }) {
   final days = calendarDays(range);
-  final auto = days <= (pointBudget ?? 45)
+  final auto = !weekly && days <= (pointBudget ?? 45)
       ? WidgetGrouping.day
       : days <= (pointBudget == null ? 308 : pointBudget * 7 - 6)
       ? WidgetGrouping.week
@@ -928,6 +958,7 @@ List<DateSpan> widgetBuckets(
       : WidgetGrouping.year;
   final group =
       requested != WidgetGrouping.auto &&
+          (!weekly || requested != WidgetGrouping.day) &&
           groupingChoices(range).contains(requested)
       ? requested
       : auto;

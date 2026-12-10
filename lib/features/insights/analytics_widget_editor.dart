@@ -27,7 +27,8 @@ Future<WidgetEdit?> editAnalyticsWidget(
   AnalyticsWidgetDefinition? existing,
   bool directPin = false,
   List<ComputedSource> computed = const [],
-  Future<ComputedSource?> Function()? createCombined,
+  Future<ComputedSource?> Function(ComputedSource?)? editCombined,
+  Future<bool> Function(ComputedSource)? removeCombined,
 }) => showDialog<WidgetEdit>(
   context: context,
   builder: (context) => _WidgetEditor(
@@ -40,7 +41,8 @@ Future<WidgetEdit?> editAnalyticsWidget(
     existing,
     directPin,
     computed,
-    createCombined,
+    editCombined,
+    removeCombined,
   ),
 );
 
@@ -55,7 +57,8 @@ class _WidgetEditor extends StatefulWidget {
     this.existing,
     this.directPin,
     this.computed,
-    this.createCombined,
+    this.editCombined,
+    this.removeCombined,
   );
   final Statistics stats;
   final DateSpan follow;
@@ -66,7 +69,8 @@ class _WidgetEditor extends StatefulWidget {
   final AnalyticsWidgetDefinition? existing;
   final bool directPin;
   final List<ComputedSource> computed;
-  final Future<ComputedSource?> Function()? createCombined;
+  final Future<ComputedSource?> Function(ComputedSource?)? editCombined;
+  final Future<bool> Function(ComputedSource)? removeCombined;
 
   @override
   State<_WidgetEditor> createState() => _WidgetEditorState();
@@ -209,13 +213,17 @@ class _WidgetEditorState extends State<_WidgetEditor> {
       builder: (context) => StatefulBuilder(
         builder: (context, update) {
           final sections = <String, List<WidgetSource>>{};
-          for (final item in sources) {
+          for (final item in sources.where((item) => item.computed == null)) {
             final group = _sourceGroup(item);
             if ((!goalEditor || item.views.contains(WidgetView.goal)) &&
                 '${item.title} $group'.toLowerCase().contains(search)) {
               (sections[group] ??= []).add(item);
             }
           }
+          final combined = computed.where(
+            (item) =>
+                '${item.title} Combined sources'.toLowerCase().contains(search),
+          );
           return AnalyticsDialog(
             title: 'What to track',
             width: 460,
@@ -256,11 +264,83 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                       onTap: () => Navigator.pop(context, item),
                     ),
                 ],
-                if (sections.isEmpty) const Text('No matching sources.'),
+                if (combined.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(top: 12),
+                    child: Text(
+                      'Combined sources',
+                      style: TextStyle(color: secondary),
+                    ),
+                  ),
+                  for (final item in combined)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const TrackerGlyph(TrackerIcon.sigma),
+                      title: Text(item.title),
+                      subtitle: item.operands(widget.stats) == null
+                          ? const Text('Source trackers unavailable')
+                          : Text(item.operation.label),
+                      onTap: item.operands(widget.stats) == null
+                          ? null
+                          : () => Navigator.pop(
+                              context,
+                              sources.firstWhere(
+                                (source) => source.id == item.sourceId,
+                              ),
+                            ),
+                      trailing: PopupMenuButton<bool>(
+                        tooltip: 'Manage ${item.title}',
+                        itemBuilder: (_) => [
+                          if (widget.editCombined != null)
+                            const PopupMenuItem(
+                              value: true,
+                              child: Text('Edit combined source'),
+                            ),
+                          if (widget.removeCombined != null)
+                            const PopupMenuItem(
+                              value: false,
+                              child: Text('Remove combined source'),
+                            ),
+                        ],
+                        onSelected: (edit) async {
+                          if (edit) {
+                            final result = await widget.editCombined!(item);
+                            if (!mounted || result == null) return;
+                            setState(() {
+                              computed[computed.indexWhere(
+                                    (candidate) => candidate.id == item.id,
+                                  )] =
+                                  result;
+                              if (source?.id == item.sourceId) {
+                                source = sources
+                                    .where(
+                                      (candidate) =>
+                                          candidate.id == result.sourceId,
+                                    )
+                                    .firstOrNull;
+                              }
+                            });
+                          } else {
+                            final removed = await widget.removeCombined!(item);
+                            if (!mounted || !removed) return;
+                            setState(() {
+                              computed.removeWhere(
+                                (candidate) => candidate.id == item.id,
+                              );
+                              if (source?.id == item.sourceId) source = null;
+                            });
+                          }
+                          if (context.mounted) update(() {});
+                        },
+                      ),
+                    ),
+                ],
+                if (sections.isEmpty && combined.isEmpty)
+                  const Text('No matching sources.'),
               ],
             ),
             actions: [
-              if (widget.createCombined != null)
+              if (widget.editCombined != null)
                 TextButton.icon(
                   onPressed: () => Navigator.pop(context, true),
                   icon: const Icon(Icons.functions),
@@ -274,7 +354,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
     if (!mounted) return;
     if (chosen is WidgetSource) _selectSource(chosen);
     if (chosen == true) {
-      final result = await widget.createCombined!();
+      final result = await widget.editCombined!(null);
       if (!mounted || result == null) return;
       computed.add(result);
       if (result.operands(widget.stats) case (final left, _)) {
