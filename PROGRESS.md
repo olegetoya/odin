@@ -1,3 +1,18 @@
+# Insights Widget UX · D · Приёмка и сборки · 10 декабря 2026
+
+- `dart format` проверил 101 файл. `flutter analyze` без замечаний. `flutter test` — 137 тестов прошли. Проверены атомарный откат при ошибке записи размещения, Cancel и Done, длинное кириллическое название, прежние определения, скрытые размещения, вычисляемый источник и пины после повторного открытия SQLite.
+- Снимки запущенных Windows Development и Production сверены с референсами на 1100, 1448 и 2100 логических px при обычном и 130% тексте. Проверены галерея, редактор, Advanced settings, существующая раскладка Overview, альтернативные акценты и очистка выделения графика при выходе мыши. В Development проверены добавление Activity Board одним нажатием из Customize, отметка Added и отмена черновика.
+- На Android 13 проверены 411 и 343 логических px, увеличенный шрифт, фиксированные действия с клавиатурой, кольцо справа от текста, переход из годовой карты к дневным клеткам, закреплённый заголовок и сенсорный выбор точки при прокрутке. Физический телефон не проверялся. При 130% отдельные подписи существующей навигации Windows переносятся, а на узком Android стоят близко друг к другу. Длинное кириллическое имя проверено виджет-тестом. Снимки хранятся локально в `%TEMP%/odin-insights-qa`.
+- Android Development APK установлен поверх `app.odin.odin.dev`. После запуска сборок полные логические дампы Windows Development, Windows Production и Android Development совпали с исходными. Все три базы прошли `PRAGMA integrity_check` и остались на SQLite v11.
+
+Сборки из `4fb3427bf263e0212d2794696d34790608e74697`.
+
+| Сборка | Команда | Артефакт | SHA-256 |
+| --- | --- | --- | --- |
+| Windows Development Profile | `flutter build windows --profile -t lib/main_dev.dart` | `build/windows/x64/runner/Profile/odin.exe` | `18b38baf1a59822302a80409640ec97b8f61eae44191081c3b69965b2cef5375` |
+| Windows Production Release | `flutter build windows --release -t lib/main.dart` | `build/windows/x64/runner/Release/odin.exe` | `9571961646962a07a8fd2ad62c3ef14d9b114e832f096f1fe5ce36a9391038a4` |
+| Android Development Debug | `flutter build apk --debug --flavor development -t lib/main_dev.dart` | `build/app/outputs/flutter-apk/app-development-debug.apk` | `9112be21ddbe94eaef51c7490ea991ae57ddee812abc0d7cac99b90a3a4baa2f` |
+
 # Insights Widget UX · C2 · Длинные диапазоны · 10 декабря 2026
 
 - Activity Board листается целыми неделями. Calendar heatmap показывает среднемесячную интенсивность и открывает конкретные даты. Автогруппировка пользовательских графиков учитывает ширину, сравнение использует одинаковое число наступивших дат.
