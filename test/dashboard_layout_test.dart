@@ -6,9 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/goals/goal.dart';
+import 'package:odin/features/goals/goal_repository.dart';
 import 'package:odin/features/insights/analytics_config.dart';
-import 'package:odin/features/insights/charts.dart';
-import 'package:odin/features/insights/statistics.dart';
+import 'package:odin/features/insights/analytics_widget.dart';
 import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
@@ -70,8 +71,29 @@ void main() {
         }),
       ],
     );
-    final pin = ChartPin(period: StatsPeriod.week, chart: ChartKind.line);
-    await AnalyticsConfig(db).addPin(pin);
+    final config = AnalyticsConfig(db);
+    final definition = AnalyticsWidgetDefinition(
+      id: 'pinned-widget',
+      sourceId: GeneralSource.tasks.id,
+      view: WidgetView.metric,
+      measure: WidgetMeasure.total,
+      title: 'Pinned widget',
+    );
+    final android = ChartPin.forWidget(definition, false);
+    await config.saveWidget(definition, placeOnWindows: true, pin: android);
+    await config.setTodayPin(definition, true, pinned: true);
+    final goals = GoalRepository(db);
+    final goal = Goal(
+      id: 'pinned-goal',
+      sourceId: GeneralSource.tasks.id,
+      start: today,
+      measure: WidgetMeasure.total,
+      target: 20,
+      title: 'Pinned goal',
+    );
+    await goals.save(goal, windows: true, todayPin: true, place: true);
+    final original = (await config.pins()).map((pin) => pin.toJson()).toList();
+
     await openApp(tester, db);
     expect(tile(DashboardPanel.summary), findsOneWidget);
     expect(find.text('Weekly planning'), findsNothing);
@@ -80,11 +102,14 @@ void main() {
         .getSingle();
     expect(stored.read<String>('panels'), isNot(contains('weeklyReview')));
     await tap(tester, find.byTooltip('Customize dashboard'));
-    await tap(tester, find.byTooltip('Customize pinned panel'));
+    await tap(tester, find.byTooltip('Customize pinned panel').first);
+    expect(find.text('Hide panel'), findsNothing);
     await tap(tester, find.text('Unpin'));
-    expect((await AnalyticsConfig(db).pins()).single.id, pin.id);
+    await tap(tester, find.text('Reset to default'));
+    expect(find.text('Pinned goal'), findsNothing);
+    expect((await config.pins()).map((pin) => pin.toJson()), original);
     await tap(tester, find.text('Cancel'));
-    expect((await AnalyticsConfig(db).pins()).single.id, pin.id);
+    expect((await config.pins()).map((pin) => pin.toJson()), original);
     await tap(tester, find.byTooltip('Customize dashboard'));
     await tap(tester, find.text('Reset to default'));
     await tap(tester, find.text('Done'));
@@ -92,10 +117,9 @@ void main() {
     expect(tile(DashboardPanel.summary), findsNothing);
     expect((await DashboardLayout.read(db, windows: true)).standard, isTrue);
     expect(await DashboardLayout.load(db), DashboardLayout.defaults());
-    expect(
-      (await AnalyticsConfig(db).pins()).single.toJson(),
-      pin.copyWith(platform: 'android').toJson(),
-    );
+    expect((await config.pins()).single.toJson(), android.toJson());
+    expect((await config.definitions()).single.id, definition.id);
+    expect((await goals.read()).single.id, goal.id);
     await tap(tester, find.byTooltip('Customize dashboard'));
     await tap(tester, find.text('Add standard panel'));
     expect(find.text('Weekly planning'), findsNothing);

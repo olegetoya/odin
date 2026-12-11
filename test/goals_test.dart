@@ -489,13 +489,17 @@ void main() {
         await tester.ensureVisible(target);
         await tester.enterText(target, '25');
         await tester.pumpAndSettle();
+        expect(find.text('Pin to Statistics'), findsNothing);
+        await tap(find.widgetWithText(CheckboxListTile, 'Pin to Today'));
         await tap(submit);
       }
 
+      final config = AnalyticsConfig(db);
       await configure();
       expect(await goals.read(), isEmpty);
       await tap(find.text('Cancel'));
       expect(await goals.read(), isEmpty);
+      expect(await config.pins(), isEmpty);
       await tap(find.byTooltip('Customize Goals'));
       await tap(find.text('Add standard panel'));
       await tap(
@@ -507,6 +511,17 @@ void main() {
       await tap(find.text('Done'));
       expect((await goals.read()).single.target, 25);
       expect((await goals.read()).single.sourceId, GeneralSource.tasks.id);
+      final id = (await goals.read()).single.id;
+      expect((await config.pins()).single.definitionId, id);
+      await tap(find.byTooltip('Manage goal'));
+      expect(find.text('Delete'), findsOneWidget);
+      await tap(find.text('Unpin from Today'));
+      expect(await config.pins(), isEmpty);
+      await tap(find.byTooltip('Manage goal'));
+      await tap(find.text('Edit goal'));
+      await tap(find.widgetWithText(CheckboxListTile, 'Pin to Today'));
+      await tap(find.widgetWithText(FilledButton, 'Save changes'));
+      expect((await config.pins()).single.definitionId, id);
       expect(tester.takeException(), isNull);
     },
   );

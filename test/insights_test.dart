@@ -581,7 +581,6 @@ void main() {
       chart: ChartKind.line,
       trackerId: 'old-tracker',
       range: dates(0, 1),
-      hidden: true,
       width: PanelWidth.wide,
     );
     await config.addPin(oldPin);
@@ -905,23 +904,47 @@ void main() {
       expect(find.text('Advanced settings'), findsNothing);
       await tester.ensureVisible(title);
       await tester.enterText(title, 'My tasks');
+      final pinToggle = find.widgetWithText(CheckboxListTile, 'Pin to Today');
+      await tap(pinToggle);
       await tap(find.widgetWithText(FilledButton, 'Create'));
+      final config = AnalyticsConfig(db);
+      expect(await config.pins(), hasLength(1));
       await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
+      expect(find.text('Unpin from Today'), findsOneWidget);
       await tap(find.text('Edit widget'));
       expect(find.text('Display as'), findsNothing);
       expect(find.text('What to track'), findsNothing);
+      expect(tester.widget<CheckboxListTile>(pinToggle).value, isTrue);
       final settingsTitle = find.widgetWithText(TextField, 'Widget title');
       await tester.ensureVisible(settingsTitle);
       await tester.enterText(settingsTitle, 'Edited task count');
+      await tap(pinToggle);
       await tap(find.widgetWithText(FilledButton, 'Save changes'));
-      await tap(find.byTooltip('Edited task count options'));
+      expect(await config.pins(), isEmpty);
+      final options = find.byTooltip('Edited task count options');
+      await tap(options);
       expect(find.text('Duplicate'), findsNothing);
       expect(find.text('Expand'), findsNothing);
-      await tester.tapAt(const Offset(2, 2));
-      await tester.pumpAndSettle();
+      await tap(find.text('Pin to Today'));
+      expect(await config.pins(), hasLength(1));
+      await tap(options);
+      await tap(find.text('Edit widget'));
+      await tap(pinToggle);
+      await tap(find.text('Cancel'));
+      expect(await config.pins(), hasLength(1));
+      await tap(options);
+      await tap(find.text('Unpin from Today'));
+      expect(await config.pins(), isEmpty);
+      await tap(options);
+      await tap(find.text('Edit widget'));
+      await tap(pinToggle);
+      await tap(find.widgetWithText(FilledButton, 'Save changes'));
+      expect(await config.pins(), hasLength(1));
+      await tap(options);
+      await tap(find.text('Unpin from Today'));
+      expect(await config.pins(), isEmpty);
 
-      final config = AnalyticsConfig(db);
       expect(await config.definitions(), hasLength(1));
       expect(await config.placements(false), hasLength(1));
       await tap(find.byTooltip('Customize Statistics'));
