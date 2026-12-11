@@ -62,7 +62,13 @@ Charts use an overlay tooltip for mouse hover and touch inspection. Primary obse
 
 Goals uses the Statistics theme, gallery and editor. Customize offers full-width ordering and the three General goal templates. A template opens an editor with its calculation selected. Target and dates remain user input. Target condition uses an inclusive reach or stay-within choice when both conditions are available.
 
-Cards show the title, dates, current value and target, one progress presentation and the status. The bar or ring stays bounded in wide cards. Achieved uses semantic green, a subtle green border and a check icon. Expand shows the source, archive details and optional pace. Today and Statistics display linked cards from the same goal record.
+Cards show the title, dates, current value and target, progress and status. Bars fill the inner card width. Rings sit at the trailing edge, centered vertically on the value row. They use an 84 px diameter at standard widths and 64 px where space is tighter, with the existing bar fallback on very narrow cards. Achieved uses semantic green, a subtle border and a check icon. The recorded achievement date follows the status using the workspace date format. Archived cards on Today retain their fixed snapshot.
+
+## Entity menus and progress tracks
+
+Ordinary entity menus use the shared popup style. Edit tracker, Edit widget and Edit goal match their editor titles. Pin to Today and Unpin from Today use the same wording across sections. Destructive actions appear last. Archived trackers use list, archive restore and delete icons with matching interaction sizes. Archived goals expose Delete permanently.
+
+Linear indicators and tracker sliders use the 4 px progress track token. Active and inactive segments use equal thickness during input. Goal ring strokes retain their existing weight.
 
 ## Time entry
 
