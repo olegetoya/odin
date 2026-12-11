@@ -205,6 +205,15 @@ void main() {
         expect(tester.testTextInput.isVisible, isFalse);
         expect(clock, findsOneWidget);
         await tester.enterText(hours, '12');
+        await tester.enterText(hours, '13');
+        await tester.pump();
+        expect(tester.widget<TextField>(hours).controller!.text, '12');
+        expect(
+          find.textContaining('Hours must be between 01 and 12.'),
+          findsOneWidget,
+        );
+        await tester.enterText(hours, '11');
+        await tester.enterText(hours, '12');
         await tester.enterText(minutes, '60');
         await tap(tester, find.widgetWithText(FilledButton, 'OK'));
         expect(

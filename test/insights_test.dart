@@ -435,6 +435,10 @@ void main() {
       expect(pin.period, StatsPeriod.last30);
       expect(definition.view, WidgetView.bar);
       expect(await config.placements(false), isEmpty);
+      await tap(find.byTooltip('Pinned panel options'));
+      await tap(find.text('Unpin from Today'));
+      expect(await config.pins(), isEmpty);
+      expect(await config.definitions(), isEmpty);
     },
   );
 
@@ -850,7 +854,7 @@ void main() {
   );
 
   testWidgets(
-    'Gallery creates, edits and duplicates widgets and Undo restores a reset',
+    'Gallery creates and edits widgets, manages Today pins and undoes reset',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));

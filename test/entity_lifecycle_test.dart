@@ -277,6 +277,55 @@ void main() {
     },
   );
 
+  test('Goals catch up after reopening at the 72-hour boundary', () async {
+    final directory = await Directory.systemTemp.createTemp('odin-goal-clock-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/odin.sqlite');
+    final db = OdinDatabase(NativeDatabase(file));
+    final started = day(2, 8);
+    final repo = TrackerRepository(db, clock: () => started);
+    final tracker = await create(repo, TrackerKind.counter, 'Count');
+    await repo.setValue(tracker.id, started, 5);
+    final goal = goalFor(tracker, 'deadline', target: 5);
+    final maintenance = Goal(
+      id: 'ongoing',
+      sourceId: goal.sourceId,
+      measure: WidgetMeasure.average,
+      start: day(1),
+      target: 4,
+    );
+    final goals = GoalRepository(db);
+    await goals.save(goal, windows: false, todayPin: true, place: true);
+    await goals.save(maintenance);
+    await goals.reconcile(await stats(db, repo, started), started);
+    expect((await goals.read()).first.achievedAt, started);
+    final justBefore = started.add(const Duration(hours: 72, seconds: -1));
+    await goals.reconcile(await stats(db, repo, justBefore), justBefore);
+    expect((await goals.read()).first.archived, isFalse);
+    await db.close();
+
+    final reopened = OdinDatabase(NativeDatabase(file));
+    addTearDown(reopened.close);
+    final after = started.add(const Duration(hours: 72));
+    final reopenedGoals = GoalRepository(reopened);
+    final reopenedTrackers = TrackerRepository(reopened, clock: () => after);
+    await reopenedGoals.reconcile(
+      await stats(reopened, reopenedTrackers, after),
+      after,
+    );
+    final saved = await reopenedGoals.read();
+    expect(saved.first.achievedAt, started);
+    expect(saved.first.finalResult!.status, GoalStatus.achieved);
+    expect(saved.first.finalResult!.value, 5);
+    expect(saved.last.archived, isFalse);
+    final config = AnalyticsConfig(reopened);
+    expect((await config.pins()).single.definitionId, goal.id);
+    expect(
+      (await config.todayDefinitions()).first.linkedGoal!.archived,
+      isTrue,
+    );
+  });
+
   test('Widget removal preserves a retained pin or restores the removed pin with Undo', () async {
     final db = OdinDatabase(NativeDatabase.memory());
     addTearDown(db.close);
