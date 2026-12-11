@@ -205,40 +205,64 @@ class _TimeEditorState extends State<_TimeEditor> {
     );
     final horizontal =
         OdinLayout.windows && MediaQuery.sizeOf(context).width >= 630;
-    return AlertDialog(
-      title: Text(local.timePickerDialHelpText),
-      scrollable: true,
-      content: SizedBox(
-        width: horizontal ? 496 : 272,
-        child: horizontal
-            ? Row(
-                spacing: 20,
-                children: [
-                  Expanded(child: digital),
-                  SizedBox(width: 248, child: clock),
-                ],
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 12,
-                children: [digital, clock],
+    final fieldsAndDial = horizontal
+        ? Row(
+            spacing: 20,
+            children: [
+              Expanded(child: digital),
+              SizedBox(width: 248, child: clock),
+            ],
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 12,
+            children: [digital, clock],
+          );
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      child: SizedBox(
+        width: horizontal ? 544 : 320,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
+            children: [
+              Text(
+                local.timePickerDialHelpText,
+                style: Theme.of(context).textTheme.headlineSmall,
               ),
-      ),
-      actions: [
-        if (widget.reset)
-          TextButton(
-            onPressed: () => Navigator.pop(context, (time: null)),
-            child: const Text('Reset'),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: fieldsAndDial,
+                ),
+              ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (widget.reset)
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, (time: null)),
+                      child: const Text('Reset'),
+                    ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(local.cancelButtonLabel),
+                  ),
+                  FilledButton(
+                    onPressed: _confirm,
+                    child: Text(widget.reset ? 'Save' : local.okButtonLabel),
+                  ),
+                ],
+              ),
+            ],
           ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(local.cancelButtonLabel),
         ),
-        FilledButton(
-          onPressed: _confirm,
-          child: Text(widget.reset ? 'Save' : local.okButtonLabel),
-        ),
-      ],
+      ),
     );
   }
 }
