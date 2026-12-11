@@ -8,7 +8,6 @@ import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
 import '../goals/goal_editor.dart';
-import '../goals/goal_card.dart';
 import '../goals/goal_repository.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
@@ -510,18 +509,16 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       itemBuilder: (_) => [
         if (!widget.editing) ...[
           if (definition == null)
-            const PopupMenuItem(value: 'repair', child: Text('Widget settings'))
+            const PopupMenuItem(value: 'repair', child: Text('Edit widget'))
           else ...[
             PopupMenuItem(
               value: 'settings',
               child: Text(
                 definition.view == WidgetView.goal
-                    ? 'Goal settings'
-                    : 'Widget settings',
+                    ? 'Edit goal'
+                    : 'Edit widget',
               ),
             ),
-            if (definition.linkedGoal != null)
-              const PopupMenuItem(value: 'expand', child: Text('Expand')),
           ],
         ] else ...[
           if (definition != null && definition.linkedGoal == null)
@@ -584,13 +581,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
               return;
             }
             await _editPinnedWidget(pin, definition!);
-            return;
-          case 'expand':
-            await showGoalDetails(
-              context,
-              definition!.linkedGoal!,
-              widget.statistics,
-            );
             return;
           case 'repair':
             await _editLegacyPin(pin);

@@ -600,9 +600,9 @@ void main() {
       expect(cards, findsNWidgets(2));
       expect(tester.getSize(cards.first).width, 1200);
       expect(tester.getSize(cards.last).width, 1200);
-      expect(find.text('Achieved'), findsOneWidget);
+      expect(find.textContaining('Achieved'), findsOneWidget);
       expect(
-        tester.widget<Text>(find.text('Achieved')).style?.color,
+        tester.widget<Text>(find.textContaining('Achieved')).style?.color,
         successColor,
       );
       expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
@@ -617,9 +617,9 @@ void main() {
           matching: find.byTooltip('Manage goal'),
         ),
       );
-      await tap(find.text('Expand'));
-      expect(find.textContaining('Required pace'), findsOneWidget);
-      await tap(find.byTooltip('Close'));
+      expect(find.text('Expand'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
       expect((await goals.placements(true)).map((item) => item.id), [
         'working',
         'reached',

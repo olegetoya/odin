@@ -14,7 +14,6 @@ import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
 import '../goals/goal_editor.dart';
-import '../goals/goal_card.dart';
 import '../goals/goal_repository.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
@@ -957,7 +956,7 @@ class _InsightsPageState extends State<InsightsPage> {
             'Widget unavailable',
             TextButton(
               onPressed: () => _changePlacements([...current]..removeAt(index)),
-              child: const Text('Remove from Overview'),
+              child: const Text('Remove'),
             ),
           )
         : placement.hidden
@@ -1020,14 +1019,9 @@ class _InsightsPageState extends State<InsightsPage> {
           PopupMenuItem(
             value: 'edit',
             child: Text(
-              definition.view == WidgetView.goal
-                  ? 'Goal settings'
-                  : 'Widget settings',
+              definition.view == WidgetView.goal ? 'Edit goal' : 'Edit widget',
             ),
           ),
-          if (definition.linkedGoal == null)
-            const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-          const PopupMenuItem(value: 'expand', child: Text('Expand')),
           if (pin == null)
             const PopupMenuItem(value: 'pin', child: Text('Pin to Today'))
           else ...[
@@ -1049,22 +1043,12 @@ class _InsightsPageState extends State<InsightsPage> {
             ),
           ..._moveMenu(id),
         ],
-        const PopupMenuItem(
-          value: 'remove',
-          child: Text('Remove from Overview'),
-        ),
+        const PopupMenuItem(value: 'remove', child: Text('Remove')),
       ],
       onSelected: (action) async {
         switch (action) {
           case 'edit':
             await _editWidget(existing: definition, placement: placement);
-          case 'duplicate':
-            await _writeWidgets(
-              () => config.saveWidget(
-                definition.duplicate(),
-                placeOnWindows: OdinLayout.windows,
-              ),
-            );
           case 'pin':
             if (definition.linkedGoal case final goal?) {
               await _writeWidgets(
@@ -1090,37 +1074,6 @@ class _InsightsPageState extends State<InsightsPage> {
           case 'unpin':
             await _writeWidgets(
               () => config.unpinWidget(definition.id, OdinLayout.windows),
-            );
-          case 'expand':
-            if (definition.linkedGoal case final goal?) {
-              await showGoalDetails(context, goal, stats);
-              return;
-            }
-            await showDialog<void>(
-              context: context,
-              builder: (context) => AnalyticsDialog(
-                title: _definitionTitle(definition),
-                width: 720,
-                content: AnalyticsWidgetCard(
-                  definition,
-                  stats,
-                  placement.resolve(definition, stats, span),
-                  placement.effectivePeriod(definition, period),
-                  placementPeriod: placement.period,
-                  placementRange: placement.range,
-                  followsPage: placement.followPage,
-                  openDay: (date) {
-                    Navigator.pop(context);
-                    widget.openDay(date);
-                  },
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Close'),
-                  ),
-                ],
-              ),
             );
           case 'earlier':
           case 'later':
@@ -1310,10 +1263,9 @@ class _InsightsPageState extends State<InsightsPage> {
   Widget _widgetMenu(AnalyticsPanel panel) => PopupMenuButton<String>(
     tooltip: '${panel.label} options',
     itemBuilder: (_) => [
-      const PopupMenuItem(value: 'expand', child: Text('Expand')),
       if (panel == AnalyticsPanel.completedTrend)
         const PopupMenuItem(value: 'pin', child: Text('Pin to Today')),
-      const PopupMenuItem(value: 'remove', child: Text('Remove from Overview')),
+      const PopupMenuItem(value: 'remove', child: Text('Remove')),
     ],
     onSelected: (action) async {
       switch (action) {
@@ -1322,27 +1274,6 @@ class _InsightsPageState extends State<InsightsPage> {
             sourceId: GeneralSource.tasks.id,
             chart: ChartKind.bar,
             directPin: true,
-          );
-        case 'expand':
-          await showDialog<void>(
-            context: context,
-            builder: (context) => AnalyticsDialog(
-              title: panel.label,
-              width: 660,
-              content: panel == AnalyticsPanel.performance
-                  ? _habitRows(
-                      OdinLayout.todayLimit,
-                      expanded: true,
-                      canToggle: false,
-                    )
-                  : taskTrend(context, stats, span, ChartKind.bar),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ],
-            ),
           );
         case 'remove':
           final current = saved ?? (await loading).tiles;
@@ -1364,11 +1295,7 @@ class _InsightsPageState extends State<InsightsPage> {
     headerGap: 6,
   );
 
-  Widget _habitRows(
-    int limit, {
-    required bool expanded,
-    bool canToggle = true,
-  }) {
+  Widget _habitRows(int limit, {required bool expanded}) {
     final habits = [
       for (final habit in trackers.where((t) => t.kind.habit))
         if (stats.tracker(habit, span) case final value when value.eligible > 0)
@@ -1405,7 +1332,7 @@ class _InsightsPageState extends State<InsightsPage> {
               );
             },
           ),
-        if (habits.length > limit && canToggle)
+        if (habits.length > limit)
           Center(
             child: TextButton(
               onPressed: () => setState(() => allHabits = !allHabits),

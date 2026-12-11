@@ -611,7 +611,10 @@ void main() {
       width: PanelWidth.full,
     );
     await config.saveWidget(definition, placeOnWindows: true, pin: pin);
-    final duplicate = definition.duplicate();
+    final duplicate = AnalyticsWidgetDefinition.parse({
+      ...definition.toJson(),
+      'id': 'independent',
+    })!;
     await config.saveWidget(duplicate, placeOnWindows: false);
     await config.savePlacements(true, [
       WidgetPlacement(
@@ -740,40 +743,6 @@ void main() {
     expect(result!.definition.sourceId, weight.id);
     expect(result!.definition.view, WidgetView.comparison);
     expect(result!.definition.comparisonMetrics.single.sourceId, study.id);
-  });
-
-  test('Goal pace uses inclusive elapsed calendar dates', () {
-    final range = (start: DateTime(2027, 1, 1), end: DateTime(2027, 3, 31));
-    final pace = goalPace(
-      range: range,
-      today: DateTime(2027, 2, 7),
-      actual: 124,
-      target: 300,
-    )!;
-    expect(pace.required, closeTo(3.38, .01));
-    expect(pace.current, closeTo(3.26, .01));
-    expect(
-      goalPace(
-        range: range,
-        today: range.end,
-        actual: 124,
-        target: 300,
-      )!.required,
-      isNull,
-    );
-    expect(
-      goalPace(
-        range: range,
-        today: DateTime(2026, 12, 31),
-        actual: 0,
-        target: 300,
-      ),
-      isNull,
-    );
-    expect(
-      goalPace(range: range, today: range.end, actual: null, target: 300),
-      isNull,
-    );
   });
 
   testWidgets(
@@ -940,7 +909,7 @@ void main() {
       await tap(find.widgetWithText(FilledButton, 'Create'));
       await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
-      await tap(find.text('Widget settings'));
+      await tap(find.text('Edit widget'));
       expect(find.text('Display as'), findsNothing);
       expect(find.text('What to track'), findsNothing);
       final settingsTitle = find.widgetWithText(TextField, 'Widget title');
@@ -948,19 +917,22 @@ void main() {
       await tester.enterText(settingsTitle, 'Edited task count');
       await tap(find.widgetWithText(FilledButton, 'Save changes'));
       await tap(find.byTooltip('Edited task count options'));
-      await tap(find.text('Duplicate'));
+      expect(find.text('Duplicate'), findsNothing);
+      expect(find.text('Expand'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
 
       final config = AnalyticsConfig(db);
-      expect(await config.definitions(), hasLength(2));
-      expect(await config.placements(false), hasLength(2));
+      expect(await config.definitions(), hasLength(1));
+      expect(await config.placements(false), hasLength(1));
       await tap(find.byTooltip('Customize Statistics'));
       await tap(find.text('Reset to default'));
       await tap(find.text('Done'));
       expect(await config.placements(false), isEmpty);
       expect(await config.definitions(), isEmpty);
       await tap(find.text('Undo'));
-      expect(await config.placements(false), hasLength(2));
-      expect(await config.definitions(), hasLength(2));
+      expect(await config.placements(false), hasLength(1));
+      expect(await config.definitions(), hasLength(1));
       expect(tester.takeException(), isNull);
     },
   );
@@ -1266,7 +1238,10 @@ void main() {
       view: WidgetView.metric,
       measure: WidgetMeasure.total,
     );
-    final legacy = visible.duplicate();
+    final legacy = AnalyticsWidgetDefinition.parse({
+      ...visible.toJson(),
+      'id': 'legacy',
+    })!;
     await config.putDefinition(legacy);
     final pin = ChartPin(
       definitionId: visible.id,

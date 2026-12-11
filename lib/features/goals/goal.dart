@@ -110,7 +110,6 @@ class Goal {
     this.upper = false,
     this.period = GoalPeriod.month,
     this.ring = false,
-    this.showPace = false,
     this.achievedAt,
     this.archivedAt,
     this.finalResult,
@@ -124,7 +123,7 @@ class Goal {
   final DateTime start;
   final DateTime? end, achievedAt, archivedAt;
   final GoalPeriod period;
-  final bool upper, ring, showPace;
+  final bool upper, ring;
   final GoalResult? finalResult;
   final String? legacyReason;
   final StatsPeriod? legacyPeriod;
@@ -152,7 +151,6 @@ class Goal {
     'upper': upper,
     'period': period.name,
     'ring': ring,
-    'showPace': showPace,
     'achievedAt': achievedAt?.toUtc().toIso8601String(),
     'archivedAt': archivedAt?.toUtc().toIso8601String(),
     'result': finalResult?.toJson(),
@@ -189,7 +187,6 @@ class Goal {
       upper: raw['upper'] == true,
       period: raw['period'] == 'week' ? GoalPeriod.week : GoalPeriod.month,
       ring: raw['ring'] == true,
-      showPace: raw['showPace'] == true,
       achievedAt: date('achievedAt')?.toLocal(),
       archivedAt: date('archivedAt')?.toLocal(),
       finalResult: GoalResult.parse(raw['result']),

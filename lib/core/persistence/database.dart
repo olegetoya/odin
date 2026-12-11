@@ -525,7 +525,6 @@ class OdinDatabase extends GeneratedDatabase {
             'title': entry['title'],
             'upper': entry['upperLimit'],
             'ring': entry['ring'],
-            'showPace': entry['showPace'],
           }),
         ],
       );

@@ -12,7 +12,6 @@ import '../insights/analytics_widget.dart';
 import '../insights/statistics.dart';
 import '../insights/widget_gallery.dart';
 import '../today/dashboard_layout.dart';
-import '../../core/record_id.dart';
 import 'goal.dart';
 import 'goal_card.dart';
 import 'goal_editor.dart';
@@ -274,30 +273,17 @@ class _GoalsPageState extends State<GoalsPage> {
       tooltip: 'Manage goal',
       enabled: !busy,
       itemBuilder: (_) => [
-        const PopupMenuItem(value: 'edit', child: Text('Goal settings')),
-        const PopupMenuItem(value: 'expand', child: Text('Expand')),
+        const PopupMenuItem(value: 'edit', child: Text('Edit goal')),
         if (status == GoalStatus.expired)
-          const PopupMenuItem(value: 'extend', child: Text('Extend')),
-        const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+          const PopupMenuItem(value: 'extend', child: Text('Extend deadline')),
         const PopupMenuItem(value: 'archive', child: Text('Archive')),
       ],
       onSelected: (action) async {
         switch (action) {
           case 'edit':
             await _edit(existing: goal);
-          case 'expand':
-            await showGoalDetails(context, goal, stats);
           case 'extend':
             await _extend(goal);
-          case 'duplicate':
-            await _run(() async {
-              final copy = goal.update({
-                'id': newRecordId(),
-                'achievedAt': null,
-              });
-              await repository.save(copy, windows: windows, place: true);
-              await repository.reconcile(stats, widget.now);
-            });
           case 'archive':
             await _run(() => repository.archive(goal, stats, widget.now));
         }
@@ -424,19 +410,7 @@ class _GoalsPageState extends State<GoalsPage> {
                 children: [
                   if (archived.isEmpty) const Text('No archived goals.'),
                   for (final goal in archived)
-                    GoalCard(
-                      goal,
-                      stats,
-                      key: ValueKey(goal.id),
-                      actions: PopupMenuButton<String>(
-                        tooltip: 'Archived goal options',
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'expand', child: Text('Expand')),
-                        ],
-                        onSelected: (_) =>
-                            showGoalDetails(context, goal, stats),
-                      ),
-                    ),
+                    GoalCard(goal, stats, key: ValueKey(goal.id)),
                 ],
               ),
             ),

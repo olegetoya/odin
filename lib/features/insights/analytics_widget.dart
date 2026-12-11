@@ -368,7 +368,6 @@ class AnalyticsWidgetDefinition {
     this.compareTrackerId,
     this.showLimit = false,
     this.ring = false,
-    this.showPace = false,
     this.metricComparison = false,
     this.bins,
     this.comparisonMetrics = const [],
@@ -386,7 +385,7 @@ class AnalyticsWidgetDefinition {
   final WidgetGrouping grouping;
   final int? rolling;
   final double? goal;
-  final bool upperLimit, showLimit, ring, metricComparison, showPace;
+  final bool upperLimit, showLimit, ring, metricComparison;
   final String? compareTrackerId;
   final int? bins;
   final List<ComparisonMetric> comparisonMetrics;
@@ -407,9 +406,6 @@ class AnalyticsWidgetDefinition {
     };
     return '${source.title} · $label';
   }
-
-  AnalyticsWidgetDefinition duplicate() =>
-      parse({...toJson(), 'id': newRecordId(), 'galleryPreset': null})!;
 
   DateSpan resolve(Statistics stats, DateSpan follow) =>
       period?.span(stats.today, stats.first, stats.today, range) ?? follow;
@@ -432,7 +428,6 @@ class AnalyticsWidgetDefinition {
     'compareTracker': compareTrackerId,
     'showLimit': showLimit,
     'ring': ring,
-    if (showPace) 'showPace': true,
     'metricComparison': metricComparison,
     'bins': bins,
     'comparisonMetrics': [
@@ -496,7 +491,6 @@ class AnalyticsWidgetDefinition {
           : null,
       showLimit: json['showLimit'] == true,
       ring: json['ring'] == true,
-      showPace: json['showPace'] == true,
       metricComparison: json['metricComparison'] == true,
       bins: [4, 8, 12, 16].contains(json['bins']) ? json['bins'] as int : null,
       comparisonMetrics: [
@@ -782,36 +776,6 @@ AnalyticsSnapshot _calculateSnapshot(
     limitSeriesIndex: hasLimitLine ? (compatible == null ? 1 : 2) : null,
     movingSeriesIndex: hasMovingLine ? series.length - 1 : null,
     comparisonRows: rows,
-  );
-}
-
-typedef GoalPace = ({double expected, double current, double? required});
-
-GoalPace? goalPace({
-  required DateSpan range,
-  required DateTime today,
-  required double? actual,
-  required double target,
-}) {
-  if (actual == null ||
-      actual < 0 ||
-      target <= 0 ||
-      !actual.isFinite ||
-      !target.isFinite ||
-      today.isBefore(range.start)) {
-    return null;
-  }
-  final totalDays = calendarDays(range);
-  final elapsed = calendarDays((
-    start: range.start,
-    end: earlier(today, range.end),
-  ));
-  if (elapsed == 0) return null;
-  final remaining = totalDays - elapsed;
-  return (
-    expected: target * (elapsed / totalDays),
-    current: actual / elapsed,
-    required: remaining > 0 ? math.max(0.0, target - actual) / remaining : null,
   );
 }
 

@@ -757,7 +757,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
         title: widget.directPin
             ? 'Pin to Today'
             : widget.existing != null
-            ? 'Widget settings'
+            ? 'Edit widget'
             : 'New widget',
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,

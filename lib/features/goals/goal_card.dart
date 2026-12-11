@@ -4,39 +4,15 @@ import '../insights/analytics_panels.dart' show spanLabel;
 import '../../app/obsidian.dart';
 import '../insights/analytics_widget.dart';
 import '../insights/analytics_widget_card.dart' show formatWidgetValue;
-import '../insights/analytics_widget_editor.dart' show AnalyticsDialog;
 import '../insights/charts.dart';
 import '../insights/statistics.dart';
-import '../trackers/tracker_icon_picker.dart';
-import '../trackers/tracker.dart';
 import 'goal.dart';
 
-Future<void> showGoalDetails(
-  BuildContext context,
-  Goal goal,
-  Statistics stats,
-) => showDialog<void>(
-  context: context,
-  builder: (_) => AnalyticsDialog(
-    title: 'Goal details',
-    width: 560,
-    content: GoalCard(goal, stats, details: true),
-    actions: const [],
-  ),
-);
-
 class GoalCard extends StatelessWidget {
-  const GoalCard(
-    this.goal,
-    this.stats, {
-    this.actions,
-    this.details = false,
-    super.key,
-  });
+  const GoalCard(this.goal, this.stats, {this.actions, super.key});
   final Goal goal;
   final Statistics stats;
   final Widget? actions;
-  final bool details;
 
   @override
   Widget build(BuildContext context) {
@@ -75,26 +51,6 @@ class GoalCard extends StatelessWidget {
     final progress = ratio == null
         ? (value == null ? 'N/A' : null)
         : '${shortNumber(ratio * 100)}%${goal.upper ? ' used' : ''}';
-    final ongoing =
-        !goal.archived &&
-        (result.status == GoalStatus.active ||
-            result.status == GoalStatus.onTrack ||
-            result.status == GoalStatus.belowTarget);
-    final pace =
-        details &&
-            ongoing &&
-            goal.early &&
-            !goal.measure.streak &&
-            goal.showPace &&
-            goal.end != null &&
-            value != null
-        ? goalPace(
-            range: result.range,
-            today: stats.today,
-            actual: value,
-            target: target,
-          )
-        : null;
     return Panel(
       result.title,
       Column(
@@ -126,7 +82,6 @@ class GoalCard extends StatelessWidget {
             label: progress,
             color: color,
             ring: goal.ring,
-            expected: pace == null ? null : pace.expected / target,
           ),
           Row(
             spacing: 5,
@@ -139,44 +94,14 @@ class GoalCard extends StatelessWidget {
                 ),
               Flexible(
                 child: Text(
-                  result.status.label,
+                  achieved && goal.achievedAt != null
+                      ? '${result.status.label} ? ${local.formatMediumDate(goal.achievedAt!)}'
+                      : result.status.label,
                   style: TextStyle(color: color),
                 ),
               ),
             ],
           ),
-          if (details) ...[
-            Row(
-              spacing: 6,
-              children: [
-                TrackerGlyph(
-                  source?.tracker?.icon ?? TrackerIcon.chartLine,
-                  size: 16,
-                ),
-                Flexible(
-                  child: Text(
-                    result.sourceTitle,
-                    style: const TextStyle(color: secondary),
-                  ),
-                ),
-              ],
-            ),
-            if (goal.legacyReason case final reason?) Text(reason),
-            if (goal.archivedAt case final date?)
-              Text(
-                'Archived ${local.formatMediumDate(date)}',
-                style: const TextStyle(color: secondary),
-              )
-            else if (achieved && goal.achievedAt != null)
-              Text(
-                'Achieved ${local.formatMediumDate(goal.achievedAt!)} · Archives after 48 hours',
-                style: const TextStyle(color: secondary),
-              ),
-            if (pace?.required case final required?)
-              Text(
-                'Required pace ${format(required)}/day ? Actual ${format(pace!.current)}/day',
-              ),
-          ],
         ],
       ),
       detail: dates,
@@ -202,12 +127,11 @@ class GoalProgressIndicator extends StatelessWidget {
     required this.label,
     required this.color,
     required this.ring,
-    this.expected,
     super.key,
   });
 
   final Widget content;
-  final double? ratio, expected;
+  final double? ratio;
   final String? label;
   final Color color;
   final bool ring;
@@ -270,24 +194,10 @@ class GoalProgressIndicator extends StatelessWidget {
             ],
           ),
           if (label != null)
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                LinearProgressIndicator(
-                  value: fill,
-                  color: color,
-                  backgroundColor: border,
-                ),
-                if (expected case final marker?)
-                  Positioned(
-                    left: (box.maxWidth - 1) * marker.clamp(0, 1),
-                    top: -3,
-                    child: const ColoredBox(
-                      color: secondary,
-                      child: SizedBox(width: 1, height: 10),
-                    ),
-                  ),
-              ],
+            LinearProgressIndicator(
+              value: fill,
+              color: color,
+              backgroundColor: border,
             ),
         ],
       );

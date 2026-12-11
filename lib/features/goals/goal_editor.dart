@@ -114,7 +114,6 @@ class _GoalEditorState extends State<_GoalEditor> {
   late bool upper =
       widget.existing?.upper ?? source?.tracker?.kind == TrackerKind.limit;
   late bool ring = widget.existing?.ring ?? false;
-  late bool pace = widget.existing?.showPace ?? false;
   late GoalPeriod period = widget.existing?.period ?? GoalPeriod.month;
   late bool todayPin = widget.todayPin, statisticsPin = widget.statisticsPin;
 
@@ -229,7 +228,6 @@ class _GoalEditorState extends State<_GoalEditor> {
               upper: allowUpper && upper,
               period: period,
               ring: ring,
-              showPace: pace,
               achievedAt: widget.existing?.achievedAt,
             );
       final accumulating =
@@ -370,13 +368,6 @@ class _GoalEditorState extends State<_GoalEditor> {
             (false, 'Progress bar'),
             (true, 'Progress ring'),
           ], (value) => setState(() => ring = value)),
-          if (accumulating && !ongoing)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show required pace'),
-              value: pace,
-              onChanged: (value) => setState(() => pace = value ?? false),
-            ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Pin to Today'),
@@ -408,7 +399,7 @@ class _GoalEditorState extends State<_GoalEditor> {
       );
       final creating = id == null;
       return AnalyticsDialog(
-        title: creating ? 'New goal' : 'Goal settings',
+        title: creating ? 'New goal' : 'Edit goal',
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,
         content: analyticsEditorContent(wide, fields, preview),
