@@ -318,30 +318,26 @@ class _TodayPageState extends State<TodayPage> {
       done: saving ? null : () => _save([...tiles], standard: draftStandard),
       options: [
         if (hidden.isNotEmpty)
-          PopupMenuButton<DashboardPanel>(
+          StandardPanelMenu<DashboardPanel>(
             enabled: !saving,
-            tooltip: 'Add panel',
+            tooltip: 'Restore a built-in Today panel',
             onSelected: (panel) => setState(() {
               draftStandard = false;
               draft!.add((panel: panel, width: PanelWidth.single));
             }),
-            itemBuilder: (_) => [
+            items: [
               for (final panel in hidden)
                 PopupMenuItem(value: panel, child: Text(panel.label)),
             ],
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Text('Add panel'),
-            ),
           ),
-        TextButton(
-          onPressed: saving
+        CustomizeButton(
+          'Reset to default',
+          saving
               ? null
               : () => setState(() {
                   draftStandard = true;
                   draft = DashboardLayout.defaults(windows: OdinLayout.windows);
                 }),
-          child: const Text('Reset to default'),
         ),
       ],
     );

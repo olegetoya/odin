@@ -4,8 +4,10 @@ import '../../app/day_picker.dart';
 import '../../app/layout.dart';
 import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
+import '../../app/reorder_handle.dart';
 import '../../core/day.dart';
 import '../insights/analytics_config.dart';
+import '../insights/analytics_widget_editor.dart' show AnalyticsDialog;
 import '../insights/analytics_widget.dart';
 import '../insights/statistics.dart';
 import '../insights/widget_gallery.dart';
@@ -204,27 +206,44 @@ class _GoalsPageState extends State<GoalsPage> {
     GeneralSource.perfect,
   ];
 
-  List<Widget> _generalTemplates() => [
+  Future<void> _standardGoals() async {
+    final template =
+        await showDialog<({WidgetSource source, WidgetMeasure measure})>(
+          context: context,
+          builder: (context) => AnalyticsDialog(
+            title: 'Standard goal templates',
+            width: 460,
+            content: Column(
+              children: _generalTemplates((source, measure) {
+                Navigator.pop(context, (source: source, measure: measure));
+              }),
+            ),
+            actions: const [],
+          ),
+        );
+    if (!mounted || template == null || draft == null) return;
+    await _edit(source: template.source, measure: template.measure);
+  }
+
+  List<Widget> _generalTemplates(
+    void Function(WidgetSource, WidgetMeasure) choose,
+  ) => [
     for (final general in _generalSources)
       for (final template in goalTemplates(WidgetSource.general(general)))
         GalleryEntryRow(
-          _template(WidgetSource.general(general), template),
+          (
+            name: template.label,
+            description: WidgetSource.general(general).unit(template.measure),
+            icon: Icons.adjust,
+            value: null,
+            added: false,
+            toggle: () async =>
+                choose(WidgetSource.general(general), template.measure),
+            open: () async =>
+                choose(WidgetSource.general(general), template.measure),
+          ),
           goalTemplate: true,
-          run: busy
-              ? null
-              : (action) async {
-                  try {
-                    await action();
-                  } catch (_) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Could not open goal settings.'),
-                        ),
-                      );
-                    }
-                  }
-                },
+          run: (action) => action(),
         ),
   ];
 
@@ -249,31 +268,18 @@ class _GoalsPageState extends State<GoalsPage> {
     ],
     archived: [],
   );
-  Widget _menu(Goal goal, WidgetPlacement placement, int index) {
+  Widget _menu(Goal goal) {
     final status = goal.evaluate(stats).status;
     return PopupMenuButton<String>(
       tooltip: 'Manage goal',
       enabled: !busy,
       itemBuilder: (_) => [
-        if (draft == null) ...[
-          const PopupMenuItem(value: 'edit', child: Text('Goal settings')),
-          const PopupMenuItem(value: 'expand', child: Text('Expand')),
-          if (status == GoalStatus.expired)
-            const PopupMenuItem(value: 'extend', child: Text('Extend')),
-          const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-          const PopupMenuItem(value: 'archive', child: Text('Archive')),
-        ] else ...[
-          PopupMenuItem(
-            value: 'earlier',
-            enabled: index > 0,
-            child: const Text('Move earlier'),
-          ),
-          PopupMenuItem(
-            value: 'later',
-            enabled: index + 1 < current.length,
-            child: const Text('Move later'),
-          ),
-        ],
+        const PopupMenuItem(value: 'edit', child: Text('Goal settings')),
+        const PopupMenuItem(value: 'expand', child: Text('Expand')),
+        if (status == GoalStatus.expired)
+          const PopupMenuItem(value: 'extend', child: Text('Extend')),
+        const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+        const PopupMenuItem(value: 'archive', child: Text('Archive')),
       ],
       onSelected: (action) async {
         switch (action) {
@@ -294,11 +300,6 @@ class _GoalsPageState extends State<GoalsPage> {
             });
           case 'archive':
             await _run(() => repository.archive(goal, stats, widget.now));
-          case 'earlier' || 'later':
-            final next = [...current];
-            next.removeAt(index);
-            next.insert(index + (action == 'earlier' ? -1 : 1), placement);
-            setState(() => draft = next);
         }
       },
     );
@@ -307,6 +308,12 @@ class _GoalsPageState extends State<GoalsPage> {
   void _cancelLayout() => setState(() {
     draft = null;
     additions.clear();
+  });
+
+  void _move(int from, int to) => setState(() {
+    final next = [...current];
+    next.insert(to, next.removeAt(from));
+    draft = next;
   });
 
   @override
@@ -328,7 +335,9 @@ class _GoalsPageState extends State<GoalsPage> {
           .toList()
           .reversed
           .toList();
-      final layout = current;
+      final layout = current
+          .where((item) => active.containsKey(item.id))
+          .toList();
       final cards = [
         for (final (index, placement) in layout.indexed)
           if (active[placement.id] case final goal?)
@@ -336,7 +345,14 @@ class _GoalsPageState extends State<GoalsPage> {
               goal,
               stats,
               key: ValueKey(goal.id),
-              actions: _menu(goal, placement, index),
+              actions: draft == null
+                  ? _menu(goal)
+                  : ListOrderActions(
+                      title: goal.evaluate(stats).title,
+                      index: index,
+                      length: layout.length,
+                      onMove: busy ? null : (to) => _move(index, to),
+                    ),
             ),
       ];
       return PageControls(
@@ -354,6 +370,12 @@ class _GoalsPageState extends State<GoalsPage> {
             if (draft != null)
               CustomizeActions(
                 'Customize Goals',
+                options: [
+                  AddStandardPanel(
+                    'Choose a standard goal template',
+                    busy ? null : _standardGoals,
+                  ),
+                ],
                 cancel: busy ? null : _cancelLayout,
                 done: busy
                     ? null
@@ -367,44 +389,48 @@ class _GoalsPageState extends State<GoalsPage> {
                         if (mounted) _cancelLayout();
                       }),
               ),
-            if (draft != null)
-              Panel(
-                'General',
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _generalTemplates(),
-                ),
-                headerGap: 0,
+            if (cards.isEmpty)
+              const Panel(
+                'No goals on this page',
+                Text('Use Add goal to set a target.'),
+              )
+            else if (draft == null)
+              ...cards
+            else
+              ReorderableListView(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                onReorderItem: (from, to) {
+                  if (!busy) _move(from, to);
+                },
+                children: cards,
               ),
-            ArchiveSwitch(
+            ArchiveDisclosure(
               showArchived,
-              toggle: busy || draft != null
-                  ? null
-                  : () => setState(() => showArchived = !showArchived),
+              toggle: () => setState(() => showArchived = !showArchived),
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: OdinLayout.gap,
+                children: [
+                  if (archived.isEmpty) const Text('No archived goals.'),
+                  for (final goal in archived)
+                    GoalCard(
+                      goal,
+                      stats,
+                      key: ValueKey(goal.id),
+                      actions: PopupMenuButton<String>(
+                        tooltip: 'Archived goal options',
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'expand', child: Text('Expand')),
+                        ],
+                        onSelected: (_) =>
+                            showGoalDetails(context, goal, stats),
+                      ),
+                    ),
+                ],
+              ),
             ),
-            if (showArchived) ...[
-              if (archived.isEmpty) const Text('No archived goals.'),
-              for (final goal in archived)
-                GoalCard(
-                  goal,
-                  stats,
-                  key: ValueKey(goal.id),
-                  actions: PopupMenuButton<String>(
-                    tooltip: 'Archived goal options',
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'expand', child: Text('Expand')),
-                    ],
-                    onSelected: (_) => showGoalDetails(context, goal, stats),
-                  ),
-                ),
-            ] else ...[
-              if (cards.isEmpty)
-                const Panel(
-                  'No goals on this page',
-                  Text('Use Add goal to set a target.'),
-                ),
-              ...cards,
-            ],
           ],
         ),
       );

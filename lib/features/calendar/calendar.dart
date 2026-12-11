@@ -19,7 +19,6 @@ import '../reviews/review_workspace.dart';
 import '../reviews/weekly_review.dart';
 import '../tasks/task.dart';
 import '../tasks/task_panel.dart';
-import '../tasks/task_series_menu.dart';
 import '../today/dashboard.dart';
 import '../trackers/day_menu.dart';
 import '../trackers/day_conditions.dart';
@@ -125,9 +124,6 @@ class _CalendarPageState extends State<CalendarPage> {
                   PanelWidth.single,
             ),
       ];
-      if (!seen.contains(_CalendarPanel.month)) {
-        tiles.insert(0, (panel: _CalendarPanel.month, width: PanelWidth.full));
-      }
       return tiles;
     } on FormatException {
       return null;
@@ -195,29 +191,26 @@ class _CalendarPageState extends State<CalendarPage> {
       done: _saving ? null : _saveLayout,
       options: [
         if (hidden.isNotEmpty)
-          PopupMenuButton<_CalendarPanel>(
+          StandardPanelMenu<_CalendarPanel>(
+            tooltip: 'Restore a built-in Calendar panel',
             enabled: !_saving,
             onSelected: (panel) => setState(() {
               _standardDraft = false;
               tiles.add((panel: panel, width: PanelWidth.single));
             }),
-            itemBuilder: (_) => [
+            items: [
               for (final panel in hidden)
                 PopupMenuItem(value: panel, child: Text(panel.label)),
             ],
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Text('Add panel'),
-            ),
           ),
-        TextButton(
-          onPressed: _saving
+        CustomizeButton(
+          'Reset to default',
+          _saving
               ? null
               : () => setState(() {
                   _standardDraft = true;
                   _draft = _defaults();
                 }),
-          child: const Text('Reset to default'),
         ),
       ],
     );
@@ -286,36 +279,34 @@ class _CalendarPageState extends State<CalendarPage> {
                       : () => _move(index, index + 1),
                   icon: const Icon(Icons.arrow_downward, size: 18),
                 ),
-                if (OdinLayout.windows || tile.panel != _CalendarPanel.month)
-                  PopupMenuButton<String>(
-                    enabled: !_saving,
-                    tooltip: 'Customize $label',
-                    onSelected: (action) => setState(() {
-                      _standardDraft = false;
-                      if (action == 'hide') {
-                        _draft!.removeAt(index);
-                      } else {
-                        _draft![index] = (
-                          panel: tile.panel,
-                          width: PanelWidth.values.byName(action),
-                        );
-                      }
-                    }),
-                    itemBuilder: (_) => [
-                      if (OdinLayout.windows)
-                        for (final width in PanelWidth.values)
-                          CheckedPopupMenuItem(
-                            checked: tile.width == width,
-                            value: width.name,
-                            child: Text(width.label),
-                          ),
-                      if (tile.panel != _CalendarPanel.month)
-                        const PopupMenuItem(
-                          value: 'hide',
-                          child: Text('Hide panel'),
+                PopupMenuButton<String>(
+                  enabled: !_saving,
+                  tooltip: 'Customize $label',
+                  onSelected: (action) => setState(() {
+                    _standardDraft = false;
+                    if (action == 'hide') {
+                      _draft!.removeAt(index);
+                    } else {
+                      _draft![index] = (
+                        panel: tile.panel,
+                        width: PanelWidth.values.byName(action),
+                      );
+                    }
+                  }),
+                  itemBuilder: (_) => [
+                    if (OdinLayout.windows)
+                      for (final width in PanelWidth.values)
+                        CheckedPopupMenuItem(
+                          checked: tile.width == width,
+                          value: width.name,
+                          child: Text(width.label),
                         ),
-                    ],
-                  ),
+                    const PopupMenuItem(
+                      value: 'hide',
+                      child: Text('Hide panel'),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -414,6 +405,7 @@ class _CalendarPageState extends State<CalendarPage> {
   Widget _calendar(List<_CalendarTile> tiles) {
     final stats = Statistics.cached(facts, now);
     final activeRange = range;
+    final freezeAvailable = freezeEnabled(facts.history.preferences);
     final editing = _draft != null;
     Widget panel(_CalendarPanel id, double width, {bool compact = true}) =>
         switch (id) {
@@ -441,6 +433,7 @@ class _CalendarPageState extends State<CalendarPage> {
             range: activeRange,
             openDay: _singleDay,
             plan: facts.tasks,
+            manageRepeatingTasks: true,
             key: ValueKey(('Calendar tasks', selected, activeRange)),
           ),
           _CalendarPanel.trackers =>
@@ -449,6 +442,14 @@ class _CalendarPageState extends State<CalendarPage> {
                     stats,
                     activeRange,
                     _singleDay,
+                    freezeAction: freezeAvailable
+                        ? StreakFreezeButton(
+                            trackerData,
+                            workspace.trackers,
+                            day: today,
+                            compact: !OdinLayout.windows,
+                          )
+                        : null,
                     key: ValueKey(activeRange),
                   )
                 : TodayTrackers(
@@ -456,6 +457,7 @@ class _CalendarPageState extends State<CalendarPage> {
                     trackerData,
                     workspace.trackers,
                     calendarToday: today,
+                    freezeAvailable: freezeAvailable,
                     panelWidth: width,
                     key: ValueKey(('Calendar trackers', selected)),
                   ),
@@ -660,34 +662,7 @@ class _CalendarPageState extends State<CalendarPage> {
         ),
       ),
       headerGap: OdinLayout.windows ? 14 : 6,
-      titleAction: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (freezeEnabled(facts.history.preferences))
-            StreakFreezeButton(
-              trackerData,
-              workspace.trackers,
-              day: today,
-              compact: !OdinLayout.windows || panelWidth < 430,
-            ),
-          PopupMenuButton<String>(
-            tooltip: 'Month actions',
-            onSelected: (action) {
-              if (action == 'range') {
-                _selectRange();
-              } else {
-                showRepeatingTasks(context, actions.repository);
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'range', child: Text('Select range')),
-              PopupMenuItem(value: 'repeat', child: Text('Repeating tasks')),
-            ],
-          ),
-        ],
-      ),
       key: const ValueKey('Calendar month'),
-      trailingTitleAction: true,
     );
   }
 
@@ -734,6 +709,7 @@ class _CalendarPageState extends State<CalendarPage> {
         today: today,
         repository: workspace.trackers,
         extraActions: [
+          (label: 'Select range', run: _selectRange),
           if (!future && (daily || summary.record != null))
             (
               label: summary.completed

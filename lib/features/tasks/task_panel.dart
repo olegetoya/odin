@@ -41,10 +41,12 @@ class TaskPanel extends StatefulWidget {
     this.plan,
     this.range,
     this.openDay,
+    this.manageRepeatingTasks = false,
     super.key,
   });
 
   final bool preview;
+  final bool manageRepeatingTasks;
   final String title;
   final TaskPlan? plan;
   final DateSpan? range;
@@ -139,7 +141,21 @@ class _TaskPanelState extends State<TaskPanel> {
       inlineDetail: true,
       minimumHeaderHeight: 48,
       trailingTitleAction: true,
-      titleAction: AddTaskButton(saveTask),
+      titleAction:
+          widget.manageRepeatingTasks &&
+              (widget.plan?.series.isNotEmpty ?? false)
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Repeating tasks',
+                  onPressed: () => showRepeatingTasks(context, repo),
+                  icon: const Icon(Icons.repeat),
+                ),
+                AddTaskButton(saveTask),
+              ],
+            )
+          : AddTaskButton(saveTask),
     );
   }
 

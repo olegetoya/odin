@@ -211,7 +211,7 @@ class _OdinAppState extends State<OdinApp> {
           final inset = desktop
               ? OdinLayout.desktopInset
               : OdinLayout.compactInset;
-          final fixedHeader = !OdinLayout.windows;
+          final fixedHeader = page < 5 || !OdinLayout.windows;
           Widget pageWidth(Widget child) => page == 5
               ? Align(
                   alignment: Alignment.topCenter,
@@ -224,12 +224,16 @@ class _OdinAppState extends State<OdinApp> {
           Widget pageFrame(Widget actions, Widget body) {
             final header = Container(
               key: const ValueKey('ODIN page header'),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: background,
-                border: Border.all(color: border),
-                borderRadius: BorderRadius.circular(4),
-              ),
+              padding: page == 5
+                  ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
+                  : null,
+              decoration: page == 5
+                  ? BoxDecoration(
+                      color: background,
+                      border: Border.all(color: border),
+                      borderRadius: BorderRadius.circular(4),
+                    )
+                  : null,
               child: Row(
                 children: [
                   Expanded(child: actions),
@@ -244,7 +248,12 @@ class _OdinAppState extends State<OdinApp> {
             );
             final scroll = SingleChildScrollView(
               key: ValueKey(page),
-              padding: EdgeInsets.all(inset),
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                fixedHeader && page < 5 ? OdinLayout.gap / 2 : inset,
+                inset,
+                inset,
+              ),
               child: OdinWorkspace(
                 child: pageWidth(
                   Column(
@@ -259,7 +268,12 @@ class _OdinAppState extends State<OdinApp> {
             return Column(
               children: [
                 Padding(
-                  padding: EdgeInsets.fromLTRB(inset, 6, inset, 0),
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    page < 5 ? OdinLayout.gap / 2 : 6,
+                    inset,
+                    0,
+                  ),
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(

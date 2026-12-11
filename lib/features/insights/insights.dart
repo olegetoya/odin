@@ -157,16 +157,7 @@ class _InsightsPageState extends State<InsightsPage> {
       body: Column(
         spacing: OdinLayout.gap,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: _periodControl(range),
-            ),
-          ),
-          _overview(stats.totals(range)),
-        ],
+        children: [_periodControl(range), _overview(stats.totals(range))],
       ),
     );
   }
@@ -211,6 +202,7 @@ class _InsightsPageState extends State<InsightsPage> {
           }
         : period.label;
     return DecoratedBox(
+      key: const ValueKey('Statistics period'),
       decoration: BoxDecoration(
         color: surface,
         border: Border.all(color: border),
@@ -325,11 +317,11 @@ class _InsightsPageState extends State<InsightsPage> {
               cancel: saving ? null : _cancelLayout,
               done: saving ? null : _saveLayout,
               options: [
-                PopupMenuButton<AnalyticsPanel>(
+                StandardPanelMenu<AnalyticsPanel>(
                   enabled: !saving,
-                  tooltip: 'General panels',
+                  tooltip: 'Show or hide built-in Statistics panels',
                   onSelected: (panel) => _togglePanel(draft!, panel),
-                  itemBuilder: (_) => [
+                  items: [
                     for (final panel in AnalyticsConfig.generalPanels)
                       if (panel != AnalyticsPanel.reports || _hasReports(data))
                         CheckedPopupMenuItem(
@@ -343,13 +335,10 @@ class _InsightsPageState extends State<InsightsPage> {
                           }),
                         ),
                   ],
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    child: Text('General'),
-                  ),
                 ),
-                TextButton(
-                  onPressed: saving
+                CustomizeButton(
+                  'Reset to default',
+                  saving
                       ? null
                       : () => setState(() {
                           draft = AnalyticsConfig.overviewDefaults();
@@ -359,7 +348,6 @@ class _InsightsPageState extends State<InsightsPage> {
                           draftHiddenPanels = [];
                           draftOrder = [];
                         }),
-                  child: const Text('Reset to default'),
                 ),
                 if (hasLegacy && result.data?.legacy != true)
                   TextButton(

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/layout.dart';
 import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
@@ -108,19 +109,19 @@ class _TrackersPageState extends State<TrackersPage> {
     };
     final arranged = order?.where(active.containsKey).toList();
     final arranging = arranged != null;
-    final listed = widget.data.trackers
-        .where((tracker) => (tracker.archived != null) == showArchived)
+    final archived = widget.data.trackers
+        .where((tracker) => tracker.archived != null)
         .toList();
     return PageControls(
       frame: widget.frame,
       leading: AddPageItem('Add tracker', arranging ? null : _edit),
-      customize: showArchived || arranging
+      customize: arranging
           ? null
           : () => setState(() => draft = active.keys.toList()),
       cancel: arranging && !saving ? _cancel : null,
       customizeLabel: 'Customize Trackers',
       body: Column(
-        spacing: 10,
+        spacing: OdinLayout.gap,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (arranging)
@@ -129,41 +130,10 @@ class _TrackersPageState extends State<TrackersPage> {
               cancel: saving ? null : _cancel,
               done: saving ? null : _save,
             ),
-          ArchiveSwitch(
-            showArchived,
-            toggle: arranging
-                ? null
-                : () => setState(() => showArchived = !showArchived),
-          ),
-          if (showArchived)
-            Panel(
-              'Archived trackers',
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (listed.isEmpty) const Text('No archived trackers.'),
-                  for (final tracker in listed)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: TrackerGlyph(tracker.icon),
-                      title: Text(tracker.title),
-                      subtitle: Text(
-                        'Archived ${MaterialLocalizations.of(context).formatMediumDate(tracker.archived!)}',
-                      ),
-                      trailing: IconButton(
-                        onPressed: () => _history(tracker),
-                        tooltip: 'History for ${tracker.title}',
-                        icon: const Icon(Icons.history),
-                      ),
-                      onTap: () => _history(tracker),
-                    ),
-                ],
-              ),
-            )
-          else if (listed.isEmpty)
+          if (active.isEmpty)
             const Text('No active trackers.')
           else if (arranged == null)
-            for (final tracker in listed) _row(tracker)
+            for (final tracker in active.values) _row(tracker)
           else
             ReorderableListView(
               shrinkWrap: true,
@@ -183,36 +153,48 @@ class _TrackersPageState extends State<TrackersPage> {
                     key: ValueKey(id),
                     tracker: active[id]!,
                     onTrackersPage: true,
-                    actions: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Move ${active[id]!.title} earlier',
-                          onPressed: saving || index == 0
-                              ? null
-                              : () => _move(
-                                  order!.indexOf(id),
-                                  order.indexOf(arranged[index - 1]),
-                                ),
-                          icon: const Icon(Icons.arrow_upward, size: 18),
-                        ),
-                        IconButton(
-                          tooltip: 'Move ${active[id]!.title} later',
-                          onPressed: saving || index + 1 == arranged.length
-                              ? null
-                              : () => _move(
-                                  order!.indexOf(id),
-                                  order.indexOf(arranged[index + 1]),
-                                ),
-                          icon: const Icon(Icons.arrow_downward, size: 18),
-                        ),
-                        if (!saving && arranged.length > 1)
-                          ReorderHandle(index),
-                      ],
+                    actions: ListOrderActions(
+                      title: active[id]!.title,
+                      index: index,
+                      length: arranged.length,
+                      onMove: saving
+                          ? null
+                          : (to) => _move(
+                              order!.indexOf(id),
+                              order.indexOf(arranged[to]),
+                            ),
                     ),
                   ),
               ],
             ),
+          ArchiveDisclosure(
+            showArchived,
+            toggle: () => setState(() => showArchived = !showArchived),
+            content: Panel(
+              'Archived trackers',
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (archived.isEmpty) const Text('No archived trackers.'),
+                  for (final tracker in archived)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: TrackerGlyph(tracker.icon),
+                      title: Text(tracker.title),
+                      subtitle: Text(
+                        'Archived ${MaterialLocalizations.of(context).formatMediumDate(tracker.archived!)}',
+                      ),
+                      trailing: IconButton(
+                        onPressed: () => _history(tracker),
+                        tooltip: 'History for ${tracker.title}',
+                        icon: const Icon(Icons.history),
+                      ),
+                      onTap: () => _history(tracker),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

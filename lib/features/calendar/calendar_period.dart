@@ -15,12 +15,14 @@ class CalendarPeriodTrackers extends StatefulWidget {
     this.stats,
     this.span,
     this.openDay, {
+    this.freezeAction,
     super.key,
   });
 
   final Statistics stats;
   final DateSpan span;
   final ValueChanged<DateTime> openDay;
+  final Widget? freezeAction;
 
   @override
   State<CalendarPeriodTrackers> createState() => _CalendarPeriodTrackersState();
@@ -47,6 +49,8 @@ class _CalendarPeriodTrackersState extends State<CalendarPeriodTrackers> {
       'Trackers',
       const SizedBox.shrink(),
       minimumHeaderHeight: 48,
+      trailingTitleAction: true,
+      titleAction: widget.freezeAction,
       buildPreview: (header) => PanelPreview(
         header: header,
         label: 'trackers',

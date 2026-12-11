@@ -86,11 +86,11 @@ class _TodayTrackersState extends State<TodayTrackers> {
         ],
       ),
       trailingTitleAction: true,
-      titleAction: onToday && widget.freezeAvailable
+      titleAction: widget.freezeAvailable
           ? StreakFreezeButton(
               data,
               repository,
-              day: day,
+              day: calendarToday ?? day,
               compact: !OdinLayout.windows,
             )
           : null,
