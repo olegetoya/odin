@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/layout.dart';
 import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
@@ -121,7 +120,7 @@ class _TrackersPageState extends State<TrackersPage> {
       cancel: arranging && !saving ? _cancel : null,
       customizeLabel: 'Customize Trackers',
       body: Column(
-        spacing: OdinLayout.gap,
+        spacing: 10,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (arranging)

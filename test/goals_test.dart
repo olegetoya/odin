@@ -458,7 +458,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add goal'));
       await tester.pumpAndSettle();
-      expect(find.text('Create custom goal'), findsOneWidget);
+      expect(find.text('Create from scratch'), findsOneWidget);
+      expect(
+        find.widgetWithText(OutlinedButton, 'Create from scratch'),
+        findsOneWidget,
+      );
       expect(find.text('My goals'), findsNothing);
       expect(find.text('Use a template'), findsOneWidget);
       expect(find.text('General'), findsNothing);
@@ -466,14 +470,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Customize Goals'));
       await tester.pumpAndSettle();
-      expect(find.text('General'), findsOneWidget);
+      await tester.tap(find.text('Add standard panel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Standard goal templates'), findsOneWidget);
       await tester.tap(
         find.byWidgetPredicate(
           (w) => w is Tooltip && w.message == 'Set goal for Completed tasks',
         ),
       );
       await tester.pumpAndSettle();
-      final submit = find.widgetWithText(FilledButton, 'Create goal');
+      final submit = find.widgetWithText(FilledButton, 'Create');
+      expect(find.text('New goal'), findsOneWidget);
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
       expect(find.text('Set start date'), findsOneWidget);
       expect(find.text('Set end date'), findsOneWidget);
@@ -500,6 +507,7 @@ void main() {
       await tap(find.text('Cancel'));
       expect(await goals.read(), isEmpty);
       await tap(find.byTooltip('Customize Goals'));
+      await tap(find.text('Add standard panel'));
       await tap(
         find.byWidgetPredicate(
           (w) => w is Tooltip && w.message == 'Set goal for Completed tasks',
@@ -508,6 +516,7 @@ void main() {
       await configure();
       await tap(find.text('Done'));
       expect((await goals.read()).single.target, 25);
+      expect((await goals.read()).single.sourceId, GeneralSource.tasks.id);
       expect(tester.takeException(), isNull);
     },
   );
@@ -599,7 +608,9 @@ void main() {
       expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
       expect(find.text('Duration'), findsNothing);
       expect(find.textContaining('Required pace'), findsNothing);
-      final workingCard = find.byKey(const ValueKey('working'));
+      Finder card(String id) =>
+          find.byWidgetPredicate((w) => w is GoalCard && w.goal.id == id);
+      final workingCard = card('working');
       await tap(
         find.descendant(
           of: workingCard,
@@ -627,12 +638,65 @@ void main() {
       );
       await tap(find.text('Show archived'));
       expect(find.text('Previous target'), findsOneWidget);
-      expect(find.text('Three study hours'), findsNothing);
+      expect(find.text('Three study hours'), findsOneWidget);
+      final reachedCard = card('reached');
       await tap(find.byTooltip('Customize Goals'));
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is IconButton &&
+                    widget.tooltip == 'Move Ten study hours earlier',
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tap(find.byTooltip('Move Three study hours earlier'));
+      expect(
+        tester.getTopLeft(reachedCard).dy,
+        lessThan(tester.getTopLeft(workingCard).dy),
+      );
       await tap(find.text('Cancel'));
-      expect(find.text('Show active'), findsOneWidget);
-      await tap(find.text('Show active'));
+      expect(
+        tester.getTopLeft(workingCard).dy,
+        lessThan(tester.getTopLeft(reachedCard).dy),
+      );
+      expect(find.text('Hide archived'), findsOneWidget);
+      await tap(find.text('Hide archived'));
       expect(find.text('Ten study hours'), findsOneWidget);
+      await tap(find.byTooltip('Customize Goals'));
+      final handle = find.descendant(
+        of: workingCard,
+        matching: find.byType(ReorderableDragStartListener),
+      );
+      final drag = await tester.startGesture(tester.getCenter(handle));
+      await drag.moveBy(const Offset(0, 20));
+      await tester.pump();
+      final distance = tester.getSize(reachedCard).height;
+      for (var step = 0; step < 8; step++) {
+        await drag.moveBy(Offset(0, distance / 8));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(reachedCard).dy,
+        lessThan(tester.getTopLeft(workingCard).dy),
+      );
+      await tap(find.text('Done'));
+      expect((await goals.placements(true)).map((item) => item.id), [
+        'reached',
+        'working',
+      ]);
+      await tap(find.widgetWithText(ListTile, 'Calendar'));
+      await tap(find.widgetWithText(ListTile, 'Goals'));
+      expect(
+        tester.getTopLeft(reachedCard).dy,
+        lessThan(tester.getTopLeft(workingCard).dy),
+      );
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
@@ -705,7 +769,7 @@ void main() {
       await tester.ensureVisible(target);
       await tester.enterText(target, '2:75');
       await tester.pumpAndSettle();
-      final submit = find.widgetWithText(FilledButton, 'Create goal');
+      final submit = find.widgetWithText(FilledButton, 'Create');
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
       await tester.enterText(target, '2:15');
       await tester.pumpAndSettle();

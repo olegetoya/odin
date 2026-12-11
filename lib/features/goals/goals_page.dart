@@ -404,7 +404,16 @@ class _GoalsPageState extends State<GoalsPage> {
                 onReorderItem: (from, to) {
                   if (!busy) _move(from, to);
                 },
-                children: cards,
+                children: [
+                  for (final (index, card) in cards.indexed)
+                    Padding(
+                      key: card.key,
+                      padding: EdgeInsets.only(
+                        bottom: index + 1 == cards.length ? 0 : OdinLayout.gap,
+                      ),
+                      child: card,
+                    ),
+                ],
               ),
             ArchiveDisclosure(
               showArchived,

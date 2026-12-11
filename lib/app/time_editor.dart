@@ -44,7 +44,7 @@ class _TimeEditorState extends State<_TimeEditor> {
       _pad(use24 ? hour : (hour % 12 == 0 ? 12 : hour % 12));
 
   int? get _hour {
-    final value = int.tryParse(hours.text);
+    final value = _readDigits(hours);
     if (value == null || value < (use24 ? 0 : 1) || value > (use24 ? 23 : 12)) {
       return null;
     }
@@ -52,9 +52,13 @@ class _TimeEditorState extends State<_TimeEditor> {
   }
 
   int? get _minute {
-    final value = int.tryParse(minutes.text);
+    final value = _readDigits(minutes);
     return value != null && value >= 0 && value <= 59 ? value : null;
   }
+
+  static final _digits = RegExp(r'^[0-9]{1,2}$');
+  int? _readDigits(TextEditingController field) =>
+      _digits.hasMatch(field.text) ? int.parse(field.text) : null;
 
   @override
   void initState() {
@@ -143,10 +147,7 @@ class _TimeEditorState extends State<_TimeEditor> {
       controller: minute ? minutes : hours,
       focusNode: minute ? minuteFocus : hourFocus,
       keyboardType: TextInputType.number,
-      inputFormatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(2),
-      ],
+      inputFormatters: [LengthLimitingTextInputFormatter(2)],
       textAlign: TextAlign.center,
       selectAllOnFocus: true,
       textInputAction: minute ? TextInputAction.done : TextInputAction.next,

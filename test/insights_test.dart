@@ -893,6 +893,9 @@ void main() {
       final trackers = TrackerRepository(db);
       final workspace = ReviewWorkspace(tasks, trackers, ReviewRepository(db));
       await tasks.add(monday, [const TaskDraft('Recorded task')]);
+      await trackers.create(draft(TrackerKind.counter, title: 'Reading'));
+      await trackers.create(draft(TrackerKind.rating, title: 'Old rating'));
+      await trackers.archive((await trackers.read()).trackers.last.id);
       final facts = await workspace.read();
       await tester.pumpWidget(
         MaterialApp(
@@ -913,7 +916,20 @@ void main() {
       expect(find.text('Explore'), findsNothing);
       expect(find.text('Add widget'), findsOneWidget);
       await tap(find.text('Add widget'));
-      await tap(find.text('Create custom analysis'));
+      expect(
+        find.widgetWithText(OutlinedButton, 'Create from scratch'),
+        findsOneWidget,
+      );
+      await tap(find.text('Create from scratch'));
+      expect(find.text('New widget'), findsOneWidget);
+      await tap(find.widgetWithText(InkWell, 'What to track'));
+      expect(find.text('Search trackers'), findsOneWidget);
+      expect(find.text('Your trackers'), findsNothing);
+      expect(find.text('Tasks'), findsNothing);
+      expect(find.text('Habits'), findsNothing);
+      expect(find.text('Daily performance'), findsNothing);
+      expect(find.text('Rating · Archived'), findsOneWidget);
+      await tap(find.widgetWithText(ListTile, 'Reading').hitTestable());
       expect(find.text('Display as'), findsOneWidget);
       expect(find.text('Single value'), findsOneWidget);
       final title = find.widgetWithText(TextField, 'Widget title (optional)');
@@ -921,7 +937,7 @@ void main() {
       expect(find.text('Advanced settings'), findsNothing);
       await tester.ensureVisible(title);
       await tester.enterText(title, 'My tasks');
-      await tap(find.widgetWithText(FilledButton, 'Create analysis'));
+      await tap(find.widgetWithText(FilledButton, 'Create'));
       await tap(find.byTooltip('Close widget gallery'));
       await tap(find.byTooltip('My tasks options'));
       await tap(find.text('Widget settings'));
@@ -1014,7 +1030,7 @@ void main() {
       expect(find.text('Archived rating'), findsNothing);
       await tap(find.text('Show less'));
       expect(find.text('Bravo'), findsNothing);
-      await tester.ensureVisible(find.text('Create custom analysis'));
+      await tester.ensureVisible(find.text('Create from scratch'));
       expect(find.text('or'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -1315,7 +1331,7 @@ void main() {
     }
 
     await tap(find.byTooltip('Customize Statistics'));
-    await tap(find.byTooltip('General panels'));
+    await tap(find.text('Add standard panel'));
     await tap(
       find.widgetWithText(
         CheckedPopupMenuItem<AnalyticsPanel>,
@@ -1327,7 +1343,7 @@ void main() {
     expect((await config.overview(false)).tiles, [layout.first, layout.last]);
     expect(await config.hiddenPanels(false), [layout[1]]);
     await tap(find.byTooltip('Customize Statistics'));
-    await tap(find.byTooltip('General panels'));
+    await tap(find.text('Add standard panel'));
     await tap(
       find.widgetWithText(
         CheckedPopupMenuItem<AnalyticsPanel>,

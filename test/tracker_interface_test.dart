@@ -444,7 +444,32 @@ void main() {
       expect(find.byTooltip('Drag to reorder'), findsNothing);
       await tap(tester, find.text('Show archived'));
       expect(find.text('No archived trackers.'), findsOneWidget);
-      await tap(tester, find.text('Show active'));
+      expect(card(0), findsOneWidget);
+      await tap(tester, find.text('Hide archived'));
+      await tap(tester, find.byTooltip('Customize Trackers'));
+      final handle = find.descendant(
+        of: card(1),
+        matching: find.byType(ReorderableDragStartListener),
+      );
+      final drag = await tester.startGesture(tester.getCenter(handle));
+      await drag.moveBy(const Offset(0, 20));
+      await tester.pump();
+      final distance = tester.getSize(card(0)).height;
+      for (var step = 0; step < 8; step++) {
+        await drag.moveBy(Offset(0, distance / 8));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Done'));
+      expect((await stored()).take(2), ['Tracker 0', 'Tracker 1']);
+      await openApp(tester, db);
+      await tap(tester, find.widgetWithText(ListTile, 'Trackers'));
+      expect(
+        tester.getTopLeft(card(0)).dy,
+        lessThan(tester.getTopLeft(card(1)).dy),
+      );
       expect(card(0), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

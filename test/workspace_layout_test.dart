@@ -88,6 +88,21 @@ void main() {
           settings ? 760 : OdinLayout.workspaceMaxWidth,
         );
         expect(find.byTooltip('Settings'), findsNothing);
+        if (!settings) {
+          expect(tester.widget<Container>(header).decoration, isNull);
+          expect(
+            tester.getRect(workspace).top - tester.getRect(header).bottom,
+            OdinLayout.gap / 2,
+          );
+        }
+        if (name == 'Statistics') {
+          final period = find.byKey(const ValueKey('Statistics period'));
+          expect(tester.getSize(period).width, OdinLayout.workspaceMaxWidth);
+          final headerTop = tester.getTopLeft(header);
+          await tester.drag(period, const Offset(0, -300));
+          await tester.pumpAndSettle();
+          expect(tester.getTopLeft(header), headerTop);
+        }
         if (name == 'Settings') {
           final appearance = find
               .ancestor(

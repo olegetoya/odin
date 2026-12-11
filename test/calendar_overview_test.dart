@@ -174,7 +174,32 @@ void main() {
       expect(icon(11, Icons.circle), findsOneWidget);
       await select(11);
       expect(find.text('Upcoming'), findsOneWidget);
-      expect(find.textContaining('Streak Freeze'), findsNothing);
+      final freeze = find.byTooltip('End Streak Freeze');
+      expect(find.text('Frozen'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('Calendar month')),
+          matching: freeze,
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(('Calendar trackers', dec(11)))),
+          matching: freeze,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Day actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select range'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply range'));
+      await tester.pumpAndSettle();
+      expect(find.text('Frozen'), findsOneWidget);
+      expect(find.text('Period overview'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear date range'));
+      await tester.pumpAndSettle();
 
       await trackers.endFreeze();
       await tester.pumpAndSettle();

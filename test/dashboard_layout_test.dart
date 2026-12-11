@@ -94,7 +94,7 @@ void main() {
     expect(await DashboardLayout.load(db), DashboardLayout.defaults());
     expect((await AnalyticsConfig(db).pins()).single.toJson(), pin.toJson());
     await tap(tester, find.byTooltip('Customize dashboard'));
-    await tap(tester, find.text('Add panel'));
+    await tap(tester, find.text('Add standard panel'));
     expect(find.text('Weekly planning'), findsNothing);
     await tap(tester, find.text('Task completion').last);
     await tap(tester, find.text('Cancel'));
@@ -322,7 +322,7 @@ void main() {
       await tap(tester, find.byTooltip('Customize Activity board'));
       await tap(tester, find.text('Hide panel'));
       expect(tile(DashboardPanel.activity), findsNothing);
-      await tap(tester, find.text('Add panel'));
+      await tap(tester, find.text('Add standard panel'));
       await tap(tester, find.text('Activity board').last);
       expect(tile(DashboardPanel.activity), findsOneWidget);
       final dragHandle = find.byTooltip('Drag Activity board to reorder');

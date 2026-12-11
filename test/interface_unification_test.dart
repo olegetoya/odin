@@ -6,7 +6,9 @@ import 'package:odin/app/layout.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/app/time_editor.dart';
 import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
+import 'package:odin/features/tasks/task_series.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
 final today = DateTime(2026, 8, 10);
@@ -62,6 +64,11 @@ void main() {
         );
         expect(tester.getRect(header).left, tester.getRect(workspace).left);
         expect(tester.getRect(header).right, tester.getRect(workspace).right);
+        expect(tester.widget<Container>(header).decoration, isNull);
+        expect(
+          tester.getRect(workspace).top - tester.getRect(header).bottom,
+          OdinLayout.gap / 2,
+        );
         expect(
           find.descendant(of: header, matching: find.text(destinations[index])),
           findsNothing,
@@ -89,8 +96,12 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      final repository = TaskRepository(db);
+      final repository = TaskRepository(db, clock: () => today);
       final trackers = TrackerRepository(db);
+      await repository.saveSeries(
+        RepeatRule(RepeatPattern.daily, DateTime(2026, 9), count: 2),
+        const TaskDraft('Future series'),
+      );
       Future<void> start() async {
         await tester.pumpWidget(
           OdinApp(
@@ -112,8 +123,19 @@ void main() {
       final date = find.descendant(of: table, matching: find.text('10'));
       await start();
       final size = tester.getSize(date);
+      expect(find.byTooltip('Month actions'), findsNothing);
+      final series = find.byTooltip('Repeating tasks');
+      await tap(tester, series);
+      expect(find.text('Future series'), findsOneWidget);
+      expect(find.byTooltip('Manage Future series'), findsOneWidget);
+      await tap(tester, find.text('Close'));
       await tap(tester, find.byTooltip('Customize Calendar'));
-      expect(find.byTooltip('Customize Month'), findsNothing);
+      await tap(tester, find.byTooltip('Customize Month'));
+      await tap(tester, find.text('Hide panel'));
+      expect(month, findsNothing);
+      await tap(tester, find.text('Add standard panel'));
+      await tap(tester, find.text('Month'));
+      expect(month, findsOneWidget);
       await tap(tester, find.byTooltip('Customize Tasks'));
       await tap(tester, find.text('Hide panel'));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -129,6 +151,12 @@ void main() {
       expect(tester.getSize(date), size);
       await start();
       expect(find.text('Tasks'), findsNothing);
+      await tap(tester, find.byTooltip('Customize Calendar'));
+      await tap(tester, find.byTooltip('Customize Month'));
+      await tap(tester, find.text('Hide panel'));
+      await tap(tester, find.text('Done'));
+      await start();
+      expect(month, findsNothing);
       await tap(tester, find.byTooltip('Customize Calendar'));
       await tap(tester, find.text('Reset to default'));
       await tap(tester, find.text('Done'));

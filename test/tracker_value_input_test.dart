@@ -221,6 +221,9 @@ void main() {
       expect(tester.widget<TextField>(hours).controller!.text, '01');
       await tap(hours);
       expect(tester.widget<TextField>(minutes).controller!.text, '05');
+      await tester.enterText(hours, '+1');
+      await tap(minutes);
+      expect(tester.widget<TextField>(hours).controller!.text, '+1');
       await tester.enterText(hours, '24');
       await tap(find.text('Save'));
       expect(find.text('Enter a valid time'), findsOneWidget);

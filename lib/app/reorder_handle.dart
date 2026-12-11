@@ -46,13 +46,16 @@ class _ReorderHandle extends StatelessWidget {
     final handle = SizedBox(
       width: 32,
       height: 48,
-      child: Center(
-        child: CustomPaint(
-          size: const Size.square(18),
-          painter: _GripVertical(
-            enabled
-                ? IconTheme.of(context).color ?? theme.colorScheme.onSurface
-                : theme.disabledColor,
+      child: ColoredBox(
+        color: Colors.transparent,
+        child: Center(
+          child: CustomPaint(
+            size: const Size.square(18),
+            painter: _GripVertical(
+              enabled
+                  ? IconTheme.of(context).color ?? theme.colorScheme.onSurface
+                  : theme.disabledColor,
+            ),
           ),
         ),
       ),
