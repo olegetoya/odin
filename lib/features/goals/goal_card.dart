@@ -101,38 +101,32 @@ class GoalCard extends StatelessWidget {
         spacing: 8,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: GoalProgressIndicator(
-                content: Text.rich(
+          GoalProgressIndicator(
+            content: Text.rich(
+              TextSpan(
+                children: [
                   TextSpan(
-                    children: [
-                      TextSpan(
-                        text: format(value),
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          color: color,
-                        ),
-                      ),
-                      TextSpan(
-                        text: ' / ${goal.upper ? '≤ ' : ''}${format(target)}',
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          color: secondary,
-                        ),
-                      ),
-                    ],
+                    text: format(value),
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      color: color,
+                    ),
                   ),
-                  semanticsLabel:
-                      '${format(value)}, target ${goal.upper ? 'at most ' : ''}${format(target)}',
-                ),
-                ratio: ratio,
-                label: progress,
-                color: color,
-                ring: goal.ring,
-                expected: pace == null ? null : pace.expected / target,
+                  TextSpan(
+                    text: ' / ${goal.upper ? '≤ ' : ''}${format(target)}',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: secondary,
+                    ),
+                  ),
+                ],
               ),
+              semanticsLabel:
+                  '${format(value)}, target ${goal.upper ? 'at most ' : ''}${format(target)}',
             ),
+            ratio: ratio,
+            label: progress,
+            color: color,
+            ring: goal.ring,
+            expected: pace == null ? null : pace.expected / target,
           ),
           Row(
             spacing: 5,
@@ -224,7 +218,7 @@ class GoalProgressIndicator extends StatelessWidget {
       final scale = MediaQuery.textScalerOf(context).scale(1);
       final fill = ratio?.clamp(0.0, 1.0) ?? 0.0;
       if (ring && label != null && box.maxWidth >= 148 * scale) {
-        final diameter = box.maxWidth >= 240 * scale ? 72.0 : 56.0;
+        final diameter = box.maxWidth >= 240 * scale ? 84.0 : 64.0;
         return Row(
           spacing: 12,
           children: [

@@ -10,6 +10,7 @@ const background = Color(0xff090b0d),
     border = Color(0xff252b30),
     secondary = Color(0xff8b949e),
     progressTrack = Color(0xff3d464f);
+const progressThickness = 4.0;
 const successColor = Color(0xff3fb950);
 const accents = {
   'Emerald': 0xff3fb950,
@@ -45,7 +46,12 @@ ThemeData obsidian(Color accent, bool comfortable) {
     scaffoldBackgroundColor: background,
     visualDensity: comfortable ? VisualDensity.standard : VisualDensity.compact,
     dividerColor: border,
+    sliderTheme: const SliderThemeData(
+      trackHeight: progressThickness,
+      trackShape: OdinSliderTrackShape(),
+    ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(
+      linearMinHeight: progressThickness,
       linearTrackColor: progressTrack,
     ),
     focusColor: primary.withValues(alpha: .25),
@@ -56,6 +62,37 @@ ThemeData obsidian(Color accent, bool comfortable) {
     inputDecorationTheme: const InputDecorationTheme(
       border: OutlineInputBorder(),
     ),
+  );
+}
+
+class OdinSliderTrackShape extends RoundedRectSliderTrackShape {
+  const OdinSliderTrackShape();
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+    double additionalActiveTrackHeight = 0,
+  }) => super.paint(
+    context,
+    offset,
+    parentBox: parentBox,
+    sliderTheme: sliderTheme,
+    enableAnimation: enableAnimation,
+    textDirection: textDirection,
+    thumbCenter: thumbCenter,
+    secondaryOffset: secondaryOffset,
+    isDiscrete: isDiscrete,
+    isEnabled: isEnabled,
+    additionalActiveTrackHeight: 0,
   );
 }
 

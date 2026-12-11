@@ -81,7 +81,7 @@ class _HabitLineState extends State<HabitLine> {
                   value: (progress.weekCount / progress.weekTarget)
                       .clamp(0, 1)
                       .toDouble(),
-                  minHeight: 4,
+                  minHeight: progressThickness,
                 ),
               ),
             ],

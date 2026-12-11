@@ -207,7 +207,10 @@ void main() {
         await tester.enterText(hours, '12');
         await tester.enterText(minutes, '60');
         await tap(tester, find.widgetWithText(FilledButton, 'OK'));
-        expect(find.text('Enter a valid time'), findsOneWidget);
+        expect(
+          find.textContaining('Minutes must be between 00 and 59.'),
+          findsOneWidget,
+        );
         await tester.enterText(minutes, '00');
         await tap(tester, find.text(period));
         tester.view.viewInsets = const FakeViewPadding(bottom: 320);

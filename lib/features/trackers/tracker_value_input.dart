@@ -486,8 +486,8 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     final draft = _dirty ? _parse().value as int? : value;
     return SliderTheme(
       data: theme.sliderTheme.copyWith(
-        trackHeight: 4,
-        trackShape: const RoundedRectSliderTrackShape(),
+        trackHeight: progressThickness,
+        trackShape: const OdinSliderTrackShape(),
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
         tickMarkShape: SliderTickMarkShape.noTickMark,
         inactiveTrackColor: progressTrack,

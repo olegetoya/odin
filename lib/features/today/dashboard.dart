@@ -47,7 +47,7 @@ class Summary extends StatelessWidget {
           else
             LinearProgressIndicator(
               value: completion,
-              minHeight: 4,
+              minHeight: progressThickness,
               semanticsLabel: title,
             ),
           Text(

@@ -215,22 +215,29 @@ void main() {
       expect(find.text('Choose time'), findsNothing);
       await tester.enterText(hours, '1');
       expect(tester.widget<TextField>(hours).focusNode!.hasFocus, isTrue);
-      expect(tester.widget<TextField>(hours).controller!.text, '1');
-      await tester.enterText(minutes, '5');
-      await tester.pumpAndSettle();
       expect(tester.widget<TextField>(hours).controller!.text, '01');
-      await tap(hours);
+      await tester.enterText(hours, '012');
+      expect(tester.widget<TextField>(hours).controller!.text, '12');
+      await tester.enterText(hours, '3');
+      await tester.enterText(hours, '030');
+      await tester.pump();
+      expect(tester.widget<TextField>(hours).controller!.text, '03');
+      expect(
+        find.textContaining('Hours must be between 00 and 23.'),
+        findsOneWidget,
+      );
+      await tester.enterText(minutes, '5');
       expect(tester.widget<TextField>(minutes).controller!.text, '05');
-      await tester.enterText(hours, '+1');
-      await tap(minutes);
-      expect(tester.widget<TextField>(hours).controller!.text, '+1');
+      await tester.enterText(minutes, '6');
+      await tester.enterText(minutes, '060');
+      await tester.pump();
+      expect(tester.widget<TextField>(minutes).controller!.text, '06');
+      expect(
+        find.textContaining('Minutes must be between 00 and 59.'),
+        findsOneWidget,
+      );
       await tester.enterText(hours, '123');
-      await tap(find.text('Save'));
-      expect(tester.widget<TextField>(hours).controller!.text, '123');
-      expect(find.text('Enter a valid time'), findsOneWidget);
-      await tester.enterText(hours, '24');
-      await tap(find.text('Save'));
-      expect(find.text('Enter a valid time'), findsOneWidget);
+      expect(tester.widget<TextField>(hours).controller!.text, '03');
       expect(await value(TrackerKind.time), 0);
       await tester.enterText(hours, '23');
       await tester.enterText(minutes, '59');

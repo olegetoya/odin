@@ -196,7 +196,7 @@ class _OverviewMetric extends StatelessWidget {
         else
           LinearProgressIndicator(
             value: progress,
-            minHeight: 4,
+            minHeight: progressThickness,
             semanticsLabel: label,
           ),
         if (detail != null)

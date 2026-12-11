@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'layout.dart';
@@ -36,44 +37,36 @@ class _TimeEditorState extends State<_TimeEditor> {
   final hourFocus = FocusNode();
   final minuteFocus = FocusNode();
   bool minuteMode = false;
-  bool validating = false;
+  bool invalidHour = false;
+  bool invalidMinute = false;
 
-  String _pad(int value) => value.toString().padLeft(2, '0');
+  late final hourInput = _ClockFieldInput(
+    minimum: use24 ? 0 : 1,
+    maximum: use24 ? 23 : 12,
+    onEdit: (value) => _typed(false, value),
+  );
+  late final minuteInput = _ClockFieldInput(
+    minimum: 0,
+    maximum: 59,
+    onEdit: (value) => _typed(true, value),
+  );
+
   String _hourText(int hour) =>
       _pad(use24 ? hour : (hour % 12 == 0 ? 12 : hour % 12));
-
-  int? get _hour {
-    final value = _readDigits(hours);
-    if (value == null || value < (use24 ? 0 : 1) || value > (use24 ? 23 : 12)) {
-      return null;
-    }
-    return use24 ? value : value % 12 + (time.period == DayPeriod.pm ? 12 : 0);
-  }
-
-  int? get _minute {
-    final value = _readDigits(minutes);
-    return value != null && value >= 0 && value <= 59 ? value : null;
-  }
-
-  static final _digits = RegExp(r'^[0-9]{1,2}$');
-  int? _readDigits(TextEditingController field) =>
-      _digits.hasMatch(field.text) ? int.parse(field.text) : null;
 
   @override
   void initState() {
     super.initState();
     hourFocus.addListener(() {
       if (hourFocus.hasFocus) {
+        hourInput.reset();
         _selectField(false);
-      } else {
-        _normalize(false);
       }
     });
     minuteFocus.addListener(() {
       if (minuteFocus.hasFocus) {
+        minuteInput.reset();
         _selectField(true);
-      } else {
-        _normalize(true);
       }
     });
   }
@@ -88,58 +81,50 @@ class _TimeEditorState extends State<_TimeEditor> {
   }
 
   void _selectField(bool minute) {
-    if (minuteMode == minute) return;
-    _normalize(minuteMode);
-    setState(() => minuteMode = minute);
+    if (minuteMode != minute) setState(() => minuteMode = minute);
   }
 
-  void _normalize(bool minute) {
-    final controller = minute ? minutes : hours;
-    final value = minute ? _minute : _hour;
-    if (value == null) return;
-    final text = minute ? _pad(value) : _hourText(value);
-    if (controller.text != text) controller.text = text;
-  }
-
-  void _typed(bool minute) => setState(() {
-    minuteMode = minute;
+  void _typed(bool minute, int? value) => setState(() {
     if (minute) {
-      if (_minute case final value?) time = time.replacing(minute: value);
+      invalidMinute = value == null;
+      if (value != null) time = time.replacing(minute: value);
     } else {
-      if (_hour case final value?) time = time.replacing(hour: value);
+      invalidHour = value == null;
+      if (value != null) {
+        final hour = use24
+            ? value
+            : value % 12 + (time.period == DayPeriod.pm ? 12 : 0);
+        time = time.replacing(hour: hour);
+      }
     }
+    if (value != null) minuteMode = minute;
   });
 
   void _choose(int value, {required bool advance}) => setState(() {
     if (minuteMode) {
       time = time.replacing(minute: value);
+      minuteInput.reset();
+      invalidMinute = false;
       minutes.text = _pad(value);
     } else {
       final hour = use24
           ? value
           : value + (time.period == DayPeriod.pm ? 12 : 0);
       time = time.replacing(hour: hour);
+      hourInput.reset();
+      invalidHour = false;
       hours.text = _hourText(hour);
       if (advance) minuteMode = true;
     }
   });
 
   void _confirm() {
-    _normalize(false);
-    _normalize(true);
-    final hour = _hour;
-    final minute = _minute;
-    if (hour == null || minute == null) {
-      setState(() => validating = true);
-      (hour == null ? hourFocus : minuteFocus).requestFocus();
-      return;
-    }
-    Navigator.pop(context, (time: TimeOfDay(hour: hour, minute: minute)));
+    if (invalidHour || invalidMinute) return;
+    Navigator.pop(context, (time: time));
   }
 
   Widget _field(bool minute, String label) {
     final selected = minuteMode == minute;
-    final invalid = minute ? _minute == null : _hour == null;
     final scheme = Theme.of(context).colorScheme;
     return TextField(
       key: ValueKey(minute ? 'time-minute-input' : 'time-hour-input'),
@@ -150,14 +135,13 @@ class _TimeEditorState extends State<_TimeEditor> {
       selectAllOnFocus: true,
       textInputAction: minute ? TextInputAction.done : TextInputAction.next,
       onTap: () => _selectField(minute),
-      onChanged: (_) => _typed(minute),
+      inputFormatters: [minute ? minuteInput : hourInput],
       onSubmitted: (_) => minute ? _confirm() : minuteFocus.requestFocus(),
       style: Theme.of(context).textTheme.headlineSmall,
       decoration: InputDecoration(
         labelText: label,
         filled: selected,
         fillColor: scheme.primary.withValues(alpha: .13),
-        error: validating && invalid ? const SizedBox.shrink() : null,
         contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
       ),
     );
@@ -177,6 +161,26 @@ class _TimeEditorState extends State<_TimeEditor> {
             const Text(':'),
             Expanded(child: _field(true, local.timePickerMinuteLabel)),
           ],
+        ),
+        Semantics(
+          liveRegion: true,
+          child: SizedBox(
+            height: 2 * MediaQuery.textScalerOf(context).scale(14),
+            child: Text(
+              [
+                if (invalidHour)
+                  use24
+                      ? 'Hours must be between 00 and 23.'
+                      : 'Hours must be between 01 and 12.',
+                if (invalidMinute) 'Minutes must be between 00 and 59.',
+              ].join('\n'),
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.15,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
         ),
         if (!use24)
           SegmentedButton<DayPeriod>(
@@ -198,11 +202,6 @@ class _TimeEditorState extends State<_TimeEditor> {
                     time.hour % 12 + (periods.single == DayPeriod.pm ? 12 : 0),
               );
             }),
-          ),
-        if (validating && (_hour == null || _minute == null))
-          Text(
-            local.invalidTimeLabel,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
       ],
     );
@@ -285,6 +284,87 @@ class _TimeEditorState extends State<_TimeEditor> {
           ),
         ),
       ),
+    );
+  }
+}
+
+String _pad(int value) => value.toString().padLeft(2, '0');
+
+class _ClockFieldInput extends TextInputFormatter {
+  _ClockFieldInput({
+    required this.minimum,
+    required this.maximum,
+    required this.onEdit,
+  });
+
+  final int minimum, maximum;
+  final void Function(int?) onEdit;
+
+  // The actual edit can contain zero, one or two digits. The field always
+  // displays a valid two-digit value, so its prefix may be presentation only.
+  int _padding = 0;
+  static final _digits = RegExp(r'^[0-9]{0,2}$');
+
+  void reset() => _padding = 0;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final old = oldValue.text;
+    final next = newValue.text;
+    if (old == next) return newValue;
+
+    final selection = oldValue.selection;
+    final caret = newValue.selection.extentOffset;
+    var start = 0;
+    var end = old.length;
+    final selected = selection.isValid && !selection.isCollapsed;
+    if (!selected ||
+        !next.startsWith(old.substring(0, selection.start)) ||
+        !next.endsWith(old.substring(selection.end))) {
+      // Prefer the unchanged suffix after the new caret. This distinguishes
+      // Delete and Backspace even when both displayed digits are identical.
+      var suffix = 0;
+      final trailing = next.length - (caret < 0 ? next.length : caret);
+      while (suffix < trailing &&
+          suffix < old.length &&
+          next[next.length - 1 - suffix] == old[old.length - 1 - suffix]) {
+        suffix++;
+      }
+      end -= suffix;
+      while (start < end &&
+          start < next.length - suffix &&
+          old[start] == next[start]) {
+        start++;
+      }
+    } else {
+      start = selection.start;
+      end = selection.end;
+    }
+
+    final inserted = next.substring(start, next.length - (old.length - end));
+    final digits =
+        old.substring(0, start).replaceRange(0, math.min(start, _padding), '') +
+        inserted +
+        old.substring(math.max(end, _padding));
+    final parsed = _digits.hasMatch(digits) ? int.tryParse(digits) : null;
+    final deletion = inserted.isEmpty && old.length > next.length;
+    final empty = digits.isEmpty || (deletion && parsed == 0 && minimum == 1);
+    final value = empty ? minimum : parsed;
+    if (value == null || value < minimum || value > maximum) {
+      onEdit(null);
+      return oldValue;
+    }
+
+    final logicalCaret = math.max(0, start - _padding) + inserted.length;
+    _padding = empty ? 2 : 2 - digits.length;
+    final offset = empty ? 2 : _padding + logicalCaret;
+    onEdit(value);
+    return TextEditingValue(
+      text: _pad(value),
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }

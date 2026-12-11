@@ -1400,8 +1400,7 @@ class _InsightsPageState extends State<InsightsPage> {
                       Text(percent(rate), style: TextStyle(color: accent)),
                     ],
                   ),
-                  if (rate != null)
-                    LinearProgressIndicator(value: rate, minHeight: 5),
+                  if (rate != null) LinearProgressIndicator(value: rate),
                 ],
               );
             },
