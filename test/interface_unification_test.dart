@@ -59,8 +59,8 @@ void main() {
         expect(tune, findsOneWidget);
         expect(settings, findsOneWidget);
         expect(
-          tester.getRect(tune).right,
-          lessThan(tester.getRect(settings).left),
+          tester.getRect(settings).right,
+          lessThan(tester.getRect(tune).left),
         );
         expect(tester.getRect(header).left, tester.getRect(workspace).left);
         expect(tester.getRect(header).right, tester.getRect(workspace).right);
@@ -77,8 +77,8 @@ void main() {
           final leading = find.text(label);
           expect(leading, findsOneWidget);
           expect(
-            tester.getRect(leading).right,
-            lessThan(tester.getRect(tune).left),
+            tester.getRect(leading).left,
+            greaterThan(tester.getRect(tune).right),
           );
         }
       }
@@ -215,7 +215,7 @@ void main() {
         await tester.enterText(hours, '11');
         await tester.enterText(hours, '12');
         await tester.enterText(minutes, '60');
-        await tap(tester, find.widgetWithText(FilledButton, 'OK'));
+        await tester.pump();
         expect(
           find.textContaining('Minutes must be between 00 and 59.'),
           findsOneWidget,

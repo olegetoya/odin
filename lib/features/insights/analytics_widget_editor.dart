@@ -35,6 +35,7 @@ Future<WidgetEdit?> editAnalyticsWidget(
   bool fromToday = false,
   bool fixedPresetCalculation = true,
   bool directPin = false,
+  Future<void> Function(WidgetEdit)? persist,
 }) => showDialog<WidgetEdit>(
   context: context,
   builder: (context) => _WidgetEditor(
@@ -50,6 +51,7 @@ Future<WidgetEdit?> editAnalyticsWidget(
     fromToday,
     fixedPresetCalculation,
     directPin,
+    persist,
   ),
 );
 
@@ -67,6 +69,7 @@ class _WidgetEditor extends StatefulWidget {
     this.fromToday,
     this.fixedPresetCalculation,
     this.directPin,
+    this.persist,
   );
   final Statistics stats;
   final DateSpan follow;
@@ -80,12 +83,14 @@ class _WidgetEditor extends StatefulWidget {
   final bool fromToday;
   final bool fixedPresetCalculation;
   final bool directPin;
+  final Future<void> Function(WidgetEdit)? persist;
 
   @override
   State<_WidgetEditor> createState() => _WidgetEditorState();
 }
 
-class _WidgetEditorState extends State<_WidgetEditor> {
+class _WidgetEditorState extends State<_WidgetEditor>
+    with EditorSubmission<_WidgetEditor> {
   late final sources = [
     for (final item in GeneralSource.values)
       if (originalSource == item.id ||
@@ -484,26 +489,18 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             percentChange: comparison && percentChange,
           );
 
-      final preview = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          const Text('Live preview'),
-          if (editable)
-            AnalyticsWidgetCard(
+      final preview = editable
+          ? AnalyticsWidgetCard(
               definition(previewId),
               widget.stats,
               definition(previewId).resolve(widget.stats, widget.follow),
               effectivePeriod,
             )
-          else
-            Text(
+          : Text(
               comparison
                   ? 'Select at least one source.'
                   : 'Choose an available data source.',
-            ),
-        ],
-      );
+            );
       final fields = Column(
         spacing: 12,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -803,18 +800,23 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             : 'New widget',
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,
-        content: analyticsEditorContent(wide, fields, preview),
+        content: OdinLayout.windows
+            ? analyticsEditorContent(wide, fields, preview)
+            : fields,
+        mobilePreview: OdinLayout.windows ? null : preview,
+        saving: submitting,
+        saveError: submissionError,
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: submitting ? null : () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: !valid
+            onPressed: !valid || submitting
                 ? null
                 : () {
                     final saved = definition(widget.existing?.id);
-                    Navigator.pop(context, (
+                    submitEdit<WidgetEdit>((
                       definition: saved,
                       pin: alsoPin ? _pin(saved) : null,
                       placement:
@@ -827,7 +829,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                                   widget.existing?.period != null,
                             )
                           : null,
-                    ));
+                    ), widget.persist);
                   },
             child: Text(label),
           ),
@@ -943,20 +945,114 @@ String _trackerSourceLabel(Tracker tracker) => tracker.archived == null
     ? tracker.kind.label
     : '${tracker.kind.label} · Archived';
 
-Widget analyticsEditorContent(bool wide, Widget fields, Widget preview) => wide
-    ? Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 20,
-        children: [
-          Expanded(flex: 4, child: fields),
-          Expanded(flex: 6, child: preview),
-        ],
-      )
-    : Column(
-        spacing: 20,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: OdinLayout.windows ? [fields, preview] : [preview, fields],
-      );
+Widget analyticsEditorContent(bool wide, Widget fields, Widget preview) {
+  final labeledPreview = Column(
+    spacing: 8,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [const Text('Live preview'), preview],
+  );
+  return wide
+      ? Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 20,
+          children: [
+            Expanded(flex: 4, child: fields),
+            Expanded(flex: 6, child: labeledPreview),
+          ],
+        )
+      : Column(
+          spacing: 20,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [fields, labeledPreview],
+        );
+}
+
+class _MobilePreview extends StatefulWidget {
+  const _MobilePreview(this.card, {required this.keyboard});
+  final Widget card;
+  final bool keyboard;
+
+  @override
+  State<_MobilePreview> createState() => _MobilePreviewState();
+}
+
+class _MobilePreviewState extends State<_MobilePreview> {
+  bool preferredExpanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    final canExpand = !widget.keyboard && height >= 450;
+    final expanded = canExpand && preferredExpanded;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 1, color: border),
+        Semantics(
+          expanded: expanded,
+          child: InkWell(
+            onTap: canExpand
+                ? () => setState(() => preferredExpanded = !preferredExpanded)
+                : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Live preview',
+                      style: TextStyle(color: secondary),
+                    ),
+                  ),
+                  Icon(
+                    expanded ? Icons.expand_less : Icons.expand_more,
+                    color: secondary,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (expanded)
+          SizedBox(
+            key: const ValueKey('editor-preview-viewport'),
+            height: (height * .32).clamp(144.0, 248.0),
+            child: SingleChildScrollView(primary: false, child: widget.card),
+          ),
+      ],
+    );
+  }
+}
+
+mixin EditorSubmission<W extends StatefulWidget> on State<W> {
+  bool submitting = false;
+  String? submissionError;
+
+  Future<void> submitEdit<T>(T edit, Future<void> Function(T)? persist) async {
+    if (persist == null) {
+      Navigator.pop(context, edit);
+      return;
+    }
+    if (submitting) return;
+    setState(() {
+      submitting = true;
+      submissionError = null;
+    });
+    try {
+      await persist(edit);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          submitting = false;
+          submissionError = 'Could not save your changes. Try again.';
+        });
+      }
+      return;
+    }
+    if (mounted) Navigator.pop(context, edit);
+  }
+}
 
 class AnalyticsDialog extends StatelessWidget {
   const AnalyticsDialog({
@@ -965,6 +1061,9 @@ class AnalyticsDialog extends StatelessWidget {
     required this.content,
     required this.actions,
     this.fullscreen = false,
+    this.mobilePreview,
+    this.saving = false,
+    this.saveError,
     super.key,
   });
 
@@ -973,6 +1072,9 @@ class AnalyticsDialog extends StatelessWidget {
   final Widget content;
   final List<Widget> actions;
   final bool fullscreen;
+  final Widget? mobilePreview;
+  final bool saving;
+  final String? saveError;
 
   @override
   Widget build(BuildContext context) {
@@ -994,7 +1096,7 @@ class AnalyticsDialog extends StatelessWidget {
               IconButton(
                 tooltip: 'Close',
                 icon: const Icon(Icons.close),
-                onPressed: () => Navigator.pop(context),
+                onPressed: saving ? null : () => Navigator.pop(context),
               ),
             ],
           ),
@@ -1002,11 +1104,24 @@ class AnalyticsDialog extends StatelessWidget {
             fit: fullscreen ? FlexFit.tight : FlexFit.loose,
             child: SingleChildScrollView(
               padding: const EdgeInsets.only(top: 5),
-              child: content,
+              child: IgnorePointer(ignoring: saving, child: content),
             ),
           ),
+          if (saveError case final error?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (mobilePreview case final preview?)
+            _MobilePreview(
+              preview,
+              keyboard: MediaQuery.viewInsetsOf(context).bottom > 0,
+            ),
           if (actions.isNotEmpty) ...[
-            const Divider(height: 1, color: border),
+            if (mobilePreview == null) const Divider(height: 1, color: border),
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 8,
@@ -1018,15 +1133,21 @@ class AnalyticsDialog extends StatelessWidget {
       ),
     );
     if (fullscreen) {
-      return Dialog.fullscreen(child: SafeArea(child: body));
+      return PopScope(
+        canPop: !saving,
+        child: Dialog.fullscreen(child: SafeArea(child: body)),
+      );
     }
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: border),
+    return PopScope(
+      canPop: !saving,
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: border),
+        ),
+        child: SizedBox(width: width, child: body),
       ),
-      child: SizedBox(width: width, child: body),
     );
   }
 }

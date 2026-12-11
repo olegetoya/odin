@@ -132,7 +132,7 @@ void main() {
         TrackerKind.duration,
         find.byType(TextField),
       );
-      expect(tester.widget<TextField>(durationField).controller!.text, '2:05');
+      expect(tester.widget<TextField>(durationField).controller!.text, '02:05');
       expect(
         tester.getRect(durationField).bottom,
         lessThan(tester.getRect(duration).top),
@@ -216,8 +216,8 @@ void main() {
       await openApp(tester, db);
       expect(find.text('ODIN'), findsNothing);
       expect(
-        tester.getCenter(find.byTooltip('Customize dashboard')).dx,
-        lessThan(tester.getCenter(find.byTooltip('Settings')).dx),
+        tester.getCenter(find.byTooltip('Settings')).dx,
+        lessThan(tester.getCenter(find.byTooltip('Customize dashboard')).dx),
       );
       await tap(tester, find.byTooltip('Settings'));
       await tap(tester, find.byTooltip('Back to Today'));

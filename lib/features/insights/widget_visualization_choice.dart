@@ -30,8 +30,9 @@ class WidgetVisualizationChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = onTap == null
-        ? secondary.withValues(alpha: .55)
+    final disabled = onTap == null;
+    final accent = disabled
+        ? Color.lerp(background, secondary, .40)!
         : Theme.of(context).colorScheme.primary;
     return Tooltip(
       message: onTap == null
@@ -39,6 +40,7 @@ class WidgetVisualizationChoice extends StatelessWidget {
           : view.hint,
       child: Semantics(
         selected: selected,
+        enabled: !disabled,
         child: OutlinedButton(
           onPressed: onTap,
           style: OutlinedButton.styleFrom(
@@ -49,10 +51,18 @@ class WidgetVisualizationChoice extends StatelessWidget {
             foregroundColor: selected
                 ? accent
                 : Theme.of(context).colorScheme.onSurface,
+            disabledForegroundColor: accent,
+            disabledBackgroundColor: Color.lerp(background, raised, .55),
             backgroundColor: selected
                 ? Color.alphaBlend(accent.withValues(alpha: .12), raised)
                 : raised,
-            side: BorderSide(color: selected ? accent : border),
+            side: BorderSide(
+              color: disabled
+                  ? Color.lerp(background, border, .55)!
+                  : selected
+                  ? accent
+                  : border,
+            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -73,7 +83,9 @@ class WidgetVisualizationChoice extends StatelessWidget {
                             ),
                           ),
                         )
-                      : CustomPaint(painter: _Schematic(view, accent)),
+                      : CustomPaint(
+                          painter: _Schematic(view, accent, disabled),
+                        ),
                 ),
               ),
               Container(
@@ -96,9 +108,10 @@ class WidgetVisualizationChoice extends StatelessWidget {
 }
 
 class _Schematic extends CustomPainter {
-  const _Schematic(this.view, this.accent);
+  const _Schematic(this.view, this.accent, this.disabled);
   final WidgetView view;
   final Color accent;
+  final bool disabled;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -120,7 +133,7 @@ class _Schematic extends CustomPainter {
         canvas.drawLine(
           Offset(0, height - 1),
           Offset(width, height - 1),
-          Paint()..color = border,
+          Paint()..color = disabled ? accent.withValues(alpha: .25) : border,
         );
         canvas.drawPath(
           path,
@@ -183,7 +196,7 @@ class _Schematic extends CustomPainter {
                 ),
                 const Radius.circular(1),
               ),
-              paint..color = column == 1 ? accent : secondary,
+              paint..color = column == 1 || disabled ? accent : secondary,
             );
           }
         }
@@ -215,5 +228,7 @@ class _Schematic extends CustomPainter {
 
   @override
   bool shouldRepaint(_Schematic oldDelegate) =>
-      view != oldDelegate.view || accent != oldDelegate.accent;
+      view != oldDelegate.view ||
+      accent != oldDelegate.accent ||
+      disabled != oldDelegate.disabled;
 }

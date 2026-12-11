@@ -910,10 +910,26 @@ void main() {
       await tester.enterText(title, 'My tasks');
       final pinToggle = find.widgetWithText(CheckboxListTile, 'Pin to Today');
       await tap(pinToggle);
+      await db.customStatement("""
+        CREATE TRIGGER reject_widget_creation
+          BEFORE INSERT ON analytics_preferences
+          WHEN NEW.name = 'widget.definitions'
+          BEGIN SELECT RAISE(ABORT, 'definition failed'); END
+        """);
       await tap(find.widgetWithText(FilledButton, 'Create'));
       final config = AnalyticsConfig(db);
+      expect(
+        find.text('Could not save your changes. Try again.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextField>(title).controller!.text, 'My tasks');
+      expect(await config.definitions(), isEmpty);
+      expect(await config.pins(), isEmpty);
+      await db.customStatement('DROP TRIGGER reject_widget_creation');
+      await tap(find.widgetWithText(FilledButton, 'Create'));
       expect(await config.pins(), hasLength(1));
-      await tap(find.byTooltip('Close widget gallery'));
+      expect(find.byTooltip('Close widget gallery'), findsNothing);
+      expect(find.text('Widget created'), findsOneWidget);
       await tap(find.byTooltip('My tasks options'));
       expect(find.text('Unpin from Today'), findsOneWidget);
       await tap(find.text('Edit widget'));
@@ -1190,11 +1206,11 @@ void main() {
     expect(find.text('Add widget'), findsOneWidget);
     await openTrackerTemplates();
     await tap(action('Add Total duration'));
-    expect(action('Remove from Statistics'), findsOneWidget);
+    expect(find.byTooltip('Close widget gallery'), findsNothing);
+    await openTrackerTemplates();
     await tap(action('Add Duration over time'));
-    expect(action('Remove from Statistics'), findsNWidgets(2));
+    expect(find.byTooltip('Close widget gallery'), findsNothing);
     expect(await config.definitions(), isEmpty);
-    await tap(find.byTooltip('Close widget gallery'));
     await tap(find.text('Cancel'));
     expect(await config.placements(false), isEmpty);
 
@@ -1207,15 +1223,16 @@ void main() {
     await openTrackerTemplates();
     await tap(action('Add Total duration'));
     expect(
-      find.text('Could not save widget changes. Try again.'),
+      find.text('Could not save your changes. Try again.'),
       findsOneWidget,
     );
     expect(action('Remove from Statistics'), findsNothing);
     expect(await config.definitions(), isEmpty);
     await db.customStatement('DROP TRIGGER reject_widget_placement');
     await tap(action('Add Total duration'));
-    expect(action('Remove from Statistics'), findsOneWidget);
+    expect(find.byTooltip('Close widget gallery'), findsNothing);
     final firstPreset = (await config.definitions()).single;
+    await openTrackerTemplates();
     await tap(action('Remove from Statistics'));
     expect(await config.placements(false), isEmpty);
     expect(await config.definitions(), isEmpty);
@@ -1225,7 +1242,7 @@ void main() {
     await tap(find.byTooltip('Customize Statistics'));
     await openTrackerTemplates();
     await tap(action('Add Duration over time'));
-    await tap(find.byTooltip('Close widget gallery'));
+    expect(find.byTooltip('Close widget gallery'), findsNothing);
     await tap(find.text('Done'));
     expect(await config.definitions(), hasLength(2));
     expect(await config.placements(false), hasLength(2));
@@ -1250,6 +1267,9 @@ void main() {
     await tap(action('Add Total duration'));
     expect((await config.placements(false)).first.id, saved.id);
     expect((await config.placements(false)).first.hidden, isFalse);
+    expect(await config.definitions(), hasLength(2));
+    await tap(find.text('Undo'));
+    expect((await config.placements(false)).first.hidden, isTrue);
     expect(await config.definitions(), hasLength(2));
     expect(tester.takeException(), isNull);
   });

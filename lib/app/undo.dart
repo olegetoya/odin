@@ -13,7 +13,30 @@ Future<void> runChange(
   UndoFeedback? undo,
 }) => saveChange(ScaffoldMessenger.of(context), change, undo: undo);
 
+typedef CreationUndo = Future<bool> Function();
+
+Future<void> offerCreationUndo(
+  BuildContext context,
+  String message,
+  CreationUndo undo,
+) => runChange(
+  context,
+  () async => message,
+  undo: (message: message, restore: (_) => undo()),
+);
+
 final _offers = Expando<_UndoOffer>();
+final _pageRevisions = Expando<int>();
+
+void dismissPageUndo(ScaffoldMessengerState? messenger) {
+  if (messenger == null) return;
+  _pageRevisions[messenger] = (_pageRevisions[messenger] ?? 0) + 1;
+  final offer = _offers[messenger];
+  if (offer?.active == true) {
+    offer!.cancel();
+    messenger.removeCurrentSnackBar();
+  }
+}
 
 class _UndoOffer {
   final elapsed = Stopwatch()..start();
@@ -60,9 +83,15 @@ Future<void> saveChange(
   Future<String?> Function() change, {
   UndoFeedback? undo,
 }) async {
+  final page = _pageRevisions[messenger];
   try {
     final operation = await change();
-    if (!messenger.mounted || operation == null || undo == null) return;
+    if (!messenger.mounted ||
+        operation == null ||
+        undo == null ||
+        _pageRevisions[messenger] != page) {
+      return;
+    }
     _offers[messenger]?.cancel();
     messenger.clearSnackBars();
     messenger.removeCurrentSnackBar();

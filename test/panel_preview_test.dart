@@ -1,9 +1,94 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/layout.dart';
 import 'package:odin/app/panel_preview.dart';
+import 'package:odin/app/sticky_disclosure.dart';
 
 void main() {
+  testWidgets('Expanded footer is local and returns to its natural position', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final viewport = find.byKey(const ValueKey('test viewport'));
+    var expanded = true;
+    var presses = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 400,
+              height: 300,
+              child: SingleChildScrollView(
+                key: const ValueKey('test viewport'),
+                controller: scroll,
+                child: StatefulBuilder(
+                  builder: (context, update) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 180),
+                      if (expanded)
+                        StickyDisclosure(
+                          collapse: () => update(() => expanded = false),
+                          body: Column(
+                            children: [
+                              for (var index = 0; index < 20; index++)
+                                SizedBox(
+                                  height: 45,
+                                  width: double.infinity,
+                                  child: TextButton(
+                                    onPressed: () => presses++,
+                                    child: Text('Row $index'),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          footer: (collapse) => TextButton(
+                            onPressed: collapse,
+                            child: const Text('Show less'),
+                          ),
+                        )
+                      else
+                        const SizedBox(
+                          height: 60,
+                          child: Text('Collapsed panel'),
+                        ),
+                      const SizedBox(height: 600),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final footer = find.widgetWithText(TextButton, 'Show less');
+    scroll.jumpTo(310);
+    await tester.pump();
+    expect(footer, findsOneWidget);
+    expect(tester.getBottomLeft(footer).dy, tester.getBottomLeft(viewport).dy);
+    await tester.tapAt(const Offset(20, 230));
+    expect(presses, 1);
+    scroll.jumpTo(980);
+    await tester.pump();
+    expect(
+      tester.getBottomLeft(footer).dy,
+      lessThan(tester.getBottomLeft(viewport).dy),
+    );
+    scroll.jumpTo(1140);
+    await tester.pump();
+    expect(footer.hitTestable(), findsNothing);
+    scroll.jumpTo(760);
+    await tester.pump();
+    await tester.tap(footer);
+    await tester.pumpAndSettle();
+    expect(find.text('Collapsed panel').hitTestable(), findsOneWidget);
+    expect(scroll.offset, 180);
+  });
+
   testWidgets(
     'Either column fills through whole date groups at a fixed height',
     (tester) async {

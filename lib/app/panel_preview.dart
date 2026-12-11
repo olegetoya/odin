@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'layout.dart';
+import 'sticky_disclosure.dart';
 
 /// Measures the collapsed rows at their real width. The pair supplies the
 /// shared height on its second layout pass.
@@ -26,9 +27,9 @@ class PanelPreview extends StatelessWidget {
   final int? expandedRows;
   final Widget? morePage;
 
-  Widget footer(int count) => TextButton(
+  Widget footer(int count, {VoidCallback? onPressed}) => TextButton(
     key: ValueKey((label, expanded)),
-    onPressed: toggle,
+    onPressed: onPressed ?? toggle,
     child: Text(expanded ? 'Show less' : '$count more'),
   );
 
@@ -57,8 +58,21 @@ class PanelPreview extends StatelessWidget {
     final base = rows.length.clamp(0, OdinLayout.todayLimit);
     if (!OdinLayout.windows || expanded || rows.length <= base) {
       final count = expanded ? expandedRows ?? rows.length : base;
+      final body = content(count);
+      if (expanded && rows.length > base) {
+        return StickyDisclosure(
+          body: body,
+          collapse: toggle,
+          footer: (collapse) => Align(
+            alignment: OdinLayout.windows
+                ? Alignment.center
+                : AlignmentDirectional.centerStart,
+            child: footer(rows.length - count, onPressed: collapse),
+          ),
+        );
+      }
       return place(
-        content(count),
+        body,
         rows.length > base ? footer(rows.length - count) : null,
       );
     }

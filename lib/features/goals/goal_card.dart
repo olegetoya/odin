@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../insights/analytics_panels.dart' show spanLabel;
@@ -56,6 +58,40 @@ class GoalCard extends StatelessWidget {
     final progress = ratio == null
         ? (value == null ? 'N/A' : null)
         : '${shortNumber(ratio * 100)}%${goal.upper ? ' used' : ''}';
+    final status = achieved && goal.achievedAt != null
+        ? '${result.status.label} \u00b7 ${local.formatMediumDate(goal.achievedAt!)}'
+        : result.status.label;
+    final dateStyle = theme.textTheme.bodyMedium?.copyWith(fontSize: 12);
+    final dateLayout = TextPainter(
+      text: TextSpan(text: dates, style: dateStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final upperClearance = 14 + dateLayout.height;
+    final dateWidth =
+        dateLayout.width +
+        (actions != null
+            ? 0
+            : 10 +
+                  TextPainter.computeWidth(
+                    text: TextSpan(
+                      text: result.title,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    textDirection: Directionality.of(context),
+                    textScaler: MediaQuery.textScalerOf(context),
+                  ));
+    dateLayout.dispose();
+    final statusWidth =
+        TextPainter.computeWidth(
+          text: TextSpan(text: status, style: theme.textTheme.bodyMedium),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        ) +
+        (achieved ? 21 : 0);
     return Panel(
       result.title,
       Column(
@@ -87,6 +123,8 @@ class GoalCard extends StatelessWidget {
             label: progress,
             color: color,
             ring: goal.ring,
+            sideContentWidth: math.max(dateWidth, statusWidth),
+            upperClearance: upperClearance,
           ),
           Row(
             spacing: 5,
@@ -98,12 +136,7 @@ class GoalCard extends StatelessWidget {
                   color: successColor,
                 ),
               Flexible(
-                child: Text(
-                  achieved && goal.achievedAt != null
-                      ? '${result.status.label} \u00b7 ${local.formatMediumDate(goal.achievedAt!)}'
-                      : result.status.label,
-                  style: TextStyle(color: color),
-                ),
+                child: Text(status, style: TextStyle(color: color)),
               ),
             ],
           ),
@@ -132,6 +165,8 @@ class GoalProgressIndicator extends StatelessWidget {
     required this.label,
     required this.color,
     required this.ring,
+    required this.sideContentWidth,
+    required this.upperClearance,
     super.key,
   });
 
@@ -140,65 +175,107 @@ class GoalProgressIndicator extends StatelessWidget {
   final String? label;
   final Color color;
   final bool ring;
+  final double sideContentWidth, upperClearance;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final scale = MediaQuery.textScalerOf(context).scale(1);
       final fill = ratio?.clamp(0.0, 1.0) ?? 0.0;
-      if (ring && label != null && box.maxWidth >= 148 * scale) {
-        final diameter = box.maxWidth >= 240 * scale ? 84.0 : 64.0;
-        return Row(
-          spacing: 12,
-          children: [
-            Expanded(child: content),
-            SizedBox.square(
-              dimension: diameter,
-              child: Stack(
-                alignment: Alignment.center,
-                fit: StackFit.expand,
-                children: [
-                  CircularProgressIndicator(
-                    value: fill,
-                    backgroundColor: border,
-                    color: color,
-                    strokeWidth: 4,
-                    semanticsLabel: 'Goal progress',
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(9),
-                    child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          label!,
-                          style: TextStyle(
-                            color: color,
-                            fontWeight: FontWeight.w600,
+      const maxDiameter = 88.0;
+      const inset = 10.0;
+      final diameterLimit = math.min(
+        maxDiameter,
+        math.min(
+          box.maxWidth * .31,
+          box.maxWidth - sideContentWidth - inset - 12,
+        ),
+      );
+      final showRing =
+          ring &&
+          label != null &&
+          box.maxWidth >= 148 * scale &&
+          diameterLimit >= 48;
+      final valueRow = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Expanded(child: content),
+          if (showRing)
+            SizedBox(width: diameterLimit + inset)
+          else if (label != null)
+            Text(label!, style: TextStyle(color: color)),
+        ],
+      );
+      final row = showRing
+          ? Stack(
+              clipBehavior: Clip.none,
+              children: [
+                valueRow,
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: LayoutBuilder(
+                      builder: (context, rowBox) {
+                        // The header gap and date line clear the menu.
+                        // The bar slot, status row and card inset clear the bottom.
+                        final diameter = math.min(
+                          diameterLimit,
+                          rowBox.maxHeight +
+                              2 * math.min(upperClearance - 2, 28),
+                        );
+                        return Padding(
+                          padding: const EdgeInsetsDirectional.only(end: inset),
+                          child: OverflowBox(
+                            alignment: AlignmentDirectional.centerEnd,
+                            minWidth: diameter,
+                            maxWidth: diameter,
+                            minHeight: diameter,
+                            maxHeight: diameter,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              alignment: Alignment.center,
+                              children: [
+                                CircularProgressIndicator(
+                                  value: fill,
+                                  backgroundColor: border,
+                                  color: color,
+                                  strokeWidth: 4,
+                                  semanticsLabel: 'Goal progress',
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.all(9),
+                                  child: Center(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        label!,
+                                        style: TextStyle(
+                                          color: color,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
-        );
-      }
+                ),
+              ],
+            )
+          : valueRow;
       return Column(
         spacing: 8,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              Expanded(child: content),
-              if (label != null) Text(label!, style: TextStyle(color: color)),
-            ],
-          ),
-          if (label != null)
+          row,
+          if (showRing)
+            const SizedBox(height: progressThickness)
+          else if (label != null)
             LinearProgressIndicator(
               value: fill,
               color: color,

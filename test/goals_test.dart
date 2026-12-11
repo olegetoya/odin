@@ -619,8 +619,20 @@ void main() {
         matching: find.byType(CircularProgressIndicator),
       );
       expect(tester.getSize(bar).width, greaterThan(1100));
-      expect(tester.getSize(ring).width, 84);
-      expect(tester.getTopRight(bar).dx, tester.getTopRight(ring).dx);
+      final barBounds = tester.getRect(card('working'));
+      final ringBounds = tester.getRect(card('reached'));
+      expect(barBounds.height, 185);
+      expect(ringBounds.height, barBounds.height);
+      expect(tester.getSize(ring).width, 88);
+      final menu = find.descendant(
+        of: card('reached'),
+        matching: find.byTooltip('Manage goal'),
+      );
+      expect(tester.getRect(ring).overlaps(tester.getRect(menu)), isFalse);
+      expect(
+        tester.getTopLeft(ring).dy,
+        greaterThan(tester.getCenter(menu).dy),
+      );
       expect(find.textContaining('Achieved \u00b7 '), findsOneWidget);
       final workingCard = card('working');
       await tap(
@@ -713,6 +725,84 @@ void main() {
         lessThan(tester.getTopLeft(workingCard).dy),
       );
       expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'Goal creation Undo clears its pin and is dismissed on navigation',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 870));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await trackers.create(
+        TrackerDraft(
+          title: 'Study for the goal',
+          kind: TrackerKind.duration,
+          icon: TrackerIcon.chartLine,
+          unit: TrackerUnit.minutes,
+          start: day(0),
+          target: TrackerDraft.defaultTarget,
+        ),
+      );
+      final tracker = (await trackers.read()).trackers.single;
+      await trackers.setValue(tracker.id, day(3), 180);
+      final config = AnalyticsConfig(db);
+      await tester.pumpWidget(
+        OdinApp(
+          today: day(3),
+          environment: Environment.production,
+          tasks: tasks,
+          trackers: trackers,
+          preferences: {},
+          save: db.save,
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.widgetWithText(ListTile, 'Goals'));
+      final add = find.text('Add goal');
+      final template = find.text('Total duration');
+      final submit = find.widgetWithText(FilledButton, 'Create');
+      await tap(add);
+      await tap(find.text('Create from scratch'));
+      await tap(find.text('Cancel'));
+      expect(find.text('Create from scratch'), findsOneWidget);
+      await tap(find.text(tracker.title).hitTestable().first);
+      for (final shouldUndo in [true, false]) {
+        if (!shouldUndo) {
+          await tap(add);
+          await tap(find.text(tracker.title).hitTestable().first);
+        }
+        await tap(template);
+        await tap(find.text('Set start date'));
+        await tap(find.widgetWithText(FilledButton, 'OK'));
+        await tap(find.text('No end date'));
+        final target = find.widgetWithText(TextField, 'Target');
+        await tester.ensureVisible(target);
+        await tester.enterText(target, '2');
+        await tap(find.widgetWithText(CheckboxListTile, 'Pin to Today'));
+        await tap(submit);
+        expect(find.text('Goal created'), findsOneWidget);
+        expect(find.text('Create from scratch'), findsNothing);
+        expect(await goals.read(), hasLength(1));
+        expect(await config.pins(), hasLength(1));
+        if (shouldUndo) {
+          await tap(find.text('Undo'));
+          expect(await goals.read(), isEmpty);
+          expect(await config.pins(), isEmpty);
+          expect((await trackers.read()).trackers.single.id, tracker.id);
+        } else {
+          await tap(find.widgetWithText(ListTile, 'Trackers'));
+          expect(find.text('Undo'), findsNothing);
+          expect(await goals.read(), hasLength(1));
+          expect(await config.pins(), hasLength(1));
+        }
+      }
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );

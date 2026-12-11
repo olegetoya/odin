@@ -6,6 +6,7 @@ import '../../app/layout.dart';
 import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
+import '../../app/undo.dart';
 import '../../core/day.dart';
 import '../insights/analytics_config.dart';
 import '../insights/analytics_widget_editor.dart' show AnalyticsDialog;
@@ -119,7 +120,7 @@ class _GoalsPageState extends State<GoalsPage> {
     }
   }
 
-  Future<void> _edit({
+  Future<CreationUndo?> _edit({
     Goal? existing,
     WidgetSource? source,
     WidgetMeasure? measure,
@@ -127,7 +128,7 @@ class _GoalsPageState extends State<GoalsPage> {
     final pin = existing == null
         ? null
         : await config.pinFor(existing.id, windows);
-    if (!mounted) return;
+    if (!mounted) return null;
     final result = await editGoal(
       context,
       stats,
@@ -135,23 +136,39 @@ class _GoalsPageState extends State<GoalsPage> {
       source: source,
       measure: measure,
       todayPin: pin,
+      persist: existing != null || draft != null
+          ? null
+          : (edit) => repository.save(
+              edit.goal.reconcile(stats, widget.now),
+              windows: windows,
+              place: true,
+              todayPin: edit.today,
+              todayPlacement: edit.placement,
+            ),
     );
-    if (!mounted || result == null) return;
-    if (draft != null) {
-      setState(() => additions.add(result));
-      return;
+    if (!mounted || result == null) return null;
+    if (existing != null) {
+      await _run(() async {
+        await repository.save(
+          result.goal,
+          windows: windows,
+          place: true,
+          todayPin: result.today,
+          todayPlacement: result.placement,
+          requireExisting: true,
+        );
+        await repository.reconcile(stats, widget.now);
+      });
+      return null;
     }
-    await _run(() async {
-      await repository.save(
-        result.goal,
-        windows: windows,
-        place: true,
-        todayPin: result.today,
-        todayPlacement: result.placement,
-        requireExisting: existing != null,
-      );
-      await repository.reconcile(stats, widget.now);
-    });
+    if (draft != null) setState(() => additions.add(result));
+    return () async {
+      if (mounted && draft != null && additions.contains(result)) {
+        setState(() => additions.remove(result));
+        return true;
+      }
+      return repository.undoCreation(result.goal);
+    };
   }
 
   Future<void> _extend(Goal goal) async {
@@ -177,7 +194,7 @@ class _GoalsPageState extends State<GoalsPage> {
   Future<void> _gallery() async {
     await loading;
     if (!mounted) return;
-    await showDialog<void>(
+    final undo = await showDialog<CreationUndo>(
       context: context,
       barrierDismissible: false,
       builder: (_) => WidgetGallery(
@@ -186,6 +203,9 @@ class _GoalsPageState extends State<GoalsPage> {
         createWidget: _edit,
       ),
     );
+    if (mounted && undo != null) {
+      await offerCreationUndo(context, 'Goal created', undo);
+    }
   }
 
   GalleryEntry _template(WidgetSource source, GoalTemplate template) => (
@@ -220,7 +240,13 @@ class _GoalsPageState extends State<GoalsPage> {
           ),
         );
     if (!mounted || template == null || draft == null) return;
-    await _edit(source: template.source, measure: template.measure);
+    final undo = await _edit(
+      source: template.source,
+      measure: template.measure,
+    );
+    if (mounted && undo != null) {
+      await offerCreationUndo(context, 'Goal created', undo);
+    }
   }
 
   List<Widget> _generalTemplates(
@@ -235,10 +261,14 @@ class _GoalsPageState extends State<GoalsPage> {
             icon: Icons.adjust,
             value: null,
             added: false,
-            toggle: () async =>
-                choose(WidgetSource.general(general), template.measure),
-            open: () async =>
-                choose(WidgetSource.general(general), template.measure),
+            toggle: () async {
+              choose(WidgetSource.general(general), template.measure);
+              return null;
+            },
+            open: () async {
+              choose(WidgetSource.general(general), template.measure);
+              return null;
+            },
           ),
           goalTemplate: true,
           run: (action) => action(),

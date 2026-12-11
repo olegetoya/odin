@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'layout.dart';
 import 'obsidian.dart';
+import 'sticky_disclosure.dart';
 
 typedef PageFrame = Widget Function(Widget header, Widget body);
 
@@ -27,16 +28,16 @@ class PageControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final header = Row(
       children: [
-        Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: leading,
-          ),
-        ),
         IconButton(
           tooltip: customizeLabel,
           icon: const Icon(Icons.tune),
           onPressed: customize,
+        ),
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: leading,
+          ),
         ),
       ],
     );
@@ -190,21 +191,19 @@ class ArchiveDisclosure extends StatelessWidget {
   final Widget content;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: OdinLayout.gap / 2,
-    children: [
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: TextButton.icon(
-          onPressed: toggle,
-          icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-          label: Text(expanded ? 'Hide archived' : 'Show archived'),
-        ),
+  Widget build(BuildContext context) {
+    Widget button(VoidCallback press) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        onPressed: press,
+        icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+        label: Text(expanded ? 'Hide archived' : 'Show archived'),
       ),
-      if (expanded) content,
-    ],
-  );
+    );
+    return expanded
+        ? StickyDisclosure(body: content, footer: button, collapse: toggle)
+        : button(toggle);
+  }
 }
 
 class AddPageItem extends StatelessWidget {

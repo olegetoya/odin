@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../../app/layout.dart';
 import '../../app/entity_dialogs.dart';
 import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
+import '../../app/sticky_disclosure.dart';
 import '../../app/undo.dart';
 import '../../core/persistence/database.dart';
 import '../reviews/review_facts.dart';
@@ -467,17 +470,20 @@ class _InsightsPageState extends State<InsightsPage> {
     try {
       await widgetLoading;
       if (!mounted || galleryNavigator != null) return;
-      await showDialog<void>(
+      final undo = await showDialog<CreationUndo>(
         context: context,
         barrierDismissible: false,
         builder: (context) {
           galleryNavigator = Navigator.of(context);
           return WidgetGallery(
             templates: _templateEntries,
-            createWidget: _editWidget,
+            createWidget: _createWidget,
           );
         },
       );
+      if (mounted && undo != null) {
+        await offerCreationUndo(context, 'Widget created', undo);
+      }
     } catch (_) {
       _error('Could not open widget gallery.');
     } finally {
@@ -488,30 +494,69 @@ class _InsightsPageState extends State<InsightsPage> {
   bool _isShown(String id) =>
       (draftPlacements ?? placements).any((p) => p.id == id && !p.hidden);
 
-  Future<void> _toggleWidget(AnalyticsWidgetDefinition definition) async {
-    final visible = !_isShown(definition.id);
-    if (!visible) {
+  Future<CreationUndo?> _toggleWidget(
+    AnalyticsWidgetDefinition definition,
+  ) async {
+    if (_isShown(definition.id)) {
       if (draftPlacements == null) galleryNavigator?.pop();
       await _removeWidget(definition.id);
-      return;
+      return null;
     }
+    final windows = OdinLayout.windows;
     final pending = draftPlacements;
-    if (pending != null) {
-      setState(() {
-        draftPlacements = AnalyticsConfig.visiblyPlace(
-          pending,
-          definition,
-          visible: visible,
-        );
-      });
-    } else {
-      final next = await config.setWidgetVisibility(
-        OdinLayout.windows,
+    WidgetPlacement? previous;
+    late WidgetPlacement added;
+    List<WidgetPlacement> place(List<WidgetPlacement> current) {
+      previous = current.where((item) => item.id == definition.id).firstOrNull;
+      final next = AnalyticsConfig.visiblyPlace(
+        current,
         definition,
-        visible: visible,
+        visible: true,
       );
+      added = next.firstWhere((item) => item.id == definition.id);
+      return next;
+    }
+
+    if (pending != null) {
+      setState(() => draftPlacements = place(pending));
+    } else {
+      final next = await config.db.transaction(() async {
+        final next = place(await config.placements(windows));
+        await config.savePlacements(windows, next);
+        return next;
+      });
       if (mounted) setState(() => placements = next);
     }
+
+    List<WidgetPlacement>? restore(List<WidgetPlacement> current) {
+      final placement = current
+          .where((item) => item.id == definition.id)
+          .firstOrNull;
+      if (jsonEncode(placement?.toJson()) != jsonEncode(added.toJson())) {
+        return null;
+      }
+      return [
+        for (final item in current)
+          if (item.id != definition.id) item else ?previous,
+      ];
+    }
+
+    return () async {
+      if (draftPlacements case final current? when pending != null) {
+        final next = restore(current);
+        if (next == null) return false;
+        setState(() => draftPlacements = next);
+        return true;
+      }
+      final restored = await config.db.transaction(() async {
+        final next = restore(await config.placements(windows));
+        if (next == null) return false;
+        await config.savePlacements(windows, next);
+        return true;
+      });
+      if (mounted) await (widgetLoading = _loadWidgets());
+      return restored;
+    };
   }
 
   Future<void> _removeWidget(String id) async {
@@ -626,8 +671,7 @@ class _InsightsPageState extends State<InsightsPage> {
       added: restored != null && _isShown(restored.id),
       toggle: () async {
         if (restored != null) {
-          await _toggleWidget(restored);
-          return;
+          return _toggleWidget(restored);
         }
         final definition = AnalyticsWidgetDefinition(
           sourceId: source.id,
@@ -639,15 +683,11 @@ class _InsightsPageState extends State<InsightsPage> {
               view == WidgetView.line &&
               source.tracker?.kind == TrackerKind.limit,
         );
-        if (draftPlacements != null) {
-          setState(() {
-            draftDefinitions.add(definition);
-            draftPlacements!.add(WidgetPlacement.forDefinition(definition));
-          });
-        } else {
-          await config.addPreset(OdinLayout.windows, definition);
-          if (mounted) await (widgetLoading = _loadWidgets());
-        }
+        return _storeCreation((
+          definition: definition,
+          pin: null,
+          placement: null,
+        ));
       },
       open: null,
     );
@@ -714,6 +754,72 @@ class _InsightsPageState extends State<InsightsPage> {
 
   String _definitionTitle(AnalyticsWidgetDefinition definition) =>
       definition.displayTitle(resolveWidgetSource(stats, definition.sourceId));
+
+  Future<CreationUndo?> _createWidget() async {
+    CreationUndo? undo;
+    final edit = await editAnalyticsWidget(
+      context,
+      stats,
+      span,
+      period,
+      persist: (edit) async => undo = await _storeCreation(edit),
+    );
+    return edit == null ? null : undo;
+  }
+
+  Future<CreationUndo> _storeCreation(WidgetEdit edit) async {
+    final definition = edit.definition;
+    final id = definition.id;
+    final windows = OdinLayout.windows;
+    final staged = draftPlacements != null;
+    if (staged) {
+      setState(() {
+        draftDefinitions.add(definition);
+        draftPlacements!.add(WidgetPlacement.forDefinition(definition));
+        if (edit.pin case final pin?) draftPins[id] = pin;
+      });
+    } else {
+      await config.saveWidget(
+        definition,
+        placeOnWindows: windows,
+        pin: edit.pin,
+      );
+      if (mounted) widgetLoading = _loadWidgets();
+    }
+    return () async {
+      if (staged && draftDefinitions.any((item) => item.id == id)) {
+        setState(() {
+          draftDefinitions.removeWhere((item) => item.id == id);
+          draftPlacements!.removeWhere((item) => item.id == id);
+          draftPins.remove(id);
+          draftOrder?.remove(_widgetId(id));
+        });
+        return true;
+      }
+      final removed = await config.db.transaction(() async {
+        final saved = (await config.definitions())
+            .where((item) => item.id == id)
+            .firstOrNull;
+        if (saved == null ||
+            jsonEncode(saved.toJson()) != jsonEncode(definition.toJson())) {
+          return false;
+        }
+        final other = await config.placements(!windows);
+        final currentPins = (await config.pins()).where(
+          (pin) => pin.definitionId == id,
+        );
+        if (other.any((item) => item.id == id) ||
+            currentPins.any((pin) => pin.id != edit.pin?.id)) {
+          return false;
+        }
+        await config.deleteWidgets({id});
+        return true;
+      });
+      if (removed) config.notifyPinsChanged();
+      if (mounted) await (widgetLoading = _loadWidgets());
+      return removed;
+    };
+  }
 
   Future<void> _editWidget({
     String? sourceId,
@@ -1275,7 +1381,7 @@ class _InsightsPageState extends State<InsightsPage> {
           value,
     ];
     if (habits.isEmpty) return const Text('No habits in this period.');
-    return Column(
+    final rows = Column(
       spacing: 12,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1305,15 +1411,22 @@ class _InsightsPageState extends State<InsightsPage> {
               );
             },
           ),
-        if (habits.length > limit)
-          Center(
-            child: TextButton(
-              onPressed: () => setState(() => allHabits = !allHabits),
-              child: Text(expanded ? 'Show less' : 'Show all'),
-            ),
-          ),
       ],
     );
+    void toggle() => setState(() => allHabits = !allHabits);
+    Widget footer(VoidCallback press) => Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Center(
+        child: TextButton(
+          onPressed: press,
+          child: Text(expanded ? 'Show less' : 'Show all'),
+        ),
+      ),
+    );
+    if (habits.length <= limit) return rows;
+    return expanded
+        ? StickyDisclosure(body: rows, collapse: toggle, footer: footer)
+        : Column(children: [rows, footer(toggle)]);
   }
 
   Widget _board(PeriodStatistics data) {

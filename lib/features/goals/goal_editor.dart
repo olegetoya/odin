@@ -24,9 +24,11 @@ Future<GoalEdit?> editGoal(
   WidgetSource? source,
   WidgetMeasure? measure,
   ChartPin? todayPin,
+  Future<void> Function(GoalEdit)? persist,
 }) => showDialog<GoalEdit>(
   context: context,
-  builder: (_) => _GoalEditor(stats, existing, source, measure, todayPin),
+  builder: (_) =>
+      _GoalEditor(stats, existing, source, measure, todayPin, persist),
 );
 
 Future<void> editLinkedGoal(
@@ -60,18 +62,21 @@ class _GoalEditor extends StatefulWidget {
     this.templateSource,
     this.templateMeasure,
     this.todayPin,
+    this.persist,
   );
   final Statistics stats;
   final Goal? existing;
   final WidgetSource? templateSource;
   final WidgetMeasure? templateMeasure;
   final ChartPin? todayPin;
+  final Future<void> Function(GoalEdit)? persist;
 
   @override
   State<_GoalEditor> createState() => _GoalEditorState();
 }
 
-class _GoalEditorState extends State<_GoalEditor> {
+class _GoalEditorState extends State<_GoalEditor>
+    with EditorSubmission<_GoalEditor> {
   late final sources = [
     for (final tracker in widget.stats.facts.trackers.trackers)
       if (goalTemplates(WidgetSource.tracker(tracker)).isNotEmpty)
@@ -366,39 +371,36 @@ class _GoalEditorState extends State<_GoalEditor> {
             ], (value) => setState(() => pinWidth = value)),
         ],
       );
-      final preview = Column(
-        spacing: 8,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Live preview'),
-          if (sample == null)
-            const Text(
+      final preview = sample == null
+          ? const Text(
               'Choose a source, enter a target and set the dates.',
               style: TextStyle(color: secondary),
             )
-          else
-            GoalCard(sample, widget.stats),
-        ],
-      );
+          : GoalCard(sample, widget.stats);
       final creating = id == null;
       return AnalyticsDialog(
         title: creating ? 'New goal' : 'Edit goal',
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,
-        content: analyticsEditorContent(wide, fields, preview),
+        content: OdinLayout.windows
+            ? analyticsEditorContent(wide, fields, preview)
+            : fields,
+        mobilePreview: OdinLayout.windows ? null : preview,
+        saving: submitting,
+        saveError: submissionError,
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: submitting ? null : () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: sample == null
+            onPressed: sample == null || submitting
                 ? null
                 : () {
                     final goal = creating
                         ? sample.update({'id': newRecordId()})
                         : sample;
-                    Navigator.pop(context, (
+                    submitEdit<GoalEdit>((
                       goal: goal,
                       today: todayPin,
                       placement: todayPin
@@ -409,7 +411,7 @@ class _GoalEditorState extends State<_GoalEditor> {
                                     ))
                                 .copyWith(width: pinWidth)
                           : null,
-                    ));
+                    ), widget.persist);
                   },
             child: Text(creating ? 'Create' : 'Save changes'),
           ),

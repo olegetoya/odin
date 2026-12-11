@@ -168,6 +168,30 @@ class GoalRepository {
     return deleted;
   }
 
+  Future<bool> undoCreation(Goal created) async {
+    String settings(Goal goal) => jsonEncode(
+      goal.toJson()
+        ..remove('achievedAt')
+        ..remove('archivedAt')
+        ..remove('result'),
+    );
+    final undone = await db.transaction(() async {
+      final current = (await read())
+          .where((goal) => goal.id == created.id)
+          .firstOrNull;
+      if (current == null || settings(current) != settings(created)) {
+        return false;
+      }
+      await _delete(created.id);
+      return true;
+    });
+    if (undone) {
+      changes.value++;
+      _config.notifyPinsChanged();
+    }
+    return undone;
+  }
+
   /// Called within the transaction that removes a tracker.
   Future<void> removeTrackerSource(String sourceId) async {
     for (final goal in await read()) {

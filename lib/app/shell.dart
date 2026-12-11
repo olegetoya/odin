@@ -26,6 +26,7 @@ import 'obsidian.dart';
 import 'completion_checkbox.dart';
 import 'date_time.dart';
 import 'layout.dart';
+import 'undo.dart';
 import 'page_controls.dart';
 
 const destinations = [
@@ -149,6 +150,7 @@ class _OdinAppState extends State<OdinApp> {
   }
 
   void navigate(int destination, {DateTime? day}) => setState(() {
+    if (page != destination) dismissPageUndo(messages.currentState);
     if (day != null) {
       selected = localDay(day);
     } else if (page != destination && (page == 1 || destination == 1)) {
@@ -236,13 +238,14 @@ class _OdinAppState extends State<OdinApp> {
                   : null,
               child: Row(
                 children: [
-                  Expanded(child: actions),
+                  if (page == 5) Expanded(child: actions),
                   if (!OdinLayout.windows)
                     IconButton(
                       tooltip: page == 5 ? 'Back to Today' : 'Settings',
                       icon: Icon(page == 5 ? Icons.close : icons[5]),
                       onPressed: () => navigate(page == 5 ? 0 : 5),
                     ),
+                  if (page < 5) Expanded(child: actions),
                 ],
               ),
             );

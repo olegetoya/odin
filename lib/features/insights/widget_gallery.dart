@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
+import '../../app/undo.dart';
+import '../../app/sticky_disclosure.dart';
 import '../trackers/tracker.dart';
 import '../trackers/tracker_icon_picker.dart';
 
@@ -11,8 +13,8 @@ typedef GalleryEntry = ({
   IconData icon,
   String? Function()? value,
   bool added,
-  Future<void> Function() toggle,
-  Future<void> Function()? open,
+  Future<CreationUndo?> Function() toggle,
+  Future<CreationUndo?> Function()? open,
 });
 
 typedef GallerySource = ({
@@ -38,7 +40,7 @@ class WidgetGallery extends StatefulWidget {
   });
 
   final GalleryTemplates Function() templates;
-  final Future<void> Function() createWidget;
+  final Future<CreationUndo?> Function() createWidget;
   final bool goals;
 
   @override
@@ -52,17 +54,22 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   bool showArchived = false;
   final expandedSources = <String>{};
 
-  Future<void> run(Future<void> Function() action) async {
+  Future<void> run(Future<CreationUndo?> Function() action) async {
     if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      await action();
+      final undo = await action();
+      if (mounted &&
+          undo != null &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, undo);
+      }
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Could not save widget changes. Try again.');
+        setState(() => error = 'Could not save your changes. Try again.');
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -129,21 +136,18 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                           ],
                         ),
                       ),
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: OutlinedButton.icon(
-                          onPressed: busy
-                              ? null
-                              : () => run(widget.createWidget),
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(color: theme.colorScheme.primary),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(6),
-                            ),
+                      OutlinedButton.icon(
+                        onPressed: busy ? null : () => run(widget.createWidget),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          visualDensity: VisualDensity.standard,
+                          side: BorderSide(color: theme.colorScheme.primary),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
                           ),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Create from scratch'),
                         ),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Create from scratch'),
                       ),
                     ],
                   ),
@@ -154,15 +158,18 @@ class _WidgetGalleryState extends State<WidgetGallery> {
         ),
       ),
     );
-    return OdinLayout.windows
-        ? Dialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: const BorderSide(color: border),
-            ),
-            child: SizedBox(width: 720, child: content),
-          )
-        : Dialog.fullscreen(child: content);
+    return PopScope(
+      canPop: !busy,
+      child: OdinLayout.windows
+          ? Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: border),
+              ),
+              child: SizedBox(width: 720, child: content),
+            )
+          : Dialog.fullscreen(child: content),
+    );
   }
 
   Widget _heading(String name) => Padding(
@@ -195,7 +202,12 @@ class _WidgetGalleryState extends State<WidgetGallery> {
         .where((source) => source.presets().isNotEmpty)
         .toList();
     final allActiveVisible = moreActive || active.length <= 3;
-    return [
+    void collapseActive() => setState(() {
+      moreActive = false;
+      showArchived = false;
+    });
+    void toggleArchived() => setState(() => showArchived = !showArchived);
+    final rows = [
       for (final source in moreActive ? active : active.take(3))
         ..._sourceRows(source),
       if (!allActiveVisible)
@@ -204,26 +216,39 @@ class _WidgetGalleryState extends State<WidgetGallery> {
           false,
           () => setState(() => moreActive = true),
         ),
-      if (showArchived) ...[
-        _heading('Archived trackers'),
-        for (final source in archived) ..._sourceRows(source),
-      ],
       if (allActiveVisible && archived.isNotEmpty)
-        _disclosure(
-          showArchived ? 'Hide archived trackers' : 'Show archived trackers',
-          showArchived,
-          () => setState(() => showArchived = !showArchived),
-        ),
-      if (moreActive)
-        _disclosure(
-          'Show less',
-          true,
-          () => setState(() {
-            moreActive = false;
-            showArchived = false;
-          }),
-        ),
+        if (showArchived && moreActive) ...[
+          _heading('Archived trackers'),
+          for (final source in archived) ..._sourceRows(source),
+          _disclosure('Hide archived trackers', true, toggleArchived),
+        ] else if (showArchived)
+          StickyDisclosure(
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _heading('Archived trackers'),
+                for (final source in archived) ..._sourceRows(source),
+              ],
+            ),
+            collapse: toggleArchived,
+            footer: (collapse) =>
+                _disclosure('Hide archived trackers', true, collapse),
+          )
+        else
+          _disclosure('Show archived trackers', false, toggleArchived),
     ];
+    return moreActive
+        ? [
+            StickyDisclosure(
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: rows,
+              ),
+              collapse: collapseActive,
+              footer: (collapse) => _disclosure('Show less', true, collapse),
+            ),
+          ]
+        : rows;
   }
 
   Iterable<Widget> _sourceRows(GallerySource source) sync* {
@@ -306,7 +331,7 @@ class GalleryEntryRow extends StatelessWidget {
 
   final GalleryEntry entry;
   final bool goalTemplate;
-  final void Function(Future<void> Function())? run;
+  final void Function(Future<CreationUndo?> Function())? run;
 
   @override
   Widget build(BuildContext context) {
