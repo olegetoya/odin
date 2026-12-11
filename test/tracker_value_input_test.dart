@@ -168,7 +168,18 @@ void main() {
       expect(await value(TrackerKind.duration), 125);
       await type(TrackerKind.duration, '24:05');
       expect(await value(TrackerKind.duration), 125);
-      expect(find.text('Enter a duration from 0 to 24 hours.'), findsOneWidget);
+      final rejected = tester.widget<TextField>(
+        inside(TrackerKind.duration, find.byType(TextField)),
+      );
+      expect(rejected.controller!.text, '02:05');
+      expect(rejected.decoration!.focusedBorder, isA<OutlineInputBorder>());
+      await type(TrackerKind.duration, '23:59');
+      expect(await value(TrackerKind.duration), 1439);
+      await type(TrackerKind.duration, '24:00');
+      expect(await value(TrackerKind.duration), 1440);
+      await type(TrackerKind.duration, '24:01');
+      expect(await value(TrackerKind.duration), 1440);
+      expect(rejected.controller!.text, '24:00');
       await type(TrackerKind.duration, '0:00');
       expect(await value(TrackerKind.duration), 0);
       await type(TrackerKind.duration, '');
@@ -204,6 +215,8 @@ void main() {
       expect(await value(TrackerKind.time), 0);
       await tap(timeButton);
       await tap(find.text('Reset'));
+      expect(await value(TrackerKind.time), 0);
+      await tap(find.text('Save'));
       expect(await value(TrackerKind.time), isNull);
       await tap(find.text('Undo'));
       expect(await value(TrackerKind.time), 0);

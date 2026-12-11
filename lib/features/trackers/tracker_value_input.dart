@@ -1,11 +1,12 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsValidationResult;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/time_editor.dart';
-
+import '../../app/digital_input.dart';
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
+import '../../app/time_editor.dart';
 import '../tasks/task_dialogs.dart';
 import 'tracker.dart';
 
@@ -86,6 +87,25 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   String? _error;
   double? _sliding;
   Object? _submitted;
+  bool _invalidDuration = false;
+  int? _duration;
+  late final _durationInput = DigitalInput(
+    bounds: const [(min: 0, max: 24), (min: 0, max: 59)],
+    allowUnset: true,
+    accepts: (values) => values.first < 24 || values.last == 0,
+    onEdit: (values, {required rejected}) {
+      if (rejected) {
+        setState(() => _invalidDuration = true);
+        return;
+      }
+      final previous = _duration;
+      _duration = values == null ? null : values.first * 60 + values.last;
+      if (_invalidDuration) setState(() => _invalidDuration = false);
+      if (previous != _duration || _dirty) {
+        _changed(values == null ? '' : 'duration');
+      }
+    },
+  );
 
   Tracker get tracker => widget.tracker;
   TrackerKind get kind => tracker.kind;
@@ -119,10 +139,12 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
 
   void _writeFields(Object? value) {
     if (kind == TrackerKind.duration) {
-      final minutes = value as int?;
-      _primary.text = minutes == null
-          ? ''
-          : '${minutes ~/ 60}:${(minutes % 60).toString().padLeft(2, '0')}';
+      final minutes = _duration = value as int?;
+      _invalidDuration = false;
+      _durationInput.write(
+        _primary,
+        minutes == null ? null : [minutes ~/ 60, minutes % 60],
+      );
     } else {
       final text = value is num ? _number(value) : value?.toString() ?? '';
       _primary.text = text;
@@ -131,23 +153,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
 
   ({Object? value, String? error}) _parse() {
     final text = _primary.text.trim();
-    if (kind == TrackerKind.duration) {
-      if (text.isEmpty) return (value: null, error: null);
-      final parts = text.split(':');
-      final hours = parts.length == 1 ? 0 : int.tryParse(parts.first.trim());
-      final minutes = int.tryParse(parts.last.trim());
-      if (parts.length > 2 ||
-          hours == null ||
-          hours < 0 ||
-          hours > 24 ||
-          minutes == null ||
-          minutes < 0 ||
-          (parts.length == 2 && minutes > 59) ||
-          hours * 60 + minutes > 1440) {
-        return (value: null, error: 'Enter a duration from 0 to 24 hours.');
-      }
-      return (value: hours * 60 + minutes, error: null);
-    }
+    if (kind == TrackerKind.duration) return (value: _duration, error: null);
     if (text.isEmpty) return (value: null, error: null);
     final integer =
         kind == TrackerKind.counter || tracker.unit == TrackerUnit.count;
@@ -217,7 +223,9 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   @override
   Widget build(BuildContext context) {
     final value = widget.value;
-    final selected = _sliding?.round() ?? value;
+    final selected =
+        _sliding?.round() ??
+        (kind == TrackerKind.duration && _dirty ? _duration : value);
     final control = switch (kind) {
       TrackerKind.daily || TrackerKind.weekly => Checkbox(
         semanticLabel: 'Complete ${tracker.title}',
@@ -237,7 +245,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
       TrackerKind.duration => _field(
         _primary,
         'Duration (hours and minutes)',
-        hint: 'h:mm',
+        hint: 'hh:mm',
         keyboard: TextInputType.datetime,
       ),
       TrackerKind.rating => TextButton(
@@ -279,7 +287,12 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     };
     final editableValue = Focus(
       onFocusChange: (focused) {
-        if (mounted) setState(() => _focused = focused);
+        if (mounted) {
+          setState(() {
+            _focused = focused;
+            if (!focused) _invalidDuration = false;
+          });
+        }
         if (!focused) {
           _flush();
         }
@@ -526,16 +539,30 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     TextAlign alignment = TextAlign.start,
   }) {
     final trailing = unit.isEmpty ? null : unit;
+    final duration = kind == TrackerKind.duration;
+    final warning = Theme.of(context).colorScheme.error;
     return Semantics(
       label: '${tracker.title} $label',
+      validationResult: _invalidDuration
+          ? SemanticsValidationResult.invalid
+          : SemanticsValidationResult.none,
       child: TextField(
         controller: controller,
         keyboardType: keyboard,
+        inputFormatters: duration ? [_durationInput] : null,
         minLines: 1,
         maxLines: 1,
         textAlign: alignment,
         decoration: InputDecoration(
           hintText: hint,
+          enabledBorder: _invalidDuration
+              ? OutlineInputBorder(borderSide: BorderSide(color: warning))
+              : null,
+          focusedBorder: _invalidDuration
+              ? OutlineInputBorder(
+                  borderSide: BorderSide(color: warning, width: 2),
+                )
+              : null,
           suffixIconConstraints: const BoxConstraints(),
           suffixIcon: trailing == null
               ? null
@@ -560,7 +587,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
             vertical: 10,
           ),
         ),
-        onChanged: _changed,
+        onChanged: duration ? null : _changed,
         onSubmitted: (_) => _flush(),
       ),
     );
