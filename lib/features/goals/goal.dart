@@ -117,7 +117,8 @@ class Goal {
     this.legacyPeriod,
   }) : id = id ?? newRecordId();
 
-  final String id, sourceId, title;
+  final String id, title;
+  final String? sourceId;
   final WidgetMeasure measure;
   final double target;
   final DateTime start;
@@ -167,8 +168,10 @@ class Goal {
     DateTime? date(String key) => DateTime.tryParse(raw[key]?.toString() ?? '');
     final start = date('start');
     final end = date('end');
+    final archivedAt = date('archivedAt')?.toLocal();
+    final savedResult = GoalResult.parse(raw['result']);
     if (id is! String ||
-        source is! String ||
+        (source is! String && (archivedAt == null || savedResult == null)) ||
         target is! num ||
         !target.isFinite ||
         measure == null ||
@@ -178,7 +181,7 @@ class Goal {
     }
     return Goal(
       id: id,
-      sourceId: source,
+      sourceId: source is String ? source : null,
       measure: measure,
       target: target.toDouble(),
       start: localDay(start),
@@ -188,8 +191,8 @@ class Goal {
       period: raw['period'] == 'week' ? GoalPeriod.week : GoalPeriod.month,
       ring: raw['ring'] == true,
       achievedAt: date('achievedAt')?.toLocal(),
-      archivedAt: date('archivedAt')?.toLocal(),
-      finalResult: GoalResult.parse(raw['result']),
+      archivedAt: archivedAt,
+      finalResult: savedResult,
       legacyPeriod: StatsPeriod.values
           .where((item) => item.name == raw['legacyPeriod'])
           .firstOrNull,
@@ -253,6 +256,22 @@ class Goal {
           : GoalStatus.belowTarget,
       actual,
     );
+  }
+
+  bool wasUsed(Statistics stats) {
+    if (achievedAt != null || finalResult != null) return true;
+    final source = resolveWidgetSource(stats, sourceId);
+    final span = stats.elapsed(
+      legacyPeriod?.span(start, stats.first, start) ??
+          (start: start, end: end ?? later(start, stats.today)),
+    );
+    if (source?.tracker case final tracker?) {
+      return stats
+          .tracker(tracker, span, includeProgress: false)
+          .entries
+          .isNotEmpty;
+    }
+    return source != null && stats.taskCounts(span).planned > 0;
   }
 
   bool _meets(double? value) =>

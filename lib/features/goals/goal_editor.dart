@@ -47,6 +47,7 @@ Future<void> editLinkedGoal(
       windows: windows,
       todayPin: result.today,
       todayPlacement: result.placement,
+      requireExisting: true,
     );
     await repository.reconcile(stats, now);
   }

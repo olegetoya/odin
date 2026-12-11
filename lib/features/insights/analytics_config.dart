@@ -501,6 +501,29 @@ class AnalyticsConfig {
       goalPlacementDefinition(goal),
   ];
 
+  Future<AnalyticsWidgetDefinition?> _withoutMissingTrackers(
+    AnalyticsWidgetDefinition definition,
+  ) async {
+    final ids = {
+      if (definition.sourceId.startsWith('tracker:'))
+        definition.sourceId.substring(8),
+      ?definition.compareTrackerId,
+      for (final row in definition.comparisonMetrics)
+        if (row.sourceId.startsWith('tracker:')) row.sourceId.substring(8),
+    };
+    AnalyticsWidgetDefinition? result = definition;
+    for (final id in ids) {
+      final tracker = await db
+          .customSelect(
+            'SELECT id FROM trackers WHERE id = ? AND deleted = 0',
+            variables: [Variable(id)],
+          )
+          .getSingleOrNull();
+      if (tracker == null) result = result?.withoutTracker(id);
+    }
+    return result;
+  }
+
   Future<void> putDefinition(AnalyticsWidgetDefinition definition) async {
     final raw = await _read('widget.definitions') ?? [];
     await _save('widget.definitions', [
@@ -647,7 +670,11 @@ class AnalyticsConfig {
           }
         }
         for (final definition in removal.definitions) {
-          if (known.add(definition.id)) await putDefinition(definition);
+          if (known.contains(definition.id)) continue;
+          final available = await _withoutMissingTrackers(definition);
+          if (available == null) continue;
+          known.add(available.id);
+          await putDefinition(available);
         }
         final pinsBeforeUndo = await pins();
         for (final pin in removal.removedPins) {

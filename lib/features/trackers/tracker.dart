@@ -235,6 +235,7 @@ class Tracker {
     required this.start,
     required this.revision,
     this.archived,
+    this.archiveGaps = const [],
   });
 
   final String id;
@@ -244,10 +245,27 @@ class Tracker {
   final TrackerUnit unit;
   final DateTime start;
   final DateTime? archived;
+  final List<({DateTime archived, DateTime restored})> archiveGaps;
   final String revision;
 
   bool covers(DateTime day) =>
-      !day.isBefore(start) && (archived == null || !day.isAfter(archived!));
+      !day.isBefore(start) &&
+      (archived == null || !day.isAfter(archived!)) &&
+      !archiveGaps.any(
+        (gap) => day.isAfter(gap.archived) && day.isBefore(gap.restored),
+      );
+
+  bool archiveDay(DateTime day) =>
+      day == archived || archiveGaps.any((gap) => day == gap.archived);
+
+  bool isMeaningful(Object? value) =>
+      value != null &&
+      kind.accepts(value, unit) &&
+      switch (kind) {
+        TrackerKind.daily || TrackerKind.weekly => value == true,
+        TrackerKind.time => true,
+        _ => value != 0,
+      };
 }
 
 class TrackerGoal {
@@ -321,6 +339,12 @@ class TrackerSnapshot {
   Object? value(Tracker tracker, DateTime day) =>
       entry(tracker, day)?.value ?? (tracker.kind.checkable ? false : null);
 
+  bool wasUsed(Tracker tracker) =>
+      entries[tracker.id]?.values.any(
+        (entry) => tracker.isMeaningful(entry.value),
+      ) ??
+      false;
+
   TrackerEntry? entry(Tracker tracker, DateTime day) =>
       entries[tracker.id]?[localDay(day)];
 
@@ -355,10 +379,7 @@ class TrackerSnapshot {
         capacity++;
       }
     }
-    final closed =
-        end == sunday &&
-        end.isBefore(today) &&
-        (tracker.archived == null || !end.isAfter(tracker.archived!));
+    final closed = end == sunday && end.isBefore(today) && tracker.covers(end);
     final legacy = illness.any(
       (period) =>
           period.legacyBefore != null &&

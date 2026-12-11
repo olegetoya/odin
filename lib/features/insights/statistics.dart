@@ -244,13 +244,20 @@ class Statistics {
           i < ordered.length && !ordered[i].key.isAfter(span.end);
           i++
         )
-          (day: ordered[i].key, value: ordered[i].value.value!),
+          if (tracker.covers(ordered[i].key))
+            (day: ordered[i].key, value: ordered[i].value.value!),
       ];
       var eligible = calendarDays(span);
+      for (final gap in tracker.archiveGaps) {
+        eligible -= calendarDays((
+          start: later(span.start, localDay(gap.archived, 1)),
+          end: earlier(span.end, localDay(gap.restored, -1)),
+        ));
+      }
       final positive = entries.where((e) => e.value == true).length;
       if (tracker.kind == TrackerKind.daily) {
         for (var d = span.start; !d.isAfter(span.end); d = localDay(d, 1)) {
-          if (facts.trackers.protectsMiss(tracker, d)) {
+          if (tracker.covers(d) && facts.trackers.protectsMiss(tracker, d)) {
             eligible--;
           }
         }

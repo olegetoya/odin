@@ -148,6 +148,7 @@ class _GoalsPageState extends State<GoalsPage> {
         place: true,
         todayPin: result.today,
         todayPlacement: result.placement,
+        requireExisting: existing != null,
       );
       await repository.reconcile(stats, widget.now);
     });
@@ -165,7 +166,10 @@ class _GoalsPageState extends State<GoalsPage> {
     );
     if (!mounted || next == null) return;
     await _run(() async {
-      await repository.save(goal.update({'end': dayKey(next)}));
+      await repository.save(
+        goal.update({'end': dayKey(next)}),
+        requireExisting: true,
+      );
       await repository.reconcile(stats, widget.now);
     });
   }
@@ -264,6 +268,7 @@ class _GoalsPageState extends State<GoalsPage> {
   );
   Widget _menu(Goal goal) {
     final status = goal.evaluate(stats).status;
+    final used = goal.wasUsed(stats);
     final pinned = pins.any(
       (pin) => pin.definitionId == goal.id && pin.onPlatform(windows),
     );
@@ -278,7 +283,10 @@ class _GoalsPageState extends State<GoalsPage> {
         ),
         if (status == GoalStatus.expired)
           const PopupMenuItem(value: 'extend', child: Text('Extend deadline')),
-        const PopupMenuItem(value: 'archive', child: Text('Archive')),
+        if (used)
+          const PopupMenuItem(value: 'archive', child: Text('Archive'))
+        else
+          const PopupMenuItem(value: 'delete', child: Text('Delete')),
       ],
       onSelected: (action) async {
         switch (action) {
@@ -294,6 +302,8 @@ class _GoalsPageState extends State<GoalsPage> {
             );
           case 'extend':
             await _extend(goal);
+          case 'delete':
+            await _delete(goal);
           case 'archive':
             final keep = pins.any((pin) => pin.definitionId == goal.id)
                 ? await choosePinnedCardFate(
@@ -315,6 +325,28 @@ class _GoalsPageState extends State<GoalsPage> {
         }
       },
     );
+  }
+
+  Future<void> _delete(Goal goal) async {
+    final pinned = pins.any((pin) => pin.definitionId == goal.id);
+    final confirmed = await confirmEntityDeletion(
+      context,
+      entity: 'goal',
+      permanent: goal.archived,
+      consequences: pinned
+          ? 'This goal is pinned to Today. Deleting it will also remove its pinned card.'
+          : null,
+    );
+    if (!mounted || !confirmed) return;
+    await _run(() async {
+      if (!await repository.delete(
+        goal.id,
+        widget.now,
+        archived: goal.archived,
+      )) {
+        throw StateError('The goal changed before deletion.');
+      }
+    });
   }
 
   void _cancelLayout() => setState(() {

@@ -295,6 +295,7 @@ class OdinDatabase extends GeneratedDatabase {
            FROM json_each(analytics_preferences.value) AS item WHERE item.type = 'object')
          WHERE name = 'pins' AND json_valid(value) AND json_type(value) = 'array'""",
     ],
+    ["ALTER TABLE trackers ADD COLUMN archive_gaps TEXT NOT NULL DEFAULT '[]'"],
   ];
 
   @override

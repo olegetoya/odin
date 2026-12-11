@@ -8,6 +8,10 @@ import '../insights/analytics_config.dart';
 import '../insights/analytics_widget.dart';
 import '../insights/statistics.dart';
 import '../today/dashboard_layout.dart';
+import '../reviews/review_facts.dart';
+import '../reviews/review_repository.dart';
+import '../tasks/task_repository.dart';
+import '../trackers/tracker_repository.dart';
 import 'goal.dart';
 
 class GoalRepository {
@@ -35,6 +39,7 @@ class GoalRepository {
     bool? todayPin,
     ChartPin? todayPlacement,
     bool place = false,
+    bool requireExisting = false,
   }) async {
     await db.transaction(
       () => _store(
@@ -43,6 +48,7 @@ class GoalRepository {
         todayPin: todayPin,
         todayPlacement: todayPlacement,
         place: place,
+        requireExisting: requireExisting,
       ),
     );
     changes.value++;
@@ -54,11 +60,14 @@ class GoalRepository {
     bool? todayPin,
     ChartPin? todayPlacement,
     bool place = false,
+    bool requireExisting = false,
   }) async {
     final current = (await read())
         .where((item) => item.id == goal.id)
         .firstOrNull;
-    if (current?.archived == true) return;
+    if (current?.archived == true || (requireExisting && current == null)) {
+      return;
+    }
     await _write(
       current == null
           ? goal
@@ -123,7 +132,12 @@ class GoalRepository {
           .where((item) => item.id == goal.id)
           .firstOrNull;
       if (current == null || current.archived) return;
-      await _write(current.archive(current.evaluate(stats), now));
+      final reviewed = current.reconcile(stats, now);
+      await _write(
+        reviewed.archived
+            ? reviewed
+            : reviewed.archive(reviewed.evaluate(stats), now),
+      );
       await _unplace(goal.id);
       if (!keepToday) {
         await _config.savePins([
@@ -133,6 +147,43 @@ class GoalRepository {
       }
     });
     changes.value++;
+  }
+
+  Future<bool> delete(String id, DateTime now, {required bool archived}) async {
+    final deleted = await db.transaction(() async {
+      final current = (await read()).where((goal) => goal.id == id).firstOrNull;
+      if (current == null || current.archived != archived) return false;
+      if (!current.archived) {
+        final facts = ReviewFacts(
+          await TaskRepository(db).read(),
+          await TrackerRepository(db).read(),
+          await ReviewRepository(db).read(),
+        );
+        if (current.wasUsed(Statistics(facts, now))) return false;
+      }
+      await _delete(id);
+      return true;
+    });
+    if (deleted) changes.value++;
+    return deleted;
+  }
+
+  /// Called within the transaction that removes a tracker.
+  Future<void> removeTrackerSource(String sourceId) async {
+    for (final goal in await read()) {
+      if (goal.sourceId != sourceId) continue;
+      if (goal.archived && goal.finalResult != null) {
+        await _write(goal.update({'source': null}));
+      } else {
+        await _delete(goal.id);
+      }
+    }
+  }
+
+  Future<void> _delete(String id) async {
+    await db.customStatement('DELETE FROM goals WHERE id = ?', [id]);
+    await _unplace(id);
+    await _config.deleteWidgets({id});
   }
 
   Future<void> _unplace(String id) async {
@@ -217,7 +268,7 @@ class GoalRepository {
 AnalyticsWidgetDefinition goalPlacementDefinition(Goal goal) =>
     AnalyticsWidgetDefinition(
       id: goal.id,
-      sourceId: goal.sourceId,
+      sourceId: goal.sourceId ?? '',
       view: WidgetView.goal,
       measure: goal.measure,
       title: goal.title,

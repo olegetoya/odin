@@ -6,6 +6,7 @@ import '../insights/analytics_widget.dart';
 import '../insights/analytics_widget_card.dart' show formatWidgetValue;
 import '../insights/charts.dart';
 import '../insights/statistics.dart';
+import '../trackers/tracker.dart';
 import 'goal.dart';
 
 class GoalCard extends StatelessWidget {
@@ -39,13 +40,17 @@ class GoalCard extends StatelessWidget {
       GoalStatus.belowTarget || GoalStatus.expired => scheme.error,
       _ => scheme.primary,
     };
-    String format(double? number) => source == null
-        ? number == null
-              ? 'N/A'
-              : '${shortNumber(number)} ${result.unit}'.trim()
-        : source.isDuration(goal.measure) && number != null
-        ? _formatDuration(number)
-        : formatWidgetValue(context, source, result.unit, number);
+    String format(double? number) {
+      if (number == null) return 'N/A';
+      if (source?.isDuration(goal.measure) ??
+          (result.unit == TrackerUnit.minutes.label)) {
+        return _formatDuration(number);
+      }
+      return source == null
+          ? '${shortNumber(number)} ${result.unit}'.trim()
+          : formatWidgetValue(context, source, result.unit, number);
+    }
+
     final proportional = target > 0 && value != null && value >= 0;
     final ratio = proportional ? value / target : null;
     final progress = ratio == null

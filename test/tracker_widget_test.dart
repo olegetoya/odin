@@ -76,11 +76,11 @@ void main() {
 
       await tap(find.byType(NavigationDestination).at(2));
       await tap(find.byTooltip('Manage Read'));
-      await tap(find.text('Archive tracker'));
+      await tap(find.text('Archive'));
       expect(find.text('No active trackers.'), findsOneWidget);
       expect(find.text('Undo'), findsOneWidget);
       await tap(find.text('Show archived'));
-      await tap(find.byTooltip('History for Read'));
+      await tap(find.byTooltip('History'));
       expect(find.text('Done'), findsOneWidget);
       await tap(find.text('Done'));
       expect(tester.widget<Checkbox>(check()).value, isTrue);

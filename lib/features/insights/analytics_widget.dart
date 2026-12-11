@@ -331,7 +331,8 @@ class WidgetSource {
   static double? _percent(double? rate) => rate == null ? null : rate * 100;
 }
 
-WidgetSource? resolveWidgetSource(Statistics stats, String id) {
+WidgetSource? resolveWidgetSource(Statistics stats, String? id) {
+  if (id == null) return null;
   for (final source in GeneralSource.values) {
     if (source.id == id) return WidgetSource.general(source);
   }
@@ -405,6 +406,33 @@ class AnalyticsWidgetDefinition {
       _ => source.measureLabel(measure),
     };
     return '${source.title} · $label';
+  }
+
+  bool referencesTracker(String id) =>
+      sourceId == 'tracker:$id' ||
+      compareTrackerId == id ||
+      comparisonMetrics.any((metric) => metric.sourceId == 'tracker:$id');
+
+  AnalyticsWidgetDefinition? withoutTracker(String id) {
+    if (!referencesTracker(id)) return this;
+    final removed = 'tracker:$id';
+    final rows = comparisonMetrics
+        .where((row) => row.sourceId != removed)
+        .toList();
+    final json = toJson();
+    if (sourceId == removed) {
+      if (view != WidgetView.comparison || rows.isEmpty) return null;
+      final first = rows.removeAt(0);
+      json['source'] = first.sourceId;
+      json['measure'] = first.measure.name;
+      json.remove('galleryPreset');
+    }
+    if (compareTrackerId == id) json['compareTracker'] = null;
+    json['comparisonMetrics'] = [
+      for (final row in rows)
+        {'source': row.sourceId, 'measure': row.measure.name},
+    ];
+    return parse(json);
   }
 
   DateSpan resolve(Statistics stats, DateSpan follow) =>

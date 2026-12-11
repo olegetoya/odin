@@ -6,6 +6,8 @@ import '../../core/day.dart';
 import '../../core/persistence/database.dart';
 import '../../core/persistence/local_changes.dart';
 import '../../core/record_id.dart';
+import '../goals/goal_repository.dart';
+import '../insights/analytics_config.dart';
 import 'tracker.dart';
 
 enum _Entity {
@@ -132,6 +134,14 @@ class TrackerRepository {
     unit: TrackerUnit.values.byName(row['unit'] as String),
     start: _date(row, 'start_day'),
     archived: _optionalDate(row, 'archived_day'),
+    archiveGaps: [
+      for (final item
+          in jsonDecode(row['archive_gaps'] as String? ?? '[]') as List)
+        (
+          archived: DateTime.parse(item[0] as String),
+          restored: DateTime.parse(item[1] as String),
+        ),
+    ],
     revision: row['revision'] as String,
   );
 
@@ -249,6 +259,118 @@ class TrackerRepository {
       _Change(_Entity.tracker, row, {...row, 'archived_day': dayKey(today)}),
     ];
   });
+
+  Future<String?> restore(String id) => _commit('restore', (today) async {
+    final row = await _trackerRow(id);
+    final archived = row?['archived_day'];
+    if (row == null || archived == null) return [];
+    final gaps = jsonDecode(row['archive_gaps'] as String) as List;
+    return [
+      _Change(_Entity.tracker, row, {
+        ...row,
+        'archived_day': null,
+        'archive_gaps': jsonEncode([
+          ...gaps,
+          [archived, dayKey(today)],
+        ]),
+      }),
+    ];
+  });
+
+  Future<List<String>> deletionConsequences(Tracker tracker) async {
+    final config = AnalyticsConfig(db);
+    final source = 'tracker:${tracker.id}';
+    final pins = await config.pins();
+    String pinned(String id) =>
+        pins.any((pin) => pin.definitionId == id) ? ' (pinned on Today)' : '';
+    return [
+      for (final definition in await config.definitions())
+        if (definition.referencesTracker(tracker.id))
+          '${definition.title.isEmpty ? '${tracker.title} ? ${definition.view.label}' : definition.title}${pinned(definition.id)}: '
+              '${definition.withoutTracker(tracker.id) == null ? 'widget deleted' : 'tracker removed from widget'}',
+      for (final goal in await GoalRepository(db).read())
+        if (goal.sourceId == source)
+          '${goal.title.isEmpty ? '${tracker.title} goal' : goal.title}${pinned(goal.id)}: '
+              '${goal.archived && goal.finalResult != null ? 'archived result kept' : 'goal deleted'}',
+      if (pins.any((pin) => pin.trackerId == tracker.id))
+        'Cards pinned directly from this tracker will be removed.',
+    ];
+  }
+
+  Future<bool> delete(String id, {required bool archived}) async {
+    final analytics = AnalyticsConfig(db);
+    final goals = GoalRepository(db);
+    final deleted = await db.transaction(() async {
+      final row = await _trackerRow(id);
+      if (row == null || (row['archived_day'] != null) != archived) {
+        return false;
+      }
+      if (!archived && (await read()).wasUsed(_tracker(row))) return false;
+
+      final remove = <String>{};
+      for (final widget in await analytics.definitions()) {
+        final next = widget.withoutTracker(id);
+        if (next == null) {
+          remove.add(widget.id);
+        } else if (!identical(next, widget)) {
+          await analytics.putDefinition(next);
+        }
+      }
+      if (remove.isNotEmpty) await analytics.deleteWidgets(remove);
+      await analytics.savePins([
+        for (final pin in await analytics.pins())
+          if (pin.trackerId != id) pin,
+      ]);
+      await goals.removeTrackerSource('tracker:$id');
+      await _purgeHistory(id);
+      for (final table in ['tracker_entries', 'tracker_goal_versions']) {
+        await db.customStatement('DELETE FROM $table WHERE tracker_id = ?', [
+          id,
+        ]);
+      }
+      await db.customStatement('DELETE FROM trackers WHERE id = ?', [id]);
+      return true;
+    });
+    if (deleted) {
+      db.notifyUpdates({const TableUpdate('trackers')});
+      goals.changes.value++;
+      analytics.notifyPinsChanged();
+    }
+    return deleted;
+  }
+
+  Future<void> _purgeHistory(String id) async {
+    const filter = r"""
+      (entity = 'tracker' AND record_id = ?)
+      OR (entity IN ('entry', 'goal') AND
+          (json_extract(before_json, '$.tracker_id') = ? OR
+           json_extract(after_json, '$.tracker_id') = ?))
+      """;
+    final operations = await db
+        .customSelect(
+          'SELECT DISTINCT operation_id FROM tracker_events WHERE $filter',
+          variables: [Variable(id), Variable(id), Variable(id)],
+        )
+        .get();
+    await db.customStatement('DELETE FROM tracker_events WHERE $filter', [
+      id,
+      id,
+      id,
+    ]);
+    for (final operation in operations) {
+      final key = operation.read<String>('operation_id');
+      await db.customStatement(
+        'DELETE FROM sync_outbox WHERE id = ? AND '
+        'NOT EXISTS (SELECT 1 FROM tracker_events WHERE operation_id = ?)',
+        [key, key],
+      );
+      await db.customStatement(
+        'UPDATE sync_outbox SET undoes = NULL WHERE undoes = ? AND '
+        'NOT EXISTS (SELECT 1 FROM sync_outbox WHERE id = ?)',
+        [key, key],
+      );
+    }
+  }
 
   Future<String?> reorder(String id, int index) => _reorder((active) {
     final original = active.indexWhere((row) => row['id'] == id);

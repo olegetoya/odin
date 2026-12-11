@@ -53,13 +53,14 @@ class HabitProgress {
 
     if (tracker.kind == TrackerKind.daily) {
       for (var day = first; !day.isAfter(last); day = localDay(day, 1)) {
-        if (data.conditions(day).legacyProtection ||
+        if (!tracker.covers(day) ||
+            data.conditions(day).legacyProtection ||
             data.protectsMiss(tracker, day)) {
           continue;
         }
         if (done.contains(day)) {
           success();
-        } else if (day.isBefore(today) && day != archived) {
+        } else if (day.isBefore(today) && !tracker.archiveDay(day)) {
           current = 0;
         }
       }

@@ -173,9 +173,7 @@ class ReviewFacts {
       [
         for (final tracker in trackers.trackers)
           if (tracker.kind == TrackerKind.weekly &&
-              !end.isBefore(monday) &&
-              !tracker.start.isAfter(end) &&
-              (tracker.archived == null || !tracker.archived!.isBefore(monday)))
+              days.any((day) => tracker.covers(day.day)))
             (
               tracker: tracker,
               progress: HabitProgress.calculate(tracker, trackers, end),

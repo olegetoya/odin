@@ -301,16 +301,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           titleAction: actions,
         );
       }
-      if (pin.hidden && widget.editing) {
-        return Panel(
-          definition.title.isEmpty
-              ? resolveWidgetSource(stats, definition.sourceId)?.title ??
-                    'Analytics widget'
-              : definition.title,
-          const Text('Hidden'),
-          titleAction: actions,
-        );
-      }
       return AnalyticsWidgetCard(
         definition,
         stats,
@@ -334,9 +324,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
         return const SizedBox.shrink();
       }
     }
-    if (pin.hidden) {
-      child = const Text('Hidden');
-    } else if (pin.unavailableChart != null) {
+    if (pin.unavailableChart != null) {
       child = const Text(
         'This chart is unavailable. You can unpin it in Customize dashboard.',
       );
@@ -417,6 +405,8 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       stats,
       range,
       pin.period,
+      todayPin: pin,
+      fromToday: true,
       existing: AnalyticsWidgetDefinition(
         sourceId: source,
         view: supported,
@@ -431,14 +421,11 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     final definition = edit.definition;
     setState(() => busy = true);
     try {
-      await widget.config.saveWidget(
-        definition,
-        pin: pin.copyWith(
-          definitionId: definition.id,
-          period: definition.period,
-          range: definition.range,
-        ),
-      );
+      if (edit.pin case final placement?) {
+        await widget.config.saveWidget(definition, pin: placement);
+      } else {
+        await widget.config.unpinCard(pin.id, OdinLayout.windows);
+      }
       if (mounted) {
         setState(() {
           loading = _load();

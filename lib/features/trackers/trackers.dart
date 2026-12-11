@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/page_controls.dart';
+import '../../app/entity_dialogs.dart';
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
@@ -88,16 +89,46 @@ class _TrackersPageState extends State<TrackersPage> {
     actions: [
       (label: 'Edit tracker', run: () => _edit(tracker)),
       (label: 'History', run: () => _history(tracker)),
-      (
-        label: 'Archive tracker',
-        run: () => runChange(
-          context,
-          () => repository.archive(tracker.id),
-          undo: (message: 'Tracker archived', restore: repository.undo),
-        ),
-      ),
+      if (widget.data.wasUsed(tracker))
+        (
+          label: 'Archive',
+          run: () => runChange(
+            context,
+            () => repository.archive(tracker.id),
+            undo: (message: 'Tracker archived', restore: repository.undo),
+          ),
+        )
+      else
+        (label: 'Delete', run: () => _delete(tracker)),
     ],
   );
+
+  Future<void> _delete(Tracker tracker) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final consequences = await repository.deletionConsequences(tracker);
+      if (!mounted) return;
+      final confirmed = await confirmEntityDeletion(
+        context,
+        entity: 'tracker',
+        permanent: tracker.archived != null,
+        consequences: consequences.isEmpty ? null : consequences.join('\n'),
+      );
+      if (!mounted || !confirmed) return;
+      if (!await repository.delete(
+        tracker.id,
+        archived: tracker.archived != null,
+      )) {
+        throw StateError('The tracker changed before deletion.');
+      }
+    } catch (_) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Could not delete tracker. Try again.')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -183,10 +214,29 @@ class _TrackersPageState extends State<TrackersPage> {
                       subtitle: Text(
                         'Archived ${MaterialLocalizations.of(context).formatMediumDate(tracker.archived!)}',
                       ),
-                      trailing: IconButton(
-                        onPressed: () => _history(tracker),
-                        tooltip: 'History for ${tracker.title}',
-                        icon: const Icon(Icons.history),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            onPressed: () => _history(tracker),
+                            tooltip: 'History',
+                            icon: const Icon(Icons.list),
+                          ),
+                          IconButton(
+                            onPressed: () => runChange(
+                              context,
+                              () => repository.restore(tracker.id),
+                            ),
+                            tooltip: 'Restore',
+                            icon: const Icon(Icons.unarchive_outlined),
+                          ),
+                          IconButton(
+                            onPressed: () => _delete(tracker),
+                            tooltip: 'Delete permanently',
+                            color: Theme.of(context).colorScheme.error,
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
                       ),
                       onTap: () => _history(tracker),
                     ),
