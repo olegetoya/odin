@@ -595,6 +595,18 @@ void main() {
       expect(find.textContaining('Required pace'), findsNothing);
       Finder card(String id) =>
           find.byWidgetPredicate((w) => w is GoalCard && w.goal.id == id);
+      final bar = find.descendant(
+        of: card('working'),
+        matching: find.byType(LinearProgressIndicator),
+      );
+      final ring = find.descendant(
+        of: card('reached'),
+        matching: find.byType(CircularProgressIndicator),
+      );
+      expect(tester.getSize(bar).width, greaterThan(1100));
+      expect(tester.getSize(ring).width, 84);
+      expect(tester.getTopRight(bar).dx, tester.getTopRight(ring).dx);
+      expect(find.textContaining('Achieved \u00b7 '), findsOneWidget);
       final workingCard = card('working');
       await tap(
         find.descendant(

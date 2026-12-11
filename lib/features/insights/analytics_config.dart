@@ -61,7 +61,6 @@ class ChartPin {
     this.trackerId,
     this.range,
     this.width = PanelWidth.single,
-    this.hidden = false,
     this.asMetric = false,
     this.metric = PinMetric.tasks,
     this.unavailableChart,
@@ -74,13 +73,12 @@ class ChartPin {
   final String? trackerId;
   final DateSpan? range;
   final PanelWidth width;
-  final bool hidden, asMetric;
+  final bool asMetric;
   final PinMetric metric;
   final String? unavailableChart, definitionId, platform;
 
   ChartPin copyWith({
     PanelWidth? width,
-    bool? hidden,
     StatsPeriod? period,
     DateSpan? range,
     String? definitionId,
@@ -94,7 +92,6 @@ class ChartPin {
         ? null
         : range ?? this.range,
     width: width ?? this.width,
-    hidden: hidden ?? this.hidden,
     asMetric: asMetric,
     metric: metric,
     unavailableChart: unavailableChart,
@@ -140,7 +137,6 @@ class ChartPin {
     'start': range?.start.toIso8601String(),
     'end': range?.end.toIso8601String(),
     'width': width.name,
-    'hidden': hidden,
     'metric': asMetric,
     'metric_kind': metric.name,
     if (definitionId != null) 'definition': definitionId,
@@ -173,7 +169,6 @@ class ChartPin {
               .where((item) => item.name == value['width'])
               .firstOrNull ??
           PanelWidth.single,
-      hidden: value['hidden'] == true,
       asMetric: value['metric'] == true,
       metric:
           PinMetric.values
@@ -627,19 +622,11 @@ class AnalyticsConfig {
       windows,
       current.where((item) => !removed.contains(item.id)).toList(),
     );
-    if (orphanIds.isNotEmpty) {
-      await _save('widget.definitions', [
-        for (final item
-            in (await _read('widget.definitions') ?? []).whereType<Map>())
-          if (!orphanIds.contains(item['id'])) item,
-      ]);
-      if (other.any((item) => orphanIds.contains(item.id))) {
-        await savePlacements(
-          !windows,
-          other.where((item) => !orphanIds.contains(item.id)).toList(),
-        );
-      }
-    }
+    await saveOverviewOrder(windows, [
+      for (final item in order)
+        if (!removed.any((id) => item == 'widget:$id')) item,
+    ]);
+    if (orphanIds.isNotEmpty) await deleteWidgets(orphanIds);
     return WidgetRemoval(
       before,
       {windows: removed, !windows: orphanIds},
@@ -705,7 +692,7 @@ class AnalyticsConfig {
         final order = await overviewOrder(removal.windows);
         for (final (index, key) in removal.order.indexed) {
           if (removal.removed[removal.windows]!.any(
-                (id) => key == 'widget:$id',
+                (id) => key == 'widget:$id' && known.contains(id),
               ) &&
               !order.contains(key)) {
             order.insert(index.clamp(0, order.length), key);

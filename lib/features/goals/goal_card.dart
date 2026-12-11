@@ -100,7 +100,7 @@ class GoalCard extends StatelessWidget {
               Flexible(
                 child: Text(
                   achieved && goal.achievedAt != null
-                      ? '${result.status.label} ? ${local.formatMediumDate(goal.achievedAt!)}'
+                      ? '${result.status.label} \u00b7 ${local.formatMediumDate(goal.achievedAt!)}'
                       : result.status.label,
                   style: TextStyle(color: color),
                 ),

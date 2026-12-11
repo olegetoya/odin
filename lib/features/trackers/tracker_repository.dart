@@ -286,7 +286,7 @@ class TrackerRepository {
     return [
       for (final definition in await config.definitions())
         if (definition.referencesTracker(tracker.id))
-          '${definition.title.isEmpty ? '${tracker.title} ? ${definition.view.label}' : definition.title}${pinned(definition.id)}: '
+          '${definition.title.isEmpty ? '${tracker.title} \u00b7 ${definition.view.label}' : definition.title}${pinned(definition.id)}: '
               '${definition.withoutTracker(tracker.id) == null ? 'widget deleted' : 'tracker removed from widget'}',
       for (final goal in await GoalRepository(db).read())
         if (goal.sourceId == source)

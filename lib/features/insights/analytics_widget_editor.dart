@@ -252,7 +252,6 @@ class _WidgetEditorState extends State<_WidgetEditor> {
     return pin.copyWith(
       period: pinPeriod ?? pin.period,
       width: pinWidth ?? pin.width,
-      hidden: false,
       definitionId: definition.id,
     );
   }
