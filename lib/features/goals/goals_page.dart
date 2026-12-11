@@ -212,12 +212,13 @@ class _GoalsPageState extends State<GoalsPage> {
                   try {
                     await action();
                   } catch (_) {
-                    if (mounted)
+                    if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text('Could not open goal settings.'),
                         ),
                       );
+                    }
                   }
                 },
         ),
@@ -252,6 +253,7 @@ class _GoalsPageState extends State<GoalsPage> {
       itemBuilder: (_) => [
         if (draft == null) ...[
           const PopupMenuItem(value: 'edit', child: Text('Goal settings')),
+          const PopupMenuItem(value: 'expand', child: Text('Expand')),
           if (status == GoalStatus.expired)
             const PopupMenuItem(value: 'extend', child: Text('Extend')),
           const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
@@ -273,6 +275,8 @@ class _GoalsPageState extends State<GoalsPage> {
         switch (action) {
           case 'edit':
             await _edit(existing: goal);
+          case 'expand':
+            await showGoalDetails(context, goal, stats);
           case 'extend':
             await _extend(goal);
           case 'duplicate':
@@ -335,7 +339,7 @@ class _GoalsPageState extends State<GoalsPage> {
         frame: widget.frame,
         leading: AddPageItem('Add goal', busy ? null : _gallery),
         customizeLabel: 'Customize Goals',
-        customize: busy || draft != null || showArchived
+        customize: busy || draft != null
             ? null
             : () => setState(() => draft = [...placements]),
         cancel: busy || draft == null ? null : _cancelLayout,
@@ -377,7 +381,18 @@ class _GoalsPageState extends State<GoalsPage> {
             if (showArchived) ...[
               if (archived.isEmpty) const Text('No archived goals.'),
               for (final goal in archived)
-                GoalCard(goal, stats, key: ValueKey(goal.id)),
+                GoalCard(
+                  goal,
+                  stats,
+                  key: ValueKey(goal.id),
+                  actions: PopupMenuButton<String>(
+                    tooltip: 'Archived goal options',
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'expand', child: Text('Expand')),
+                    ],
+                    onSelected: (_) => showGoalDetails(context, goal, stats),
+                  ),
+                ),
             ] else ...[
               if (cards.isEmpty)
                 const Panel(

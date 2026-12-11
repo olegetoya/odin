@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/time_editor.dart';
+
 import '../settings/settings_section.dart';
 import '../../core/day.dart';
 import '../tasks/task_dialogs.dart';
@@ -197,7 +199,7 @@ class ReviewReminderSettings extends StatelessWidget {
   }
 
   Future<void> _pick(BuildContext context, {required bool start}) async {
-    final result = await showTimePicker(
+    final result = await pickOdinTime(
       context: context,
       initialTime: timeOfDay(start ? schedule.start : schedule.end),
     );

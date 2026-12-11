@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/time_editor.dart';
+
 import '../tasks/task_dialogs.dart';
 import '../reviews/review_schedule.dart';
 import 'settings_section.dart';
@@ -78,7 +80,7 @@ class BehaviorSettings extends StatelessWidget {
                 'Late review cutoff',
                 TextButton(
                   onPressed: () async {
-                    final time = await showTimePicker(
+                    final time = await pickOdinTime(
                       context: context,
                       initialTime: timeOfDay(schedule.lateCutoff),
                     );

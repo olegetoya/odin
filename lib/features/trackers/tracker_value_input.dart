@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/time_editor.dart';
+
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../tasks/task_dialogs.dart';
@@ -334,36 +336,14 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   }
 
   Future<void> _editTime(int? value) async {
-    final result = await showDialog<({int? value})>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit time'),
-        content: Text(trackerValue(context, tracker, value)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, (value: null)),
-            child: const Text('Reset'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final time = await showTimePicker(
-                context: context,
-                initialTime: value == null ? TimeOfDay.now() : timeOfDay(value),
-              );
-              if (context.mounted && time != null) {
-                Navigator.pop(context, (value: time.hour * 60 + time.minute));
-              }
-            },
-            child: const Text('Choose time'),
-          ),
-        ],
-      ),
+    final result = await editOdinTime(
+      context,
+      value == null ? TimeOfDay.now() : timeOfDay(value),
+      reset: true,
     );
-    if (mounted && result != null) _replace(result.value);
+    if (!mounted || result == null) return;
+    final time = result.time;
+    _replace(time == null ? null : time.hour * 60 + time.minute);
   }
 
   Widget _counter(num? value) {

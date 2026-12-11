@@ -2,22 +2,44 @@ import 'package:material_ui/material_ui.dart';
 
 import '../insights/analytics_panels.dart' show spanLabel;
 import '../../app/obsidian.dart';
-import '../../core/day.dart';
 import '../insights/analytics_widget.dart';
 import '../insights/analytics_widget_card.dart' show formatWidgetValue;
 import '../insights/charts.dart';
 import '../insights/statistics.dart';
 import '../trackers/tracker_icon_picker.dart';
-import '../trackers/habit_progress.dart';
-import '../trackers/streak_display.dart';
 import '../trackers/tracker.dart';
 import 'goal.dart';
 
+Future<void> showGoalDetails(
+  BuildContext context,
+  Goal goal,
+  Statistics stats,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    scrollable: true,
+    content: SizedBox(width: 520, child: GoalCard(goal, stats, details: true)),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
+  ),
+);
+
 class GoalCard extends StatelessWidget {
-  const GoalCard(this.goal, this.stats, {this.actions, super.key});
+  const GoalCard(
+    this.goal,
+    this.stats, {
+    this.actions,
+    this.details = false,
+    super.key,
+  });
   final Goal goal;
   final Statistics stats;
   final Widget? actions;
+  final bool details;
 
   @override
   Widget build(BuildContext context) {
@@ -25,11 +47,24 @@ class GoalCard extends StatelessWidget {
     final source = resolveWidgetSource(stats, goal.sourceId);
     final target = goal.target;
     final value = result.value;
-    final dates = spanLabel(context, result.range);
-    final colorScheme = Theme.of(context).colorScheme;
+    final local = MaterialLocalizations.of(context);
+    final dates = switch ((
+      goal.end,
+      goal.maintenance,
+      goal.legacyPeriod,
+      goal.archived,
+    )) {
+      (null, false, null, false) =>
+        'Since ${local.formatMediumDate(goal.start)}',
+      _ => spanLabel(context, result.range),
+    };
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final achieved = result.status == GoalStatus.achieved;
     final color = switch (result.status) {
-      GoalStatus.belowTarget || GoalStatus.expired => colorScheme.error,
-      _ => colorScheme.primary,
+      GoalStatus.achieved => successColor,
+      GoalStatus.belowTarget || GoalStatus.expired => scheme.error,
+      _ => scheme.primary,
     };
     String format(double? number) => source == null
         ? number == null
@@ -47,14 +82,10 @@ class GoalCard extends StatelessWidget {
         !goal.archived &&
         (result.status == GoalStatus.active ||
             result.status == GoalStatus.onTrack ||
-            result.status == GoalStatus.belowTarget ||
-            result.status == GoalStatus.noData);
-    final daysLeft = calendarDays((
-      start: localDay(stats.today, 1),
-      end: result.range.end,
-    ));
+            result.status == GoalStatus.belowTarget);
     final pace =
-        ongoing &&
+        details &&
+            ongoing &&
             goal.early &&
             !goal.measure.streak &&
             goal.showPace &&
@@ -67,106 +98,98 @@ class GoalCard extends StatelessWidget {
             target: target,
           )
         : null;
-    final content = Column(
-      spacing: 5,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (goal.measure.streak && value != null)
-          StreakDisplay(
-            progress: HabitProgress(
-              current: value.toInt(),
-              best: value.toInt(),
-              total: value.toInt(),
-            ),
-            weekly: result.unit == 'weeks',
-            pulse: value.toInt(),
-            large: true,
-          )
-        else
-          Text(
-            format(value),
-            style: Theme.of(context).textTheme.headlineSmall
-                ?.copyWith(color: color),
-          ),
-        Text(
-          'Target ${goal.upper ? 'at most' : 'at least'} ${format(target)}',
-          style: const TextStyle(color: secondary),
-        ),
-        Text(result.status.label, style: TextStyle(color: color)),
-      ],
-    );
     return Panel(
       result.title,
       Column(
         spacing: 8,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            spacing: 6,
-            children: [
-              TrackerGlyph(
-                source?.tracker?.icon ?? TrackerIcon.chartLine,
-                size: 16,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: GoalProgressIndicator(
+                content: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: format(value),
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          color: color,
+                        ),
+                      ),
+                      TextSpan(
+                        text: ' / ${goal.upper ? '? ' : ''}${format(target)}',
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          color: secondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  semanticsLabel:
+                      '${format(value)}, target ${goal.upper ? 'at most ' : ''}${format(target)}',
+                ),
+                ratio: ratio,
+                label: progress,
+                color: color,
+                ring: goal.ring,
+                expected: pace == null ? null : pace.expected / target,
               ),
+            ),
+          ),
+          Row(
+            spacing: 5,
+            children: [
+              if (achieved)
+                const Icon(
+                  Icons.check_circle_outline,
+                  size: 16,
+                  color: successColor,
+                ),
               Flexible(
                 child: Text(
-                  result.sourceTitle,
-                  style: const TextStyle(color: secondary),
+                  result.status.label,
+                  style: TextStyle(color: color),
                 ),
               ),
             ],
           ),
-          GoalProgressIndicator(
-            content: content,
-            ratio: ratio,
-            label: progress,
-            color: color,
-            ring: goal.ring,
-            expected: pace == null ? null : pace.expected / target,
-          ),
-          if (goal.legacyReason case final reason?) Text(reason),
-          if (goal.archived)
-            const Text('Archived', style: TextStyle(color: secondary))
-          else if (result.status == GoalStatus.achieved &&
-              goal.achievedAt != null)
-            Text(
-              'Achieved ${MaterialLocalizations.of(context).formatMediumDate(goal.achievedAt!)} · Archives after 48 hours',
-              style: const TextStyle(color: secondary),
-            )
-          else if (result.status == GoalStatus.expired)
-            const Text(
-              'Deadline ended · Extend or Archive',
-              style: TextStyle(color: secondary),
-            )
-          else if (goal.maintenance)
-            Text(
-              'Calendar ${goal.period.name} · No end date',
-              style: const TextStyle(color: secondary),
+          if (details) ...[
+            Row(
+              spacing: 6,
+              children: [
+                TrackerGlyph(
+                  source?.tracker?.icon ?? TrackerIcon.chartLine,
+                  size: 16,
+                ),
+                Flexible(
+                  child: Text(
+                    result.sourceTitle,
+                    style: const TextStyle(color: secondary),
+                  ),
+                ),
+              ],
             ),
-          if (ongoing && goal.end != null)
-            Text(
-              daysLeft == 0 ? 'Ends today' : '$daysLeft days left',
-              style: const TextStyle(color: secondary),
-            ),
-          if (ongoing && value != null && goal.upper)
-            Text(
-              value > target
-                  ? '${format(value - target)} over budget'
-                  : '${format(target - value)} budget remaining',
-            )
-          else if (ongoing &&
-              value != null &&
-              goal.early &&
-              !goal.measure.streak &&
-              value < target)
-            Text('${format(target - value)} remaining'),
-          if (pace?.required case final required?)
-            Text(
-              'Required pace ${format(required)}/day · Actual ${format(pace!.current)}/day',
-            ),
+            if (goal.legacyReason case final reason?) Text(reason),
+            if (goal.archivedAt case final date?)
+              Text(
+                'Archived ${local.formatMediumDate(date)}',
+                style: const TextStyle(color: secondary),
+              )
+            else if (achieved && goal.achievedAt != null)
+              Text(
+                'Achieved ${local.formatMediumDate(goal.achievedAt!)} ? Archives after 48 hours',
+                style: const TextStyle(color: secondary),
+              ),
+            if (pace?.required case final required?)
+              Text(
+                'Required pace ${format(required)}/day ? Actual ${format(pace!.current)}/day',
+              ),
+          ],
         ],
       ),
       detail: dates,
+      borderColor: achieved ? successColor.withValues(alpha: .48) : border,
       trailingTitleAction: true,
       titleAction: actions,
     );

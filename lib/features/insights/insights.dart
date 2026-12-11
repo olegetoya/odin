@@ -14,6 +14,7 @@ import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
 import '../goals/goal_editor.dart';
+import '../goals/goal_card.dart';
 import '../goals/goal_repository.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
@@ -1098,6 +1099,10 @@ class _InsightsPageState extends State<InsightsPage> {
               () => config.unpinWidget(definition.id, OdinLayout.windows),
             );
           case 'expand':
+            if (definition.linkedGoal case final goal?) {
+              await showGoalDetails(context, goal, stats);
+              return;
+            }
             await showDialog<void>(
               context: context,
               builder: (context) => AnalyticsDialog(

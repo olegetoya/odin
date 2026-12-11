@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/time_editor.dart';
 import '../../app/day_picker.dart';
 import '../../app/obsidian.dart';
 import '../../app/undo.dart';
@@ -244,7 +245,7 @@ class _TaskEditorState extends State<_TaskEditor> {
 
   Future<void> _setTime(bool isEnd) async {
     final value = isEnd ? end ?? start : start;
-    final selected = await showTimePicker(
+    final selected = await pickOdinTime(
       context: context,
       initialTime: value == null ? TimeOfDay.now() : timeOfDay(value),
     );

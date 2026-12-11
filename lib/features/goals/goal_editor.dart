@@ -308,9 +308,9 @@ class _GoalEditorState extends State<_GoalEditor> {
               style: TextStyle(color: secondary),
             ),
           if (allowUpper)
-            analyticsField('Direction', upper, [
-              (false, 'At least'),
-              (true, 'At most'),
+            analyticsField('Target condition', upper, [
+              (false, 'Reach the target'),
+              (true, 'Stay within the target'),
             ], (value) => setState(() => upper = value)),
           TextField(
             controller: target,

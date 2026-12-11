@@ -10,6 +10,7 @@ const background = Color(0xff090b0d),
     border = Color(0xff252b30),
     secondary = Color(0xff8b949e),
     progressTrack = Color(0xff3d464f);
+const successColor = Color(0xff3fb950);
 const accents = {
   'Emerald': 0xff3fb950,
   'Sapphire': 0xff599df5,
@@ -103,10 +104,12 @@ class Panel extends StatelessWidget {
     this.titleStyle,
     this.minimumHeaderHeight = 0,
     this.buildPreview,
+    this.borderColor = border,
     super.key,
   });
   final String title;
   final String? detail;
+  final Color borderColor;
   final Widget child;
   final Widget? titleAction, footer;
   final bool inlineDetail;
@@ -180,7 +183,7 @@ class Panel extends StatelessWidget {
       padding: const EdgeInsets.all(inset),
       decoration: BoxDecoration(
         color: surface,
-        border: Border.all(color: border, width: outline),
+        border: Border.all(color: borderColor, width: outline),
         borderRadius: BorderRadius.circular(4),
       ),
       child: buildPreview != null
