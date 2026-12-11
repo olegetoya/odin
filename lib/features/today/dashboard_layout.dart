@@ -1,16 +1,13 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show listEquals;
-
 import '../../core/persistence/database.dart';
 
 enum DashboardPanel {
-  tasks('Tasks'),
+  tasks("Today's tasks"),
   trackers('Today’s trackers'),
   summary('Task completion'),
   activity('Activity board'),
   dailyReview('Daily review'),
-  weeklyReview('Weekly planning'),
   weeklyReport('Weekly review');
 
   const DashboardPanel(this.label);
@@ -34,17 +31,11 @@ typedef DashboardSelection = ({
 });
 
 abstract final class DashboardLayout {
-  static const standardVersion = 2;
+  static const standardVersion = 3;
 
   static List<DashboardTile> defaults({bool windows = false}) => [
     for (final panel in [
-      if (windows) ...[
-        DashboardPanel.activity,
-        DashboardPanel.summary,
-      ] else ...[
-        DashboardPanel.summary,
-        DashboardPanel.activity,
-      ],
+      DashboardPanel.activity,
       DashboardPanel.tasks,
       DashboardPanel.trackers,
     ])
@@ -96,26 +87,26 @@ abstract final class DashboardLayout {
                     PanelWidth.single,
               ),
       ];
-      // The previous renderer already treated this exact layout as standard.
-      if (stored is List && listEquals(tiles, standard.tiles)) return standard;
-      // Earlier builds wrote the same array for Reset and for manual edits.
-      final legacyStandard =
-          entries.length == tiles.length &&
-          tiles.every((tile) => tile.width == PanelWidth.single) &&
-          entries.every(
-            (entry) => entry is Map && entry['width'] == 'single',
-          ) &&
-          (listEquals(tiles, defaults()) ||
-              listEquals(tiles, defaults(windows: true)) ||
-              listEquals(
-                tiles.map((tile) => tile.panel).toList(),
-                DashboardPanel.values,
-              ));
-      return (
-        tiles: tiles,
-        standard: false,
-        offerUpgrade: stored is List && legacyStandard,
-      );
+      final selection = (tiles: tiles, standard: false, offerUpgrade: false);
+      if (entries.any(
+        (entry) => entry is Map && entry['panel'] == 'weeklyReview',
+      )) {
+        await db.customStatement(
+          'UPDATE dashboard_layout SET panels = ? WHERE slot = 1 AND panels = ?',
+          [
+            jsonEncode({
+              'tiles': entries
+                  .where(
+                    (entry) =>
+                        entry is! Map || entry['panel'] != 'weeklyReview',
+                  )
+                  .toList(),
+            }),
+            row.read<String>('panels'),
+          ],
+        );
+      }
+      return selection;
     } on FormatException {
       return standard;
     }

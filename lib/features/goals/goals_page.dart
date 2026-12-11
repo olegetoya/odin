@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
 import '../../app/layout.dart';
+import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
 import '../insights/analytics_config.dart';
@@ -17,10 +18,17 @@ import 'goal_editor.dart';
 import 'goal_repository.dart';
 
 class GoalsPage extends StatefulWidget {
-  const GoalsPage(this.repository, this.stats, this.now, {super.key});
+  const GoalsPage(
+    this.repository,
+    this.stats,
+    this.now, {
+    this.frame,
+    super.key,
+  });
   final GoalRepository repository;
   final Statistics stats;
   final DateTime now;
+  final PageFrame? frame;
 
   @override
   State<GoalsPage> createState() => _GoalsPageState();
@@ -308,6 +316,8 @@ class _GoalsPageState extends State<GoalsPage> {
     );
   }
 
+  void _cancelLayout() => setState(() => draft = null);
+
   @override
   Widget build(BuildContext context) => FutureBuilder<void>(
     future: loading,
@@ -342,78 +352,54 @@ class _GoalsPageState extends State<GoalsPage> {
               ),
             ),
       ];
-      return Column(
-        spacing: OdinLayout.gap,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (draft == null)
-                IconButton(
-                  tooltip: 'Customize Goals',
-                  icon: const Icon(Icons.tune),
-                  onPressed: busy
-                      ? null
-                      : () => setState(() => draft = [...placements]),
-                )
-              else ...[
-                TextButton(
-                  onPressed: busy ? null : () => setState(() => draft = null),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          final layout = current;
-                          await _run(() async {
-                            await repository.savePlacements(windows, layout);
-                            if (mounted) setState(() => draft = null);
-                          });
-                        },
-                  child: const Text('Done'),
-                ),
-              ],
-              OutlinedButton.icon(
-                onPressed: busy ? null : _gallery,
-                style: OutlinedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                ),
-                icon: const Icon(Icons.add),
-                label: const Text('Add goal'),
+      return PageControls(
+        frame: widget.frame,
+        leading: AddPageItem('Add goal', busy ? null : _gallery),
+        customizeLabel: 'Customize Goals',
+        customize: busy || draft != null
+            ? null
+            : () => setState(() => draft = [...placements]),
+        cancel: busy || draft == null ? null : _cancelLayout,
+        body: Column(
+          spacing: OdinLayout.gap,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (draft != null)
+              CustomizeActions(
+                'Customize Goals',
+                cancel: busy ? null : _cancelLayout,
+                done: busy
+                    ? null
+                    : () => _run(() async {
+                        await repository.savePlacements(windows, current);
+                        if (mounted) _cancelLayout();
+                      }),
               ),
-            ],
-          ),
-          if (cards.isEmpty)
-            const Panel(
-              'No goals on this page',
-              Text('Use Add goal to set a target or show a saved goal.'),
-            )
-          else
-            DashboardGrid(cards),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: Text('Archive · ${archived.length}'),
-            children: [
-              if (archived.isEmpty) const Text('No archived goals'),
-              if (archived.isNotEmpty)
-                DashboardGrid([
-                  for (final goal in archived)
-                    (
-                      id: ValueKey(goal.id),
-                      width: PanelWidth.single,
-                      child: GoalCard(goal, stats),
-                    ),
-                ]),
-            ],
-          ),
-        ],
+            if (cards.isEmpty)
+              const Panel(
+                'No goals on this page',
+                Text('Use Add goal to set a target or show a saved goal.'),
+              )
+            else
+              DashboardGrid(cards),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text('Archive · ${archived.length}'),
+              children: [
+                if (archived.isEmpty) const Text('No archived goals'),
+                if (archived.isNotEmpty)
+                  DashboardGrid([
+                    for (final goal in archived)
+                      (
+                        id: ValueKey(goal.id),
+                        width: PanelWidth.single,
+                        child: GoalCard(goal, stats),
+                      ),
+                  ]),
+              ],
+            ),
+          ],
+        ),
       );
     },
   );

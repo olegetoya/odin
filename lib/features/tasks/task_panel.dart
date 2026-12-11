@@ -37,6 +37,7 @@ class TaskPanel extends StatefulWidget {
     this.items,
     this.actions, {
     this.preview = false,
+    this.title = 'Tasks',
     this.plan,
     this.range,
     this.openDay,
@@ -44,6 +45,7 @@ class TaskPanel extends StatefulWidget {
   });
 
   final bool preview;
+  final String title;
   final TaskPlan? plan;
   final DateSpan? range;
   final ValueChanged<DateTime>? openDay;
@@ -106,7 +108,7 @@ class _TaskPanelState extends State<TaskPanel> {
     ];
     const empty = Text('No tasks planned.');
     return Panel(
-      'Tasks',
+      widget.title,
       widget.preview
           ? const SizedBox.shrink()
           : Column(

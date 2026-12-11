@@ -22,12 +22,11 @@ import '../features/today/today_page.dart';
 
 import '../features/trackers/tracker_repository.dart';
 import '../features/trackers/trackers.dart';
-import '../features/trackers/tracker.dart';
-import '../features/trackers/day_conditions.dart';
 import 'obsidian.dart';
 import 'completion_checkbox.dart';
 import 'date_time.dart';
 import 'layout.dart';
+import 'page_controls.dart';
 
 const destinations = [
   'Today',
@@ -208,19 +207,6 @@ class _OdinAppState extends State<OdinApp> {
             if (mounted) widget.onReady?.call();
           });
         }
-        final activePage = snapshot.hasError
-            ? Panel(
-                'Local storage',
-                TextButton(
-                  onPressed: () => setState(
-                    () => reviewData = workspace.observe(widget.today),
-                  ),
-                  child: const Text('Could not load local data. Retry'),
-                ),
-              )
-            : facts == null
-            ? const Center(child: CircularProgressIndicator())
-            : content(context, facts);
         Widget frame(BuildContext context, bool desktop) {
           final inset = desktop
               ? OdinLayout.desktopInset
@@ -235,60 +221,87 @@ class _OdinAppState extends State<OdinApp> {
                   ),
                 )
               : child;
-          final header = Row(
-            children: [
-              Expanded(
-                child: Text(
-                  destinations[page],
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 30,
+          Widget pageFrame(Widget actions, Widget body) {
+            final header = Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: background,
+                border: Border.all(color: border),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: actions),
+                  if (!OdinLayout.windows)
+                    IconButton(
+                      tooltip: page == 5 ? 'Back to Today' : 'Settings',
+                      icon: Icon(page == 5 ? Icons.close : icons[5]),
+                      onPressed: () => navigate(page == 5 ? 0 : 5),
+                    ),
+                ],
+              ),
+            );
+            final scroll = SingleChildScrollView(
+              key: ValueKey(page),
+              padding: EdgeInsets.all(inset),
+              child: OdinWorkspace(
+                child: pageWidth(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: OdinLayout.gap,
+                    children: [if (!fixedHeader) header, body],
                   ),
                 ),
               ),
-              if (demo && desktop && page != 5)
-                const Padding(
-                  padding: EdgeInsets.only(right: 10),
-                  child: Text(
-                    'Development workspace',
-                    style: TextStyle(color: secondary, fontSize: 12),
+            );
+            if (!fixedHeader) return scroll;
+            return Column(
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(inset, 6, inset, 0),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: OdinLayout.workspaceMaxWidth,
+                      ),
+                      child: pageWidth(header),
+                    ),
                   ),
                 ),
-              if (page == 2 &&
-                  facts != null &&
-                  freezeEnabled(facts.history.preferences))
-                StreakFreezeButton(
-                  facts.trackers,
-                  widget.trackers,
-                  day: widget.today,
-                  compact: !desktop,
-                ),
-              if (!desktop)
-                IconButton(
-                  tooltip: page == 5 ? 'Back to Today' : 'Settings',
-                  icon: Icon(page == 5 ? Icons.close : icons[5]),
-                  onPressed: () => navigate(page == 5 ? 0 : 5),
-                ),
-            ],
-          );
-          final scroll = SingleChildScrollView(
-            key: ValueKey(page),
-            padding: EdgeInsets.all(inset),
-            child: OdinWorkspace(
-              child: pageWidth(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!fixedHeader) ...[
-                      header,
-                      SizedBox(height: page == 0 ? 6 : 20),
-                    ],
-                    activePage,
-                  ],
-                ),
-              ),
-            ),
-          );
+                Expanded(child: scroll),
+              ],
+            );
+          }
+
+          final activePage = facts != null && page < 5
+              ? content(context, facts, pageFrame)
+              : pageFrame(
+                  page == 5
+                      ? const Text(
+                          'Settings',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 30,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                  snapshot.hasError
+                      ? Panel(
+                          'Local storage',
+                          TextButton(
+                            onPressed: () => setState(
+                              () =>
+                                  reviewData = workspace.observe(widget.today),
+                            ),
+                            child: const Text(
+                              'Could not load local data. Retry',
+                            ),
+                          ),
+                        )
+                      : facts == null
+                      ? const Center(child: CircularProgressIndicator())
+                      : content(context, facts, pageFrame),
+                );
           return Scaffold(
             bottomNavigationBar: desktop || page == 5
                 ? null
@@ -360,36 +373,7 @@ class _OdinAppState extends State<OdinApp> {
                         ],
                       ),
                     ),
-                  Expanded(
-                    key: const ValueKey('Workspace'),
-                    child: fixedHeader
-                        ? Column(
-                            children: [
-                              Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: inset,
-                                  vertical: 6,
-                                ),
-                                decoration: const BoxDecoration(
-                                  color: background,
-                                  border: Border(
-                                    bottom: BorderSide(color: border),
-                                  ),
-                                ),
-                                child: Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: OdinLayout.workspaceMaxWidth,
-                                    ),
-                                    child: pageWidth(header),
-                                  ),
-                                ),
-                              ),
-                              Expanded(child: scroll),
-                            ],
-                          )
-                        : scroll,
-                  ),
+                  Expanded(key: const ValueKey('Workspace'), child: activePage),
                 ],
               ),
             ),
@@ -417,12 +401,19 @@ class _OdinAppState extends State<OdinApp> {
       onTap: () => navigate(i),
     ),
   );
-  Widget content(BuildContext context, ReviewFacts facts) {
+  Widget content(BuildContext context, ReviewFacts facts, PageFrame frame) {
     final trackerData = facts.trackers;
     final today = localDay(widget.today);
     switch (page) {
       case 0:
-        return TodayPage(widget.today, facts, workspace, actions, openDay);
+        return TodayPage(
+          widget.today,
+          facts,
+          workspace,
+          actions,
+          openDay,
+          frame: frame,
+        );
       case 1:
         return CalendarPage(
           selected,
@@ -431,16 +422,30 @@ class _OdinAppState extends State<OdinApp> {
           openDay,
           actions,
           workspace,
+          frame: frame,
         );
       case 2:
-        return TrackersPage(today, trackerData, widget.trackers, openDay);
+        return TrackersPage(
+          today,
+          trackerData,
+          widget.trackers,
+          openDay,
+          frame: frame,
+        );
       case 3:
-        return InsightsPage(facts, widget.today, openDay, widget.tasks.db);
+        return InsightsPage(
+          facts,
+          widget.today,
+          openDay,
+          widget.tasks.db,
+          frame: frame,
+        );
       case 4:
         return GoalsPage(
           goalRepository,
           Statistics.cached(facts, widget.today),
           widget.today,
+          frame: frame,
         );
       default:
         return Column(

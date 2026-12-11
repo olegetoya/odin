@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
+import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../core/persistence/database.dart';
 import '../reviews/review_facts.dart';
@@ -41,12 +42,15 @@ class InsightsPage extends StatefulWidget {
     this.today,
     this.openDay,
     this.db, {
+    this.frame,
     super.key,
   });
   final ReviewFacts facts;
   final DateTime today;
   final ValueChanged<DateTime> openDay;
   final OdinDatabase db;
+  final PageFrame? frame;
+
   @override
   State<InsightsPage> createState() => _InsightsPageState();
 }
@@ -138,50 +142,37 @@ class _InsightsPageState extends State<InsightsPage> {
   @override
   Widget build(BuildContext context) {
     final range = span;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final wide = OdinLayout.windows && box.maxWidth >= 770;
-        return Column(
-          spacing: OdinLayout.gap,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              alignment: wide ? WrapAlignment.spaceBetween : WrapAlignment.end,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (wide) SizedBox(width: 248, child: _periodControl(range)),
-                Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (draft == null)
-                      IconButton(
-                        tooltip: 'Customize Statistics',
-                        icon: const Icon(Icons.tune),
-                        onPressed: saving ? null : _customize,
-                      ),
-                    OutlinedButton.icon(
-                      onPressed: saving ? null : _addWidget,
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add widget'),
-                    ),
-                  ],
-                ),
-              ],
+    return PageControls(
+      frame: widget.frame,
+      leading: AddPageItem('Add widget', saving ? null : _addWidget),
+      customizeLabel: 'Customize Statistics',
+      customize: saving || draft != null ? null : _customize,
+      cancel: draft == null || saving ? null : _cancelLayout,
+      body: Column(
+        spacing: OdinLayout.gap,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: _periodControl(range),
             ),
-            if (!wide) _periodControl(range),
-            _overview(stats.totals(range)),
-          ],
-        );
-      },
+          ),
+          _overview(stats.totals(range)),
+        ],
+      ),
     );
   }
+
+  void _cancelLayout() => setState(() {
+    draft = null;
+    draftDefinitions.clear();
+    draftPins.clear();
+    draftHiddenPanels = null;
+    draftPlacements = null;
+    draftOrder = null;
+  });
 
   Future<void> _customize() async {
     if (saving) return;
@@ -338,16 +329,7 @@ class _InsightsPageState extends State<InsightsPage> {
                   child: const Text('Reset to default'),
                 ),
                 TextButton(
-                  onPressed: saving
-                      ? null
-                      : () => setState(() {
-                          draft = null;
-                          draftDefinitions.clear();
-                          draftPins.clear();
-                          draftHiddenPanels = null;
-                          draftPlacements = null;
-                          draftOrder = null;
-                        }),
+                  onPressed: saving ? null : _cancelLayout,
                   child: const Text('Cancel'),
                 ),
                 if (hasLegacy && result.data?.legacy != true)

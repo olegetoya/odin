@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
+import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
@@ -20,12 +21,15 @@ class TrackersPage extends StatefulWidget {
     this.data,
     this.repository,
     this.openDay, {
+    this.frame,
     super.key,
   });
   final DateTime today;
   final TrackerSnapshot data;
   final TrackerRepository repository;
   final ValueChanged<DateTime> openDay;
+
+  final PageFrame? frame;
 
   @override
   State<TrackersPage> createState() => _TrackersPageState();
@@ -178,76 +182,60 @@ class _TrackersPageState extends State<TrackersPage> {
     final listed = widget.data.trackers
         .where((tracker) => (tracker.archived != null) == showArchived)
         .toList();
-    return Column(
-      spacing: 10,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: surface,
-            border: Border.all(color: border),
-            borderRadius: BorderRadius.circular(4),
+    return PageControls(
+      frame: widget.frame,
+      leading: AddPageItem('Add tracker', _edit),
+      customizeLabel: 'Customize Trackers',
+      body: Column(
+        spacing: 10,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ArchiveSwitch(
+            showArchived,
+            toggle: () => setState(() => showArchived = !showArchived),
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
+          if (showArchived)
+            Panel(
+              'Archived trackers',
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (listed.isEmpty) const Text('No archived trackers.'),
+                  for (final tracker in listed)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: TrackerGlyph(tracker.icon),
+                      title: Text(tracker.title),
+                      subtitle: Text(
+                        'Archived ${MaterialLocalizations.of(context).formatMediumDate(tracker.archived!)}',
+                      ),
+                      trailing: IconButton(
+                        onPressed: () => _history(tracker),
+                        tooltip: 'History for ${tracker.title}',
+                        icon: const Icon(Icons.history),
+                      ),
+                      onTap: () => _history(tracker),
+                    ),
+                ],
+              ),
+            )
+          else if (listed.isEmpty)
+            const Text('No active trackers.')
+          else if (OdinLayout.windows)
+            _desktopGrid(listed)
+          else
+            ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              onReorderItem: (from, to) => _reorder(listed[from].id, to),
               children: [
-                TextButton.icon(
-                  onPressed: _edit,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add tracker'),
-                ),
-                TextButton(
-                  onPressed: () => setState(() => showArchived = !showArchived),
-                  child: Text(showArchived ? 'Show active' : 'Show archived'),
-                ),
+                for (final (index, tracker) in listed.indexed)
+                  _row(tracker, ReorderHandle(index)),
               ],
             ),
-          ),
-        ),
-        if (showArchived)
-          Panel(
-            'Archived trackers',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (listed.isEmpty) const Text('No archived trackers.'),
-                for (final tracker in listed)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: TrackerGlyph(tracker.icon),
-                    title: Text(tracker.title),
-                    subtitle: Text(
-                      'Archived ${MaterialLocalizations.of(context).formatMediumDate(tracker.archived!)}',
-                    ),
-                    trailing: IconButton(
-                      onPressed: () => _history(tracker),
-                      tooltip: 'History for ${tracker.title}',
-                      icon: const Icon(Icons.history),
-                    ),
-                    onTap: () => _history(tracker),
-                  ),
-              ],
-            ),
-          )
-        else if (listed.isEmpty)
-          const Text('No active trackers.')
-        else if (OdinLayout.windows)
-          _desktopGrid(listed)
-        else
-          ReorderableListView(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            onReorderItem: (from, to) => _reorder(listed[from].id, to),
-            children: [
-              for (final (index, tracker) in listed.indexed)
-                _row(tracker, ReorderHandle(index)),
-            ],
-          ),
-      ],
+        ],
+      ),
     );
   }
 

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
+import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
 import '../insights/analytics_config.dart';
@@ -27,6 +28,7 @@ class TodayPage extends StatefulWidget {
     this.workspace,
     this.actions,
     this.openDay, {
+    this.frame,
     super.key,
   });
   final DateTime now;
@@ -34,6 +36,8 @@ class TodayPage extends StatefulWidget {
   final ReviewWorkspace workspace;
   final TaskActions actions;
   final ValueChanged<DateTime> openDay;
+
+  final PageFrame? frame;
 
   @override
   State<TodayPage> createState() => _TodayPageState();
@@ -78,186 +82,191 @@ class _TodayPageState extends State<TodayPage> {
     }
   }
 
+  void _cancel() => setState(() => draft = null);
+
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: loading,
-    builder: (context, result) {
-      final current = saved ?? result.data;
-      if (current == null) {
-        return result.hasError
-            ? TextButton(
-                onPressed: () => setState(
-                  () => loading = DashboardLayout.read(
-                    widget.workspace.tasks.db,
-                    windows: OdinLayout.windows,
-                  ),
-                ),
-                child: const Text('Could not load dashboard. Retry'),
-              )
-            : const Center(child: CircularProgressIndicator());
-      }
-      final TodayPage(:now, :facts, :workspace, :openDay) = widget;
-      final today = localDay(now);
-      final dailyEnabled = facts.history.enabled(ReviewKind.daily, now);
-      final offer = ReviewSchedule(facts.history.preferences)
-          .previousDraft(now, facts);
-      final editing = draft != null;
-      final tiles = draft ?? current.tiles;
-      final shown = tiles.where((tile) => _available(tile.panel)).toList();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: OdinLayout.gap,
-        children: [
-          if (editing)
-            _editorActions(tiles)
-          else ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          MaterialLocalizations.of(context)
-                              .formatFullDate(today),
-                          style: const TextStyle(color: secondary),
+  Widget build(BuildContext context) {
+    final TodayPage(:now, :facts, :workspace, :openDay) = widget;
+    final today = localDay(now);
+    final dailyEnabled = facts.history.enabled(ReviewKind.daily, now);
+    return FutureBuilder(
+      future: loading,
+      builder: (context, result) {
+        final current = saved ?? result.data;
+        return PageControls(
+          frame: widget.frame,
+          leading: Text(
+            MaterialLocalizations.of(context).formatFullDate(today),
+            style: const TextStyle(color: secondary),
+          ),
+          customizeLabel: 'Customize dashboard',
+          customize: current == null || draft != null || saving
+              ? null
+              : () => setState(() {
+                  draft = [...current.tiles];
+                  draftStandard = current.standard;
+                }),
+          cancel: draft == null || saving ? null : _cancel,
+          body: current == null
+              ? result.hasError
+                    ? TextButton(
+                        onPressed: () => setState(
+                          () => loading = DashboardLayout.read(
+                            workspace.tasks.db,
+                            windows: OdinLayout.windows,
+                          ),
                         ),
-                      ),
-                      if (dailyEnabled)
-                        IconButton(
-                          tooltip: 'Open daily review',
-                          icon: const Icon(Icons.article_outlined),
-                          onPressed: () =>
-                              openDailyReview(context, workspace, today, now),
-                        ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Customize dashboard',
-                  icon: const Icon(Icons.tune),
-                  onPressed: () => setState(() {
-                    draft = [...current.tiles];
-                    draftStandard = current.standard;
-                  }),
-                ),
-              ],
+                        child: const Text('Could not load dashboard. Retry'),
+                      )
+                    : const Center(child: CircularProgressIndicator())
+              : _dashboard(current, today, dailyEnabled),
+        );
+      },
+    );
+  }
+
+  Widget _dashboard(
+    DashboardSelection current,
+    DateTime today,
+    bool dailyEnabled,
+  ) {
+    final TodayPage(:now, :facts, :workspace, :openDay) = widget;
+    final offer = ReviewSchedule(facts.history.preferences)
+        .previousDraft(now, facts);
+    final editing = draft != null;
+    final tiles = draft ?? current.tiles;
+    final shown = tiles.where((tile) => _available(tile.panel)).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: OdinLayout.gap,
+      children: [
+        if (editing)
+          _editorActions(tiles)
+        else ...[
+          if (dailyEnabled)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: IconButton(
+                tooltip: 'Open daily review',
+                icon: const Icon(Icons.article_outlined),
+                onPressed: () =>
+                    openDailyReview(context, workspace, today, now),
+              ),
             ),
-            if (dailyEnabled)
-              WelcomeAnchor(
-                now,
-                facts,
-                workspace,
-                openDay,
-                key: ValueKey((WelcomeAnchor, today)),
+          if (dailyEnabled)
+            WelcomeAnchor(
+              now,
+              facts,
+              workspace,
+              openDay,
+              key: ValueKey((WelcomeAnchor, today)),
+            ),
+          if (offer != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton.tonal(
+                onPressed: () =>
+                    openDailyReview(context, workspace, offer, now),
+                child: const Text('Review yesterday'),
               ),
-            if (offer != null)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: FilledButton.tonal(
-                  onPressed: () =>
-                      openDailyReview(context, workspace, offer, now),
-                  child: const Text('Review yesterday'),
-                ),
-              ),
-            if (current.offerUpgrade)
-              Panel(
-                'Dashboard layout',
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    FilledButton.tonal(
-                      onPressed: saving
-                          ? null
-                          : () => _save(
-                              DashboardLayout.defaults(
-                                windows: OdinLayout.windows,
-                              ),
-                              standard: true,
+            ),
+          if (current.offerUpgrade)
+            Panel(
+              'Dashboard layout',
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  FilledButton.tonal(
+                    onPressed: saving
+                        ? null
+                        : () => _save(
+                            DashboardLayout.defaults(
+                              windows: OdinLayout.windows,
                             ),
-                      child: const Text('Use new default'),
-                    ),
-                    TextButton(
-                      onPressed: saving
-                          ? null
-                          : () => _save(current.tiles, standard: false),
-                      child: const Text('Keep current layout'),
-                    ),
+                            standard: true,
+                          ),
+                    child: const Text('Use new default'),
+                  ),
+                  TextButton(
+                    onPressed: saving
+                        ? null
+                        : () => _save(current.tiles, standard: false),
+                    child: const Text('Keep current layout'),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        if (shown.isEmpty) const Text('No panels on your dashboard.'),
+        if (!editing && current.standard)
+          if (OdinLayout.windows)
+            _windowsDashboard(today)
+          else
+            Column(
+              spacing: OdinLayout.gap,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final tile in shown)
+                  KeyedSubtree(
+                    key: ValueKey(tile.panel),
+                    child: _panel(tile.panel, today),
+                  ),
+              ],
+            )
+        else
+          _DashboardGrid(
+            tiles: shown,
+            buildPair: editing
+                ? null
+                : (first, second, firstWidth, secondWidth) {
+                    if (!((first == DashboardPanel.tasks &&
+                            second == DashboardPanel.trackers) ||
+                        (first == DashboardPanel.trackers &&
+                            second == DashboardPanel.tasks))) {
+                      return null;
+                    }
+                    return _equalTaskPanels(
+                      first,
+                      second,
+                      today,
+                      firstWidth,
+                      secondWidth,
+                    );
+                  },
+            buildPanel: (_, tile) {
+              final index = tiles.indexOf(tile);
+              final panel = _panel(tile.panel, today);
+              if (!editing) return panel;
+              return DragTarget<DashboardPanel>(
+                onWillAcceptWithDetails: (details) =>
+                    !saving && details.data != tile.panel,
+                onAcceptWithDetails: (details) {
+                  final from = tiles.indexWhere(
+                    (item) => item.panel == details.data,
+                  );
+                  if (from >= 0) _move(from, index);
+                },
+                builder: (context, candidates, rejected) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _tileActions(index, tile, candidates.isNotEmpty),
+                    ExcludeFocus(child: IgnorePointer(child: panel)),
                   ],
                 ),
-              ),
-          ],
-          if (shown.isEmpty) const Text('No panels on your dashboard.'),
-          if (!editing && current.standard)
-            if (OdinLayout.windows)
-              _windowsDashboard(today)
-            else
-              Column(
-                spacing: OdinLayout.gap,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final tile in shown)
-                    KeyedSubtree(
-                      key: ValueKey(tile.panel),
-                      child: _panel(tile.panel, today),
-                    ),
-                ],
-              )
-          else
-            _DashboardGrid(
-              tiles: shown,
-              buildPair: editing
-                  ? null
-                  : (first, second, firstWidth, secondWidth) {
-                      if (!((first == DashboardPanel.tasks &&
-                              second == DashboardPanel.trackers) ||
-                          (first == DashboardPanel.trackers &&
-                              second == DashboardPanel.tasks))) {
-                        return null;
-                      }
-                      return _equalTaskPanels(
-                        first,
-                        second,
-                        today,
-                        firstWidth,
-                        secondWidth,
-                      );
-                    },
-              buildPanel: (_, tile) {
-                final index = tiles.indexOf(tile);
-                final panel = _panel(tile.panel, today);
-                if (!editing) return panel;
-                return DragTarget<DashboardPanel>(
-                  onWillAcceptWithDetails: (details) =>
-                      !saving && details.data != tile.panel,
-                  onAcceptWithDetails: (details) {
-                    final from = tiles.indexWhere(
-                      (item) => item.panel == details.data,
-                    );
-                    if (from >= 0) _move(from, index);
-                  },
-                  builder: (context, candidates, rejected) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _tileActions(index, tile, candidates.isNotEmpty),
-                      ExcludeFocus(child: IgnorePointer(child: panel)),
-                    ],
-                  ),
-                );
-              },
-            ),
-          PinnedStatistics(
-            Statistics.cached(facts, now),
-            AnalyticsConfig(workspace.tasks.db),
-            now: now,
-            editing: editing,
-            openDay: openDay,
+              );
+            },
           ),
-        ],
-      );
-    },
-  );
+        PinnedStatistics(
+          Statistics.cached(facts, now),
+          AnalyticsConfig(workspace.tasks.db),
+          now: now,
+          editing: editing,
+          openDay: openDay,
+        ),
+      ],
+    );
+  }
 
   Widget _editorActions(List<DashboardTile> tiles) {
     final hidden = DashboardPanel.values.where(
@@ -421,39 +430,9 @@ class _TodayPageState extends State<TodayPage> {
   Widget _windowsDashboard(DateTime today) => Column(
     spacing: OdinLayout.gap,
     children: [
-      LayoutBuilder(
-        builder: (context, box) {
-          const summaryWidth = 230.0;
-          final boardWidth = box.maxWidth - summaryWidth - OdinLayout.gap;
-          return IntrinsicHeight(
-            child: Row(
-              key: const ValueKey('Windows first dashboard row'),
-              spacing: OdinLayout.gap,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  key: const ValueKey(DashboardPanel.activity),
-                  child: ActivityBoard(
-                    widget.facts.tasks,
-                    today,
-                    widget.openDay,
-                    fitWeeks: true,
-                    availableWidth: boardWidth,
-                  ),
-                ),
-                SizedBox(
-                  key: const ValueKey(DashboardPanel.summary),
-                  width: summaryWidth,
-                  child: Summary(
-                    Statistics.cached(widget.facts, widget.now),
-                    vertical: true,
-                    expand: true,
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+      KeyedSubtree(
+        key: const ValueKey(DashboardPanel.activity),
+        child: _panel(DashboardPanel.activity, today),
       ),
       LayoutBuilder(
         builder: (_, box) {
@@ -497,6 +476,7 @@ class _TodayPageState extends State<TodayPage> {
         today,
         facts.tasks.on(today),
         preview: true,
+        title: DashboardPanel.tasks.label,
         actions,
         plan: facts.tasks,
         key: ValueKey((TaskPanel, today)),
@@ -525,10 +505,6 @@ class _TodayPageState extends State<TodayPage> {
         facts,
         workspace,
         showStreak: true,
-      ),
-      DashboardPanel.weeklyReview => Panel(
-        'Week',
-        WeeklyReviewLinks(now, workspace),
       ),
       DashboardPanel.weeklyReport => Panel(
         'Weekly reflection',

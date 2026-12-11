@@ -1,12 +1,15 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:intl/intl.dart';
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
 
 import '../../app/layout.dart';
+import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
 import '../reviews/daily_review.dart';
@@ -19,6 +22,9 @@ import '../tasks/task_panel.dart';
 import '../tasks/task_series_menu.dart';
 import '../today/dashboard.dart';
 import '../trackers/day_menu.dart';
+import '../trackers/day_conditions.dart';
+import '../today/dashboard_grid.dart';
+import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 
 import '../today/today_trackers.dart';
@@ -28,6 +34,18 @@ import 'calendar_overview.dart';
 import 'calendar_period.dart';
 import 'range_picker.dart';
 
+enum _CalendarPanel {
+  month('Month'),
+  overview('Day / Period overview'),
+  tasks('Tasks'),
+  trackers('Trackers');
+
+  const _CalendarPanel(this.label);
+  final String label;
+}
+
+typedef _CalendarTile = ({_CalendarPanel panel, PanelWidth width});
+
 class CalendarPage extends StatefulWidget {
   const CalendarPage(
     this.selected,
@@ -36,6 +54,7 @@ class CalendarPage extends StatefulWidget {
     this.select,
     this.actions,
     this.workspace, {
+    this.frame,
     super.key,
   });
   final DateTime selected;
@@ -44,6 +63,8 @@ class CalendarPage extends StatefulWidget {
   final ValueChanged<DateTime> select;
   final TaskActions actions;
   final ReviewWorkspace workspace;
+
+  final PageFrame? frame;
 
   @override
   State<CalendarPage> createState() => _CalendarPageState();
@@ -64,6 +85,242 @@ class _CalendarPageState extends State<CalendarPage> {
   TaskActions get actions => widget.actions;
   TrackerSnapshot get trackerData => facts.trackers;
   ReviewWorkspace get workspace => widget.workspace;
+
+  static List<_CalendarTile> _defaults() => [
+    for (final panel in _CalendarPanel.values)
+      (panel: panel, width: PanelWidth.single),
+  ];
+
+  String get _layoutKey =>
+      'calendar.layout.${OdinLayout.windows ? 'windows' : 'android'}';
+  late final Future<List<_CalendarTile>?> _loading = _readLayout();
+  List<_CalendarTile>? _saved, _draft;
+  bool _standardDraft = false;
+  bool _saving = false;
+
+  Future<List<_CalendarTile>?> _readLayout() async {
+    final row = await workspace.tasks.db
+        .customSelect(
+          'SELECT value FROM analytics_preferences WHERE name = ?',
+          variables: [Variable(_layoutKey)],
+        )
+        .getSingleOrNull();
+    if (row == null) return null;
+    try {
+      final entries = jsonDecode(row.read<String>('value'));
+      if (entries is! List) return null;
+      final seen = <_CalendarPanel>{};
+      final tiles = [
+        for (final entry in entries.whereType<Map>())
+          if (_CalendarPanel.values
+                  .where((panel) => panel.name == entry['panel'])
+                  .firstOrNull
+              case final _CalendarPanel panel when seen.add(panel))
+            (
+              panel: panel,
+              width:
+                  PanelWidth.values
+                      .where((width) => width.name == entry['width'])
+                      .firstOrNull ??
+                  PanelWidth.single,
+            ),
+      ];
+      if (!seen.contains(_CalendarPanel.month)) {
+        tiles.insert(0, (panel: _CalendarPanel.month, width: PanelWidth.full));
+      }
+      return tiles;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> _saveLayout() async {
+    final tiles = [..._draft!];
+    final standard = _standardDraft;
+    setState(() => _saving = true);
+    try {
+      await workspace.tasks.db.customStatement(
+        'INSERT OR REPLACE INTO analytics_preferences(name, value) VALUES (?, ?)',
+        [
+          _layoutKey,
+          jsonEncode(
+            standard
+                ? null
+                : [
+                    for (final tile in tiles)
+                      {'panel': tile.panel.name, 'width': tile.width.name},
+                  ],
+          ),
+        ],
+      );
+      if (mounted)
+        setState(() {
+          _saved = standard ? _defaults() : tiles;
+          _draft = null;
+        });
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save calendar layout.')),
+        );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  bool _usingDefault(List<_CalendarTile> tiles) =>
+      tiles.length == _CalendarPanel.values.length &&
+      tiles.indexed.every(
+        (entry) =>
+            entry.$2.panel.index == entry.$1 &&
+            entry.$2.width == PanelWidth.single,
+      );
+
+  void _cancelLayout() => setState(() => _draft = null);
+
+  void _move(int from, int to) => setState(() {
+    _standardDraft = false;
+    _draft!.insert(to, _draft!.removeAt(from));
+  });
+
+  Widget _editor(List<_CalendarTile> tiles) {
+    final hidden = _CalendarPanel.values.where(
+      (panel) => !tiles.any((tile) => tile.panel == panel),
+    );
+    return CustomizeActions(
+      'Customize Calendar',
+      cancel: _saving ? null : _cancelLayout,
+      done: _saving ? null : _saveLayout,
+      options: [
+        if (hidden.isNotEmpty)
+          PopupMenuButton<_CalendarPanel>(
+            enabled: !_saving,
+            onSelected: (panel) => setState(() {
+              _standardDraft = false;
+              tiles.add((panel: panel, width: PanelWidth.single));
+            }),
+            itemBuilder: (_) => [
+              for (final panel in hidden)
+                PopupMenuItem(value: panel, child: Text(panel.label)),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Text('Add panel'),
+            ),
+          ),
+        TextButton(
+          onPressed: _saving
+              ? null
+              : () => setState(() {
+                  _standardDraft = true;
+                  _draft = _defaults();
+                }),
+          child: const Text('Reset to default'),
+        ),
+      ],
+    );
+  }
+
+  Widget _editablePanel(_CalendarTile tile, Widget child) {
+    final index = _draft!.indexOf(tile);
+    final label = tile.panel.label;
+    return DragTarget<_CalendarPanel>(
+      onWillAcceptWithDetails: (event) => !_saving && event.data != tile.panel,
+      onAcceptWithDetails: (event) =>
+          _move(_draft!.indexWhere((item) => item.panel == event.data), index),
+      builder: (context, candidates, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: candidates.isEmpty
+                ? raised
+                : Theme.of(context).colorScheme.primary.withValues(alpha: .18),
+            borderRadius: BorderRadius.circular(8),
+            child: Row(
+              children: [
+                if (!_saving && _draft!.length > 1)
+                  Draggable<_CalendarPanel>(
+                    data: tile.panel,
+                    feedback: Material(
+                      color: raised,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(label),
+                      ),
+                    ),
+                    child: Tooltip(
+                      message: 'Drag $label to reorder',
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 12,
+                        ),
+                        child: Icon(
+                          Icons.drag_indicator,
+                          color: secondary,
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Move $label earlier',
+                  onPressed: _saving || index == 0
+                      ? null
+                      : () => _move(index, index - 1),
+                  icon: const Icon(Icons.arrow_upward, size: 18),
+                ),
+                IconButton(
+                  tooltip: 'Move $label later',
+                  onPressed: _saving || index + 1 == _draft!.length
+                      ? null
+                      : () => _move(index, index + 1),
+                  icon: const Icon(Icons.arrow_downward, size: 18),
+                ),
+                PopupMenuButton<String>(
+                  enabled: !_saving,
+                  tooltip: 'Customize $label',
+                  onSelected: (action) => setState(() {
+                    _standardDraft = false;
+                    if (action == 'hide') {
+                      _draft!.removeAt(index);
+                    } else {
+                      _draft![index] = (
+                        panel: tile.panel,
+                        width: PanelWidth.values.byName(action),
+                      );
+                    }
+                  }),
+                  itemBuilder: (_) => [
+                    if (OdinLayout.windows)
+                      for (final width in PanelWidth.values)
+                        CheckedPopupMenuItem(
+                          checked: tile.width == width,
+                          value: width.name,
+                          child: Text(width.label),
+                        ),
+                    if (tile.panel != _CalendarPanel.month)
+                      const PopupMenuItem(
+                        value: 'hide',
+                        child: Text('Hide panel'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          ExcludeFocus(child: IgnorePointer(child: child)),
+        ],
+      ),
+    );
+  }
 
   @override
   void didUpdateWidget(CalendarPage oldWidget) {
@@ -128,18 +385,87 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _loading,
+    builder: (context, snapshot) {
+      final saved = _saved ?? snapshot.data ?? _defaults();
+      final draft = _draft;
+      return PageControls(
+        frame: widget.frame,
+        customizeLabel: 'Customize Calendar',
+        customize:
+            draft == null && snapshot.connectionState == ConnectionState.done
+            ? () => setState(() {
+                _standardDraft = _usingDefault(saved);
+                _draft = [...saved];
+              })
+            : null,
+        cancel: draft == null || _saving ? null : _cancelLayout,
+        body: _calendar(draft ?? saved),
+      );
+    },
+  );
+
+  Widget _calendar(List<_CalendarTile> tiles) {
     final stats = Statistics.cached(facts, now);
+    final activeRange = range;
+    final editing = _draft != null;
+    Widget panel(_CalendarPanel id, double width, {bool compact = true}) =>
+        switch (id) {
+          _CalendarPanel.month => _month(context, width),
+          _CalendarPanel.overview =>
+            activeRange == null
+                ? _overview(context, stats, compact: compact)
+                : CalendarPeriodOverview(
+                    stats,
+                    activeRange,
+                    onClear: _clear,
+                    compact: compact,
+                  ),
+          _CalendarPanel.tasks => TaskPanel(
+            selected,
+            activeRange == null
+                ? plan.on(selected)
+                : plan
+                      .between(activeRange.start, activeRange.end)
+                      .values
+                      .expand((tasks) => tasks)
+                      .toList(),
+            actions,
+            preview: true,
+            range: activeRange,
+            openDay: _singleDay,
+            plan: facts.tasks,
+            key: ValueKey(('Calendar tasks', selected, activeRange)),
+          ),
+          _CalendarPanel.trackers =>
+            activeRange != null
+                ? CalendarPeriodTrackers(
+                    stats,
+                    activeRange,
+                    _singleDay,
+                    key: ValueKey(activeRange),
+                  )
+                : TodayTrackers(
+                    selected,
+                    trackerData,
+                    workspace.trackers,
+                    calendarToday: today,
+                    panelWidth: width,
+                    key: ValueKey(('Calendar trackers', selected)),
+                  ),
+        };
     return PopScope(
-      canPop: range == null,
+      canPop: editing || range == null,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && range != null) _clear();
+        if (!popped && !editing && range != null) _clear();
       },
       child: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (range != null) _clear();
-          },
+          if (!editing)
+            const SingleActivator(LogicalKeyboardKey.escape): () {
+              if (range != null) _clear();
+            },
         },
         child: Focus(
           autofocus: true,
@@ -148,74 +474,76 @@ class _CalendarPageState extends State<CalendarPage> {
               final width = box.maxWidth;
               final split =
                   OdinLayout.windows && width >= OdinLayout.pairBreakpoint;
-              final overviewWidth = split ? 230.0 : width;
-              final monthWidth = split
-                  ? width - overviewWidth - OdinLayout.gap
-                  : width;
-              final panelWidth = split ? (width - OdinLayout.gap) / 2 : width;
-              final month = _month(context, monthWidth);
-              final activeRange = range;
-              final overview = activeRange == null
-                  ? _overview(context, stats, compact: !split)
-                  : CalendarPeriodOverview(
-                      stats,
-                      activeRange,
-                      onClear: _clear,
-                      compact: !split,
-                    );
-              final tasks = TaskPanel(
-                selected,
-                activeRange == null
-                    ? plan.on(selected)
-                    : plan
-                          .between(activeRange.start, activeRange.end)
-                          .values
-                          .expand((tasks) => tasks)
-                          .toList(),
-                actions,
-                preview: true,
-                range: activeRange,
-                openDay: _singleDay,
-                plan: facts.tasks,
-                key: ValueKey(('Calendar tasks', selected, activeRange)),
-              );
-              final trackers = activeRange != null
-                  ? CalendarPeriodTrackers(
-                      stats,
-                      activeRange,
-                      _singleDay,
-                      key: ValueKey(activeRange),
-                    )
-                  : TodayTrackers(
-                      selected,
-                      trackerData,
-                      workspace.trackers,
-                      calendarToday: today,
-                      panelWidth: panelWidth,
-                      key: ValueKey(('Calendar trackers', selected)),
-                    );
+              if (_usingDefault(tiles) && !editing && split) {
+                final monthWidth = width - 230 - OdinLayout.gap;
+                final half = (width - OdinLayout.gap) / 2;
+                return Column(
+                  spacing: OdinLayout.gap,
+                  children: [
+                    EqualHeightPanels(
+                      first: panel(_CalendarPanel.month, monthWidth),
+                      second: panel(
+                        _CalendarPanel.overview,
+                        230,
+                        compact: false,
+                      ),
+                      secondWidth: 230,
+                      firstDefinesHeight: true,
+                    ),
+                    EqualHeightPanels(
+                      first: panel(_CalendarPanel.tasks, half),
+                      second: panel(_CalendarPanel.trackers, half),
+                      secondWidth: half,
+                    ),
+                  ],
+                );
+              }
               return Column(
                 spacing: OdinLayout.gap,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (split) ...[
-                    EqualHeightPanels(
-                      first: month,
-                      second: overview,
-                      secondWidth: overviewWidth,
-                      firstDefinesHeight: true,
-                    ),
-                    EqualHeightPanels(
-                      first: tasks,
-                      second: trackers,
-                      secondWidth: panelWidth,
-                    ),
-                  ] else ...[
-                    month,
-                    overview,
-                    tasks,
-                    trackers,
-                  ],
+                  if (editing) _editor(tiles),
+                  DashboardGrid(
+                    [
+                      for (final tile in tiles)
+                        (
+                          id: ValueKey(tile.panel),
+                          width: split ? tile.width : PanelWidth.full,
+                          child: LayoutBuilder(
+                            builder: (context, box) {
+                              final child = panel(tile.panel, box.maxWidth);
+                              return editing
+                                  ? _editablePanel(tile, child)
+                                  : child;
+                            },
+                          ),
+                        ),
+                    ],
+                    buildPair: editing
+                        ? null
+                        : (first, second, firstWidth, secondWidth) {
+                            final a = (first as ValueKey<_CalendarPanel>).value;
+                            final b =
+                                (second as ValueKey<_CalendarPanel>).value;
+                            final panels = {a, b};
+                            final previews = panels.containsAll([
+                              _CalendarPanel.tasks,
+                              _CalendarPanel.trackers,
+                            ]);
+                            final calendar = panels.containsAll([
+                              _CalendarPanel.month,
+                              _CalendarPanel.overview,
+                            ]);
+                            if (!previews && !calendar) return null;
+                            return EqualHeightPanels(
+                              first: panel(a, firstWidth),
+                              second: panel(b, secondWidth),
+                              secondWidth: secondWidth,
+                              firstDefinesHeight:
+                                  calendar && a == _CalendarPanel.month,
+                            );
+                          },
+                  ),
                 ],
               );
             },
@@ -245,7 +573,7 @@ class _CalendarPageState extends State<CalendarPage> {
         child: SizedBox(
           width: gridWidth,
           child: Column(
-            spacing: 6,
+            spacing: OdinLayout.windows ? 6 : 2,
             children: [
               Row(
                 children: [
@@ -351,18 +679,31 @@ class _CalendarPageState extends State<CalendarPage> {
           ),
         ),
       ),
-      titleAction: PopupMenuButton<String>(
-        tooltip: 'Month actions',
-        onSelected: (action) {
-          if (action == 'range') {
-            _selectRange();
-          } else {
-            showRepeatingTasks(context, actions.repository);
-          }
-        },
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: 'range', child: Text('Select range')),
-          PopupMenuItem(value: 'repeat', child: Text('Repeating tasks')),
+      headerGap: OdinLayout.windows ? 14 : 6,
+      titleAction: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (freezeEnabled(facts.history.preferences))
+            StreakFreezeButton(
+              trackerData,
+              workspace.trackers,
+              day: today,
+              compact: !OdinLayout.windows || panelWidth < 430,
+            ),
+          PopupMenuButton<String>(
+            tooltip: 'Month actions',
+            onSelected: (action) {
+              if (action == 'range') {
+                _selectRange();
+              } else {
+                showRepeatingTasks(context, actions.repository);
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'range', child: Text('Select range')),
+              PopupMenuItem(value: 'repeat', child: Text('Repeating tasks')),
+            ],
+          ),
         ],
       ),
       key: const ValueKey('Calendar month'),
@@ -412,8 +753,6 @@ class _CalendarPageState extends State<CalendarPage> {
         day: selected,
         today: today,
         repository: workspace.trackers,
-        freeze: trackerData,
-        freezeEnabled: freezeEnabled(facts.history.preferences),
         extraActions: [
           if (!future && (daily || summary.record != null))
             (

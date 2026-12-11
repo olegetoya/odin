@@ -52,77 +52,48 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 Finder tile(DashboardPanel panel) => find.byKey(ValueKey(panel));
 
 void main() {
-  testWidgets(
-    'Legacy standard offers a one-time choice and Reset persists the platform standard',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1000, 650));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final folder = Directory.systemTemp.createTempSync('odin-layout-');
-      addTearDown(() => folder.delete(recursive: true));
-      final file = File('${folder.path}/odin.sqlite');
-      var db = OdinDatabase(NativeDatabase(file));
-      addTearDown(() => db.close());
-      final old = [
-        for (final panel in DashboardPanel.values)
-          {'panel': panel.name, 'width': PanelWidth.single.name},
-      ];
-      await db.customStatement(
-        'INSERT INTO dashboard_layout (slot, panels) VALUES (1, ?)',
-        [jsonEncode(old)],
-      );
-      final pin = ChartPin(period: StatsPeriod.week, chart: ChartKind.line);
-      await AnalyticsConfig(db).addPin(pin);
-      Future<void> restart() async {
-        await tester.pumpWidget(const SizedBox());
-        await tester.pumpAndSettle();
-        await db.close();
-        db = OdinDatabase(NativeDatabase(file));
-        await openApp(tester, db);
-      }
-
-      final standardRow = find.byKey(
-        const ValueKey('Windows first dashboard row'),
-      );
-      await openApp(tester, db);
-      expect(find.text('Use new default'), findsOneWidget);
-      expect(standardRow, findsNothing);
-      await tap(tester, find.text('Keep current layout'));
-      await restart();
-      expect(find.text('Use new default'), findsNothing);
-      expect(standardRow, findsNothing);
-      expect(await DashboardLayout.load(db), hasLength(old.length));
-
-      await tap(tester, find.byTooltip('Customize dashboard'));
-      await tap(tester, find.text('Reset to default'));
-      await tap(tester, find.text('Done'));
-      await restart();
-      expect(standardRow, findsOneWidget);
-      expect((await DashboardLayout.read(db, windows: true)).standard, isTrue);
-      expect(await DashboardLayout.load(db), DashboardLayout.defaults());
-      expect((await AnalyticsConfig(db).pins()).single.toJson(), pin.toJson());
-
-      await db.customStatement(
-        'UPDATE dashboard_layout SET panels = ? WHERE slot = 1',
-        [jsonEncode(old)],
-      );
-      await restart();
-      await tap(tester, find.text('Use new default'));
-      await restart();
-      expect(standardRow, findsOneWidget);
-      expect(find.text('Use new default'), findsNothing);
-
-      old.first['width'] = PanelWidth.wide.name;
-      await db.customStatement(
-        'UPDATE dashboard_layout SET panels = ? WHERE slot = 1',
-        [jsonEncode(old)],
-      );
-      await restart();
-      expect(find.text('Use new default'), findsNothing);
-      expect(standardRow, findsNothing);
-      expect((await DashboardLayout.load(db)).first.width, PanelWidth.wide);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-  );
+  testWidgets('Reset restores the new default and preserves Today pins', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 850));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.customStatement(
+      'INSERT INTO dashboard_layout (slot, panels) VALUES (1, ?)',
+      [
+        jsonEncode({
+          'tiles': [
+            {'panel': 'summary', 'width': 'full'},
+            {'panel': 'weeklyReview', 'width': 'full'},
+          ],
+        }),
+      ],
+    );
+    final pin = ChartPin(period: StatsPeriod.week, chart: ChartKind.line);
+    await AnalyticsConfig(db).addPin(pin);
+    await openApp(tester, db);
+    expect(find.text('Task completion'), findsOneWidget);
+    expect(find.text('Weekly planning'), findsNothing);
+    final stored = await db
+        .customSelect('SELECT panels FROM dashboard_layout')
+        .getSingle();
+    expect(stored.read<String>('panels'), isNot(contains('weeklyReview')));
+    await tap(tester, find.byTooltip('Customize dashboard'));
+    await tap(tester, find.text('Reset to default'));
+    await tap(tester, find.text('Done'));
+    expect(find.text("Today's tasks"), findsOneWidget);
+    expect(tile(DashboardPanel.summary), findsNothing);
+    expect((await DashboardLayout.read(db, windows: true)).standard, isTrue);
+    expect(await DashboardLayout.load(db), DashboardLayout.defaults());
+    expect((await AnalyticsConfig(db).pins()).single.toJson(), pin.toJson());
+    await tap(tester, find.byTooltip('Customize dashboard'));
+    await tap(tester, find.text('Add panel'));
+    expect(find.text('Weekly planning'), findsNothing);
+    await tap(tester, find.text('Task completion').last);
+    await tap(tester, find.text('Cancel'));
+    expect(tile(DashboardPanel.summary), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets(
     'Windows defaults give the board room and grow historical weeks to the left',
@@ -270,7 +241,7 @@ void main() {
       ],
     );
     final existing = [
-      (panel: DashboardPanel.weeklyReview, width: PanelWidth.full),
+      (panel: DashboardPanel.weeklyReport, width: PanelWidth.full),
     ];
     await DashboardLayout.save(db, existing);
     expect(await DashboardLayout.load(db), existing);
@@ -365,7 +336,7 @@ void main() {
       final originalWidth = tester.getSize(tasks).width;
       await tap(tester, find.byTooltip('Customize dashboard'));
       await tap(tester, find.byTooltip('Move Today’s trackers earlier'));
-      await tap(tester, find.byTooltip('Customize Tasks'));
+      await tap(tester, find.byTooltip("Customize Today's tasks"));
       await tap(tester, find.text('Two columns'));
       expect(tester.getSize(tasks).width, greaterThan(originalWidth * 2));
       await tap(tester, find.byTooltip('Customize Activity board'));
@@ -378,7 +349,7 @@ void main() {
       await tester.ensureVisible(dragHandle);
       await tester.pumpAndSettle();
       final start = tester.getCenter(dragHandle);
-      final destination = tester.getCenter(tile(DashboardPanel.weeklyReview));
+      final destination = tester.getCenter(tile(DashboardPanel.weeklyReport));
       await tester.dragFrom(start, destination - start);
       await tester.pumpAndSettle();
       await tap(tester, find.byTooltip('Customize Daily review'));
@@ -389,7 +360,7 @@ void main() {
           .toList();
       expect(
         order.indexOf(DashboardPanel.activity),
-        lessThan(order.indexOf(DashboardPanel.weeklyReview)),
+        lessThan(order.indexOf(DashboardPanel.weeklyReport)),
       );
 
       await tester.pumpWidget(const SizedBox());
