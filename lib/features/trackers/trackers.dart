@@ -1,8 +1,5 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/layout.dart';
 import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
@@ -37,7 +34,8 @@ class TrackersPage extends StatefulWidget {
 
 class _TrackersPageState extends State<TrackersPage> {
   bool showArchived = false;
-  final _cardKeys = <String, GlobalKey>{};
+  List<String>? draft;
+  bool saving = false;
   TrackerRepository get repository => widget.repository;
 
   Future<void> _edit([Tracker? tracker]) async {
@@ -56,19 +54,37 @@ class _TrackersPageState extends State<TrackersPage> {
     );
   }
 
-  void _reorder(String id, int index) =>
-      runChange(context, () => repository.reorder(id, index));
+  void _cancel() => setState(() => draft = null);
 
-  Widget _row(Tracker tracker, Widget? handle, {double? width}) => TrackerRow(
+  void _move(int from, int to) => setState(() {
+    draft!.insert(to, draft!.removeAt(from));
+  });
+
+  Future<void> _save() async {
+    final order = [...draft!];
+    setState(() => saving = true);
+    try {
+      await repository.reorderActive(order);
+      if (mounted) _cancel();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save tracker order.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Widget _row(Tracker tracker) => TrackerRow(
     key: ValueKey(tracker.id),
     tracker: tracker,
     day: widget.today,
     today: widget.today,
     data: widget.data,
     repository: repository,
-    handle: handle,
     onTrackersPage: true,
-    cardWidth: width,
     actions: [
       (label: 'Edit tracker', run: () => _edit(tracker)),
       (label: 'History', run: () => _history(tracker)),
@@ -83,116 +99,41 @@ class _TrackersPageState extends State<TrackersPage> {
     ],
   );
 
-  Widget _desktopGrid(List<Tracker> listed) => LayoutBuilder(
-    builder: (context, box) {
-      const gap = OdinLayout.gap;
-      final columns =
-          listed.length >= 6 &&
-              box.maxWidth >= TrackerRow.minDesktopColumnWidth * 2 + gap
-          ? 2
-          : 1;
-      final width = math.min(
-        TrackerCard.maxDesktopWidth,
-        (box.maxWidth - (columns - 1) * gap) / columns,
-      );
-      Widget card(int index) {
-        final tracker = listed[index];
-        return SizedBox(
-          key: _cardKeys.putIfAbsent(tracker.id, GlobalKey.new),
-          width: width,
-          child: DragTarget<String>(
-            onWillAcceptWithDetails: (details) =>
-                details.data != tracker.id &&
-                listed.any((t) => t.id == details.data),
-            onAcceptWithDetails: (details) => _reorder(details.data, index),
-            builder: (context, candidates, _) => DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                color: candidates.isEmpty
-                    ? null
-                    : Theme.of(context).colorScheme.primary,
-              ),
-              child: _row(
-                tracker,
-                listed.length <= 1
-                    ? null
-                    : Draggable<String>(
-                        data: tracker.id,
-                        maxSimultaneousDrags: 1,
-                        feedback: Material(
-                          color: raised,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: width),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Text(
-                                tracker.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ),
-                        child: const Tooltip(
-                          message: 'Drag to reorder',
-                          child: SizedBox(
-                            width: 28,
-                            height: 48,
-                            child: Icon(Icons.drag_handle, size: 20),
-                          ),
-                        ),
-                      ),
-                width: width,
-              ),
-            ),
-          ),
-        );
-      }
-
-      return Column(
-        spacing: 4,
-        children: [
-          for (var start = 0; start < listed.length; start += columns)
-            IntrinsicHeight(
-              child: Row(
-                spacing: gap,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (
-                    var index = start;
-                    index < math.min(start + columns, listed.length);
-                    index++
-                  )
-                    card(index),
-                ],
-              ),
-            ),
-        ],
-      );
-    },
-  );
-
   @override
   Widget build(BuildContext context) {
-    _cardKeys.removeWhere(
-      (id, _) => !widget.data.trackers.any(
-        (tracker) => tracker.id == id && tracker.archived == null,
-      ),
-    );
+    final order = draft;
+    final active = {
+      for (final tracker in widget.data.trackers)
+        if (tracker.archived == null) tracker.id: tracker,
+    };
+    final arranged = order?.where(active.containsKey).toList();
+    final arranging = arranged != null;
     final listed = widget.data.trackers
         .where((tracker) => (tracker.archived != null) == showArchived)
         .toList();
     return PageControls(
       frame: widget.frame,
-      leading: AddPageItem('Add tracker', _edit),
+      leading: AddPageItem('Add tracker', arranging ? null : _edit),
+      customize: showArchived || arranging
+          ? null
+          : () => setState(() => draft = active.keys.toList()),
+      cancel: arranging && !saving ? _cancel : null,
       customizeLabel: 'Customize Trackers',
       body: Column(
         spacing: 10,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (arranging)
+            CustomizeActions(
+              'Customize Trackers',
+              cancel: saving ? null : _cancel,
+              done: saving ? null : _save,
+            ),
           ArchiveSwitch(
             showArchived,
-            toggle: () => setState(() => showArchived = !showArchived),
+            toggle: arranging
+                ? null
+                : () => setState(() => showArchived = !showArchived),
           ),
           if (showArchived)
             Panel(
@@ -221,17 +162,54 @@ class _TrackersPageState extends State<TrackersPage> {
             )
           else if (listed.isEmpty)
             const Text('No active trackers.')
-          else if (OdinLayout.windows)
-            _desktopGrid(listed)
+          else if (arranged == null)
+            for (final tracker in listed) _row(tracker)
           else
             ReorderableListView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               buildDefaultDragHandles: false,
-              onReorderItem: (from, to) => _reorder(listed[from].id, to),
+              onReorderItem: (from, to) {
+                if (!saving)
+                  _move(
+                    order!.indexOf(arranged[from]),
+                    order.indexOf(arranged[to]),
+                  );
+              },
               children: [
-                for (final (index, tracker) in listed.indexed)
-                  _row(tracker, ReorderHandle(index)),
+                for (final (index, id) in arranged.indexed)
+                  TrackerCard(
+                    key: ValueKey(id),
+                    tracker: active[id]!,
+                    onTrackersPage: true,
+                    actions: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Move ${active[id]!.title} earlier',
+                          onPressed: saving || index == 0
+                              ? null
+                              : () => _move(
+                                  order!.indexOf(id),
+                                  order.indexOf(arranged[index - 1]),
+                                ),
+                          icon: const Icon(Icons.arrow_upward, size: 18),
+                        ),
+                        IconButton(
+                          tooltip: 'Move ${active[id]!.title} later',
+                          onPressed: saving || index + 1 == arranged.length
+                              ? null
+                              : () => _move(
+                                  order!.indexOf(id),
+                                  order.indexOf(arranged[index + 1]),
+                                ),
+                          icon: const Icon(Icons.arrow_downward, size: 18),
+                        ),
+                        if (!saving && arranged.length > 1)
+                          ReorderHandle(index),
+                      ],
+                    ),
+                  ),
               ],
             ),
         ],

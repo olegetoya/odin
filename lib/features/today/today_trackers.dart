@@ -7,7 +7,6 @@ import '../../app/layout.dart';
 import '../../app/panel_preview.dart';
 import '../trackers/tracker.dart';
 import '../trackers/day_conditions.dart';
-import '../trackers/tracker_card.dart';
 import '../trackers/tracker_repository.dart';
 import '../trackers/tracker_row.dart';
 
@@ -33,6 +32,7 @@ class TodayTrackers extends StatefulWidget {
 }
 
 class _TodayTrackersState extends State<TodayTrackers> {
+  static const _previewMaxWidth = 530.0;
   bool expanded = false;
 
   @override
@@ -43,7 +43,7 @@ class _TodayTrackersState extends State<TodayTrackers> {
     final cardWidth = panelWidth == null
         ? null
         : math.min(
-            TrackerCard.maxDesktopWidth,
+            _previewMaxWidth,
             panelWidth - 2 * (Panel.inset + Panel.outline),
           );
     final listed = data.trackers
@@ -70,9 +70,7 @@ class _TodayTrackersState extends State<TodayTrackers> {
           for (final tracker in listed)
             ConstrainedBox(
               key: ValueKey((tracker.id, day)),
-              constraints: const BoxConstraints(
-                maxWidth: TrackerCard.maxDesktopWidth,
-              ),
+              constraints: const BoxConstraints(maxWidth: _previewMaxWidth),
               child: TrackerRow(
                 tracker: tracker,
                 day: day,

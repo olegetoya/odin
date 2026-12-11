@@ -250,19 +250,36 @@ class TrackerRepository {
     ];
   });
 
-  Future<String?> reorder(String id, int index) => _commit('reorder', (
-    _,
-  ) async {
+  Future<String?> reorder(String id, int index) => _reorder((active) {
+    final original = active.indexWhere((row) => row['id'] == id);
+    if (original >= 0) {
+      final row = active.removeAt(original);
+      active.insert(index.clamp(0, active.length), row);
+    }
+    return active;
+  });
+
+  Future<String?> reorderActive(List<String> ids) => _reorder((active) {
+    final byId = {for (final row in active) row['id']: row};
+    final orderedIds = ids.toSet().where(byId.containsKey).toList();
+    final selected = orderedIds.toSet();
+    var index = 0;
+    return [
+      for (final row in active)
+        selected.contains(row['id']) ? byId[orderedIds[index++]]! : row,
+    ];
+  });
+
+  Future<String?> _reorder(
+    List<Map<String, Object?>> Function(List<Map<String, Object?>>) order,
+  ) => _commit('reorder', (_) async {
     final active = await _rows(
       _Entity.tracker,
       'deleted = 0 AND archived_day IS NULL ORDER BY position, id',
     );
-    final original = active.indexWhere((row) => row['id'] == id);
-    if (original < 0) return [];
     final positions = active.map((row) => row['position']).toList();
-    active.insert(index.clamp(0, active.length - 1), active.removeAt(original));
     return [
-      for (final (i, row) in active.indexed)
+      for (final (i, row) in order(active).indexed)
         if (row['position'] != positions[i])
           _Change(_Entity.tracker, row, {...row, 'position': positions[i]}),
     ];

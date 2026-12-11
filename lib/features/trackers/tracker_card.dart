@@ -24,7 +24,6 @@ class TrackerCard extends StatelessWidget {
   static const horizontalInsets = 22.0;
   static const iconWidth = 32.0;
   static const rowGap = 6.0;
-  static const maxDesktopWidth = 530.0;
   static const minTrackersPageHeight = 86.0;
 
   String? get _subtitle => switch (tracker.kind) {
@@ -118,7 +117,15 @@ class TrackerCard extends StatelessWidget {
           if (progress != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: progress!,
+              child: onTrackersPage
+                  ? Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 508),
+                        child: progress,
+                      ),
+                    )
+                  : progress,
             ),
         ],
       ),

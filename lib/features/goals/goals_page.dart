@@ -9,7 +9,6 @@ import '../insights/analytics_config.dart';
 import '../insights/analytics_widget.dart';
 import '../insights/statistics.dart';
 import '../insights/widget_gallery.dart';
-import '../today/dashboard_grid.dart';
 import '../today/dashboard_layout.dart';
 import '../../core/record_id.dart';
 import 'goal.dart';
@@ -42,6 +41,7 @@ class _GoalsPageState extends State<GoalsPage> {
   List<WidgetPlacement> placements = [];
   List<WidgetPlacement>? draft;
   bool busy = false;
+  bool showArchived = false;
   late Future<void> loading;
 
   @override
@@ -77,10 +77,12 @@ class _GoalsPageState extends State<GoalsPage> {
     List<Goal> definitions,
     List<WidgetPlacement> layout,
   ) => [
-    ...layout,
+    ...layout.where(
+      (item) => definitions.any((goal) => goal.id == item.id && !goal.archived),
+    ),
     for (final goal in definitions)
       if (!goal.archived && !layout.any((item) => item.id == goal.id))
-        WidgetPlacement(id: goal.id, width: PanelWidth.single),
+        WidgetPlacement(id: goal.id, width: PanelWidth.full),
   ];
 
   List<WidgetPlacement> get current =>
@@ -259,12 +261,6 @@ class _GoalsPageState extends State<GoalsPage> {
           const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
           const PopupMenuItem(value: 'archive', child: Text('Archive')),
         ] else ...[
-          for (final width in PanelWidth.values)
-            CheckedPopupMenuItem(
-              value: width.name,
-              checked: placement.width == width,
-              child: Text(width.label),
-            ),
           PopupMenuItem(
             value: 'earlier',
             enabled: index > 0,
@@ -276,10 +272,6 @@ class _GoalsPageState extends State<GoalsPage> {
             child: const Text('Move later'),
           ),
         ],
-        PopupMenuItem(
-          value: 'visibility',
-          child: Text(placement.hidden ? 'Show on Goals' : 'Remove from Goals'),
-        ),
       ],
       onSelected: (action) async {
         switch (action) {
@@ -298,18 +290,10 @@ class _GoalsPageState extends State<GoalsPage> {
             });
           case 'archive':
             await _run(() => repository.archive(goal, stats, widget.now));
-          case 'visibility':
-            await _toggleVisibility(goal.id);
           case 'earlier' || 'later':
             final next = [...current];
             next.removeAt(index);
             next.insert(index + (action == 'earlier' ? -1 : 1), placement);
-            setState(() => draft = next);
-          default:
-            final next = [...current];
-            next[index] = placement.copyWith(
-              width: PanelWidth.values.byName(action),
-            );
             setState(() => draft = next);
         }
       },
@@ -340,23 +324,19 @@ class _GoalsPageState extends State<GoalsPage> {
       final layout = current;
       final cards = [
         for (final (index, placement) in layout.indexed)
-          if (active[placement.id] case final goal?
-              when !placement.hidden || draft != null)
-            (
-              id: ValueKey(goal.id),
-              width: placement.width,
-              child: GoalCard(
-                goal,
-                stats,
-                actions: _menu(goal, placement, index),
-              ),
+          if (active[placement.id] case final goal?)
+            GoalCard(
+              goal,
+              stats,
+              key: ValueKey(goal.id),
+              actions: _menu(goal, placement, index),
             ),
       ];
       return PageControls(
         frame: widget.frame,
         leading: AddPageItem('Add goal', busy ? null : _gallery),
         customizeLabel: 'Customize Goals',
-        customize: busy || draft != null
+        customize: busy || draft != null || showArchived
             ? null
             : () => setState(() => draft = [...placements]),
         cancel: busy || draft == null ? null : _cancelLayout,
@@ -375,29 +355,24 @@ class _GoalsPageState extends State<GoalsPage> {
                         if (mounted) _cancelLayout();
                       }),
               ),
-            if (cards.isEmpty)
-              const Panel(
-                'No goals on this page',
-                Text('Use Add goal to set a target or show a saved goal.'),
-              )
-            else
-              DashboardGrid(cards),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: Text('Archive · ${archived.length}'),
-              children: [
-                if (archived.isEmpty) const Text('No archived goals'),
-                if (archived.isNotEmpty)
-                  DashboardGrid([
-                    for (final goal in archived)
-                      (
-                        id: ValueKey(goal.id),
-                        width: PanelWidth.single,
-                        child: GoalCard(goal, stats),
-                      ),
-                  ]),
-              ],
+            ArchiveSwitch(
+              showArchived,
+              toggle: busy || draft != null
+                  ? null
+                  : () => setState(() => showArchived = !showArchived),
             ),
+            if (showArchived) ...[
+              if (archived.isEmpty) const Text('No archived goals.'),
+              for (final goal in archived)
+                GoalCard(goal, stats, key: ValueKey(goal.id)),
+            ] else ...[
+              if (cards.isEmpty)
+                const Panel(
+                  'No goals on this page',
+                  Text('Use Add goal to set a target.'),
+                ),
+              ...cards,
+            ],
           ],
         ),
       );

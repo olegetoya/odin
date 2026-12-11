@@ -361,7 +361,7 @@ void main() {
   );
 
   testWidgets(
-    'Windows tracker grid follows count and width limits, aligns rows and preserves drag order',
+    'Windows tracker list fills the workspace and commits draft order only on Done',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1000, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -400,62 +400,52 @@ void main() {
       expect(tester.getCenter(streak).dy, tester.getCenter(checkbox).dy);
       expect(find.textContaining('Best:'), findsNothing);
       await tap(tester, find.widgetWithText(ListTile, 'Trackers'));
-      expect(tester.getSize(card(0)).width, TrackerCard.maxDesktopWidth);
-      await add(1, TrackerKind.counter);
-      await add(2, TrackerKind.weekly);
-      await add(3, TrackerKind.time);
-      await add(4, TrackerKind.limit);
-      await tester.binding.setSurfaceSize(const Size(2200, 1000));
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(card(0)).dx, tester.getTopLeft(card(4)).dx);
-      expect(tester.getSize(card(0)).height, tester.getSize(card(1)).height);
-      expect(tester.getSize(card(1)).width, TrackerCard.maxDesktopWidth);
-
-      await add(5, TrackerKind.numeric);
-      await tester.binding.setSurfaceSize(const Size(980, 1000));
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(card(0)).dx, tester.getTopLeft(card(1)).dx);
-      await tester.binding.setSurfaceSize(const Size(1000, 1000));
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(card(0)).dy, tester.getTopLeft(card(1)).dy);
-      expect(tester.getSize(card(0)).height, tester.getSize(card(1)).height);
-      expect(tester.getSize(card(2)).height, tester.getSize(card(3)).height);
-      expect(
-        tester.getSize(card(2)).height,
-        greaterThan(tester.getSize(card(0)).height),
-      );
-      for (final index in [1, 4]) {
-        expect(tester.widget<TrackerCard>(card(index)).stacked, isFalse);
-      }
-      expect(
-        tester.getTopLeft(card(2)).dy,
-        greaterThan(tester.getTopLeft(card(1)).dy),
-      );
-
-      final handle = find.descendant(
-        of: card(0),
-        matching: find.byTooltip('Drag to reorder'),
-      );
-      final from = tester.getCenter(handle);
-      final to = tester.getCenter(card(3));
-      await tester.dragFrom(from, to - from);
-      await tester.pumpAndSettle();
-      expect((await repo.read()).trackers.map((tracker) => tracker.title), [
-        'Tracker 1',
-        'Tracker 2',
-        'Tracker 3',
-        'Tracker 0',
-        'Tracker 4',
-        'Tracker 5',
-      ]);
-      for (var index = 6; index < 10; index++) {
-        await add(index, TrackerKind.counter);
+      expect(tester.getSize(card(0)).width, 768);
+      for (final (index, kind) in [
+        TrackerKind.counter,
+        TrackerKind.weekly,
+        TrackerKind.time,
+        TrackerKind.limit,
+        TrackerKind.numeric,
+      ].indexed) {
+        await add(index + 1, kind);
       }
       await tester.binding.setSurfaceSize(const Size(2200, 1000));
       await tester.pumpAndSettle();
-      expect(tester.getTopLeft(card(1)).dy, tester.getTopLeft(card(2)).dy);
-      expect(tester.getTopLeft(card(3)).dx, tester.getTopLeft(card(1)).dx);
-      expect(tester.getSize(card(1)).width, TrackerCard.maxDesktopWidth);
+      for (var index = 0; index < 6; index++) {
+        expect(tester.getSize(card(index)).width, 1200);
+        expect(
+          tester.getTopLeft(card(index)).dx,
+          tester.getTopLeft(card(0)).dx,
+        );
+        if (index > 0) {
+          expect(
+            tester.getRect(card(index)).top,
+            greaterThan(tester.getRect(card(index - 1)).bottom),
+          );
+        }
+      }
+      expect(find.byTooltip('Drag to reorder'), findsNothing);
+      Future<Iterable<String>> stored() async =>
+          (await repo.read()).trackers.map((tracker) => tracker.title);
+      await tap(tester, find.byTooltip('Customize Trackers'));
+      expect(find.byTooltip('Drag to reorder'), findsNWidgets(6));
+      await tap(tester, find.byTooltip('Move Tracker 0 later'));
+      expect((await stored()).first, 'Tracker 0');
+      await tap(tester, find.text('Cancel'));
+      expect(
+        tester.getTopLeft(card(0)).dy,
+        lessThan(tester.getTopLeft(card(1)).dy),
+      );
+      await tap(tester, find.byTooltip('Customize Trackers'));
+      await tap(tester, find.byTooltip('Move Tracker 0 later'));
+      await tap(tester, find.text('Done'));
+      expect((await stored()).take(2), ['Tracker 1', 'Tracker 0']);
+      expect(find.byTooltip('Drag to reorder'), findsNothing);
+      await tap(tester, find.text('Show archived'));
+      expect(find.text('No archived trackers.'), findsOneWidget);
+      await tap(tester, find.text('Show active'));
+      expect(card(0), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),

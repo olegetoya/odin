@@ -45,7 +45,6 @@ class TrackerRow extends StatelessWidget {
   static const _counterWidth = 154.0;
   static const _limitWidth = 196.0;
   static const _inlineWithHandle = 192.0;
-  static const minDesktopColumnWidth = _limitWidth + 174;
 
   bool get editable => tracker.covers(day) && !day.isAfter(today);
 

@@ -55,7 +55,7 @@ class GoalRepository {
         if (!layout.any((item) => item.id == goal.id)) {
           await _savePlacements(windows, [
             ...layout,
-            WidgetPlacement(id: goal.id, width: PanelWidth.single),
+            WidgetPlacement(id: goal.id, width: PanelWidth.full),
           ]);
         }
       }
@@ -165,11 +165,26 @@ class GoalRepository {
         )
         .getSingleOrNull();
     if (row == null) return [];
-    return [
-      for (final raw in jsonDecode(row.read<String>('value')) as List)
-        ?WidgetPlacement.parse(raw),
+    final stored = row.read<String>('value');
+    final items = [
+      for (final raw in jsonDecode(stored) as List) ?WidgetPlacement.parse(raw),
     ];
+    final normalized = items.map(_fullWidth).toList();
+    if (items.any((item) => item.width != PanelWidth.full || item.hidden)) {
+      await db.customStatement(
+        'UPDATE analytics_preferences SET value = ? WHERE name = ? AND value = ?',
+        [
+          jsonEncode(normalized.map((item) => item.toJson()).toList()),
+          _layoutKey(windows),
+          stored,
+        ],
+      );
+    }
+    return normalized;
   }
+
+  static WidgetPlacement _fullWidth(WidgetPlacement item) =>
+      item.copyWith(width: PanelWidth.full, hidden: false);
 
   String _layoutKey(bool windows) =>
       'goals.placements.${AnalyticsConfig.platformName(windows)}';
@@ -181,7 +196,7 @@ class GoalRepository {
     'INSERT OR REPLACE INTO analytics_preferences(name, value) VALUES (?, ?)',
     [
       _layoutKey(windows),
-      jsonEncode(items.map((item) => item.toJson()).toList()),
+      jsonEncode(items.map((item) => _fullWidth(item).toJson()).toList()),
     ],
   );
 
