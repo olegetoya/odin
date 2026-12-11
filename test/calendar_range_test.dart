@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
+import 'package:odin/features/calendar/range_picker.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/schedule_conflicts.dart';
 import 'package:odin/features/tasks/task.dart';
@@ -175,6 +176,67 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  testWidgets(
+    'Mouse dwell crosses December, January and February in one gesture',
+    (tester) async {
+      await launch(tester, const Size(1100, 900));
+      final region = find.byType(RangeGestureRegion);
+      final box = tester.getRect(region);
+      final edge = Offset(box.right - 4, box.top + 75);
+      final mouse = await tester.startGesture(
+        tester.getCenter(cell(28)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveTo(edge);
+      await tester.pump(const Duration(milliseconds: 490));
+      expect(find.text('December 2026'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(find.text('January 2027'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('February 2027'), findsOneWidget);
+      final february = find.byKey(
+        ValueKey(('Calendar date', DateTime(2027, 2, 4))),
+      );
+      await mouse.moveTo(tester.getCenter(february));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(find.text('39 days selected'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('February 2027'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets('Touch dwell cancels cleanly and arrows keep a pending anchor', (
+    tester,
+  ) async {
+    await launch(tester, const Size(343, 844));
+    final region = find.byType(RangeGestureRegion);
+    final box = tester.getRect(region);
+    final december = tester.getCenter(cell(9));
+    final finger = await tester.startGesture(december);
+    await tester.pump(const Duration(milliseconds: 600));
+    await finger.moveTo(Offset(box.left + 5, box.top + 65));
+    await tester.pump(const Duration(milliseconds: 510));
+    expect(find.text('November 2026'), findsOneWidget);
+    await finger.cancel();
+    await tester.pumpAndSettle();
+    expect(find.text('December 2026'), findsOneWidget);
+    expect(find.text('Day overview'), findsOneWidget);
+
+    final start = await tester.startGesture(tester.getCenter(cell(31)));
+    await tester.pump(const Duration(milliseconds: 600));
+    await start.up();
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Next month'));
+    await tap(
+      tester,
+      find.byKey(ValueKey(('Calendar date', DateTime(2027, 1, 2)))),
+    );
+    expect(find.text('3 days selected'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   test('Range clashes with a completed overnight task and persists only accepted dates', () async {
     final db = OdinDatabase(NativeDatabase.memory());

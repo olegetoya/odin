@@ -72,7 +72,7 @@ class CalendarPage extends StatefulWidget {
 class _CalendarPageState extends State<CalendarPage> {
   DateSpan? range;
   ({DateTime first, DateTime last, bool pending})? dragSelection;
-  DateTime? monthCursor, anchor;
+  DateTime? monthCursor, anchor, dragMonth;
   bool awaitEnd = false;
   final cells = <DateTime, GlobalKey>{};
 
@@ -322,7 +322,7 @@ class _CalendarPageState extends State<CalendarPage> {
     if (widget.selected != oldWidget.selected) {
       range = null;
       dragSelection = null;
-      monthCursor = null;
+      monthCursor = dragMonth = null;
       anchor = null;
       awaitEnd = false;
     }
@@ -344,7 +344,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   void _monthChange(DateTime day) {
-    if (range == null) {
+    if (range == null && !awaitEnd) {
       widget.select(day);
     } else {
       setState(() => monthCursor = day);
@@ -536,7 +536,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Widget _month(BuildContext context, double panelWidth) {
-    final display = monthCursor ?? selected;
+    final display = dragMonth ?? monthCursor ?? selected;
     final first = DateTime(display.year, display.month);
     final days = DateTime(first.year, first.month + 1, 0).day;
     final l = MaterialLocalizations.of(context);
@@ -588,6 +588,18 @@ class _CalendarPageState extends State<CalendarPage> {
               ),
               RangeGestureRegion(
                 cells: cells,
+                advanceMonth: (direction) {
+                  final current = dragMonth ?? monthCursor ?? selected;
+                  final next = DateTime(
+                    current.year,
+                    current.month + direction,
+                  );
+                  if (next.year < 1 || next.year > 9999) return null;
+                  setState(() => dragMonth = next);
+                  return direction > 0
+                      ? next
+                      : DateTime(next.year, next.month + 1, 0);
+                },
                 haptics: facts.history.preferences['habit_haptics'] != 0,
                 select: (start, end, pending) => setState(() {
                   dragSelection = (first: start, last: end, pending: pending);
@@ -595,7 +607,11 @@ class _CalendarPageState extends State<CalendarPage> {
                 finish: (cancelled) {
                   final drag = dragSelection;
                   if (drag == null) return;
-                  setState(() => dragSelection = null);
+                  setState(() {
+                    if (!cancelled) monthCursor = dragMonth ?? monthCursor;
+                    dragMonth = null;
+                    dragSelection = null;
+                  });
                   if (!cancelled) {
                     _chooseRange(drag.first, drag.last, pending: drag.pending);
                   }
