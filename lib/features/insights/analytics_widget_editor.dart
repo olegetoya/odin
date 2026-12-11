@@ -82,12 +82,13 @@ class _WidgetEditor extends StatefulWidget {
 }
 
 class _WidgetEditorState extends State<_WidgetEditor> {
-  List<WidgetSource> get sources => [
+  late final sources = [
     for (final item in GeneralSource.values)
-      if (item != GeneralSource.reports ||
-          widget.stats.totals(widget.follow).expectedReports > 0 ||
-          widget.stats.totals(widget.follow).reports > 0 ||
-          widget.existing?.sourceId == item.id)
+      if (originalSource == item.id ||
+          (widget.existing?.comparisonMetrics.any(
+                (row) => row.sourceId == item.id,
+              ) ??
+              false))
         WidgetSource.general(item),
     for (final archived in [false, true])
       for (final item in widget.stats.facts.trackers.trackers)
@@ -95,12 +96,22 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   ];
   late final originalSource = widget.existing?.sourceId ?? widget.sourceId;
   late WidgetSource? source = originalSource == null
-      ? sources.firstWhere(
-          (item) =>
-              widget.initialView == null ||
-              item.views.contains(widget.initialView),
-          orElse: () => sources.first,
-        )
+      ? sources
+                .where(
+                  (item) =>
+                      item.tracker?.archived == null &&
+                      (widget.initialView == null ||
+                          item.views.contains(widget.initialView)),
+                )
+                .firstOrNull ??
+            sources
+                .where(
+                  (item) =>
+                      widget.initialView == null ||
+                      item.views.contains(widget.initialView),
+                )
+                .firstOrNull ??
+            sources.firstOrNull
       : sources.where((s) => s.id == originalSource).firstOrNull;
   late WidgetView view =
       widget.existing?.view ??
@@ -215,6 +226,13 @@ class _WidgetEditorState extends State<_WidgetEditor> {
             Text(
               item.unit(row.measure),
               style: const TextStyle(color: secondary),
+            ),
+          if (available[row.sourceId]?.general != null)
+            IconButton(
+              tooltip: 'Remove ${available[row.sourceId]!.title}',
+              onPressed: () =>
+                  setState(() => comparisonMetrics.removeAt(index)),
+              icon: const Icon(Icons.close),
             ),
         ],
       ),
@@ -734,13 +752,13 @@ class _WidgetEditorState extends State<_WidgetEditor> {
           ? 'Pin to Today'
           : widget.existing != null
           ? 'Save changes'
-          : 'Create analysis';
+          : 'Create';
       return AnalyticsDialog(
         title: widget.directPin
             ? 'Pin to Today'
             : widget.existing != null
             ? 'Widget settings'
-            : 'Create analysis',
+            : 'New widget',
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,
         content: analyticsEditorContent(wide, fields, preview),
@@ -774,14 +792,6 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   );
 }
 
-String _sourceGroup(WidgetSource item) => switch (item.general) {
-  GeneralSource.taskRate || GeneralSource.tasks => 'Tasks',
-  GeneralSource.habitRate => 'Habits',
-  _ when item.general != null => 'Daily performance',
-  _ when item.tracker?.archived != null => 'Archived trackers',
-  _ => 'Your trackers',
-};
-
 Future<List<ComparisonMetric>?> chooseAnalyticsSources(
   BuildContext context,
   Iterable<WidgetSource> sources, {
@@ -795,16 +805,14 @@ Future<List<ComparisonMetric>?> chooseAnalyticsSources(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, update) {
-        final sections = <String, List<WidgetSource>>{};
-        for (final item in sources) {
-          final group = _sourceGroup(item);
-          if (multiple && !item.views.contains(WidgetView.comparison)) {
-            continue;
-          }
-          if ('${item.title} $group'.toLowerCase().contains(search)) {
-            (sections[group] ??= []).add(item);
-          }
-        }
+        final matching = sources.where((item) {
+          final tracker = item.tracker;
+          return tracker != null &&
+              (!multiple || item.views.contains(WidgetView.comparison)) &&
+              '${item.title} ${tracker.kind.label} ${tracker.archived == null ? '' : 'Archived'}'
+                  .toLowerCase()
+                  .contains(search);
+        });
         return AnalyticsDialog(
           title: 'What to track',
           width: 460,
@@ -813,22 +821,32 @@ Future<List<ComparisonMetric>?> chooseAnalyticsSources(
             children: [
               TextField(
                 decoration: const InputDecoration(
-                  hintText: 'Search sources',
+                  hintText: 'Search trackers',
                   prefixIcon: Icon(Icons.search),
                 ),
                 onChanged: (value) =>
                     update(() => search = value.trim().toLowerCase()),
               ),
-              for (final section in sections.entries) ...[
-                ListTile(title: Text(section.key)),
-                for (final item in section.value)
+              if (matching.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    search.isEmpty
+                        ? 'No compatible trackers.'
+                        : 'No matching trackers.',
+                  ),
+                ),
+              for (final archived in [false, true]) ...[
+                for (final item in matching.where(
+                  (item) => (item.tracker!.archived != null) == archived,
+                ))
                   if (multiple)
                     CheckboxListTile(
                       secondary: TrackerGlyph(
                         item.tracker?.icon ?? TrackerIcon.chartLine,
                       ),
                       title: Text(item.title),
-                      subtitle: Text(item.tracker?.kind.label ?? section.key),
+                      subtitle: Text(_trackerSourceLabel(item.tracker!)),
                       value: selected.any((row) => row.sourceId == item.id),
                       onChanged: (checked) => update(() {
                         if (checked == true) {
@@ -849,9 +867,7 @@ Future<List<ComparisonMetric>?> chooseAnalyticsSources(
                         item.tracker?.icon ?? TrackerIcon.chartLine,
                       ),
                       title: Text(item.title),
-                      subtitle: item.tracker == null
-                          ? null
-                          : Text(item.tracker!.kind.label),
+                      subtitle: Text(_trackerSourceLabel(item.tracker!)),
                       selected: selectedId == item.id,
                       onTap: () => Navigator.pop(context, [
                         (
@@ -877,6 +893,10 @@ Future<List<ComparisonMetric>?> chooseAnalyticsSources(
     ),
   );
 }
+
+String _trackerSourceLabel(Tracker tracker) => tracker.archived == null
+    ? tracker.kind.label
+    : '${tracker.kind.label} · Archived';
 
 Widget analyticsEditorContent(bool wide, Widget fields, Widget preview) => wide
     ? Row(

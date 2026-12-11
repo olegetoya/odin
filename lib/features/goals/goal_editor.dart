@@ -90,13 +90,8 @@ class _GoalEditor extends StatefulWidget {
 
 class _GoalEditorState extends State<_GoalEditor> {
   late final sources = [
-    for (final item in GeneralSource.values)
-      if (goalTemplates(WidgetSource.general(item)).isNotEmpty)
-        WidgetSource.general(item),
     for (final tracker in widget.stats.facts.trackers.trackers)
-      if ((tracker.archived == null ||
-              widget.existing?.sourceId == 'tracker:${tracker.id}') &&
-          goalTemplates(WidgetSource.tracker(tracker)).isNotEmpty)
+      if (goalTemplates(WidgetSource.tracker(tracker)).isNotEmpty)
         WidgetSource.tracker(tracker),
   ];
   late WidgetSource? source = widget.existing == null
@@ -413,7 +408,7 @@ class _GoalEditorState extends State<_GoalEditor> {
       );
       final creating = id == null;
       return AnalyticsDialog(
-        title: creating ? 'Create goal' : 'Goal settings',
+        title: creating ? 'New goal' : 'Goal settings',
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,
         content: analyticsEditorContent(wide, fields, preview),
@@ -435,7 +430,7 @@ class _GoalEditorState extends State<_GoalEditor> {
                       statistics: statisticsPin,
                     ));
                   },
-            child: Text(creating ? 'Create goal' : 'Save changes'),
+            child: Text(creating ? 'Create' : 'Save changes'),
           ),
         ],
       );

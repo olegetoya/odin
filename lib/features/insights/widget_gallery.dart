@@ -129,12 +129,21 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                           ],
                         ),
                       ),
-                      _action(
-                        widget.goals ? Icons.adjust : Icons.add,
-                        widget.goals
-                            ? 'Create custom goal'
-                            : 'Create custom analysis',
-                        widget.createWidget,
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () => run(widget.createWidget),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: theme.colorScheme.primary),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Create from scratch'),
+                        ),
                       ),
                     ],
                   ),
@@ -285,27 +294,6 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     goalTemplate: widget.goals,
     run: busy ? null : run,
   );
-
-  Widget _action(IconData icon, String title, Future<void> Function() action) =>
-      Material(
-        color: raised,
-        borderRadius: BorderRadius.circular(6),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: busy ? null : () => run(action),
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              spacing: 4,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, color: Theme.of(context).colorScheme.primary),
-                Text(title, style: Theme.of(context).textTheme.titleSmall),
-              ],
-            ),
-          ),
-        ),
-      );
 }
 
 class GalleryEntryRow extends StatelessWidget {
