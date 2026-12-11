@@ -21,12 +21,10 @@ typedef GallerySource = ({
   String description,
   TrackerIcon icon,
   bool archived,
-  bool available,
   List<GalleryEntry> Function() presets,
 });
 
 typedef GalleryTemplates = ({
-  List<GalleryEntry> general,
   List<GallerySource> active,
   List<GallerySource> archived,
 });
@@ -34,14 +32,12 @@ typedef GalleryTemplates = ({
 class WidgetGallery extends StatefulWidget {
   const WidgetGallery({
     required this.templates,
-    required this.savedWidgets,
     required this.createWidget,
     this.goals = false,
     super.key,
   });
 
   final GalleryTemplates Function() templates;
-  final List<GalleryEntry> Function() savedWidgets;
   final Future<void> Function() createWidget;
   final bool goals;
 
@@ -50,11 +46,8 @@ class WidgetGallery extends StatefulWidget {
 }
 
 class _WidgetGalleryState extends State<WidgetGallery> {
-  bool saved = false;
   bool busy = false;
-  String search = '';
   String? error;
-  bool moreTemplates = false;
   bool moreActive = false;
   bool showArchived = false;
   final expandedSources = <String>{};
@@ -79,13 +72,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final query = search.trim().toLowerCase();
-    final rows = saved
-        ? [
-            for (final entry in widget.savedWidgets())
-              if (_matches(query, entry.name, entry.description)) _entry(entry),
-          ]
-        : _templateRows(query);
+    final rows = _templateRows();
     final content = SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -127,99 +114,30 @@ class _WidgetGalleryState extends State<WidgetGallery> {
               child: CustomScrollView(
                 shrinkWrap: OdinLayout.windows,
                 slivers: [
-                  SliverToBoxAdapter(
-                    child: Column(
-                      spacing: 10,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _action(
-                          widget.goals ? Icons.adjust : Icons.add,
-                          widget.goals
-                              ? 'Create custom goal'
-                              : 'Create custom analysis',
-                          widget.goals
-                              ? 'Build a goal from scratch'
-                              : 'Build your own statistics and charts',
-                          widget.createWidget,
-                        ),
-                        SegmentedButton<bool>(
-                          style: ButtonStyle(
-                            shape: WidgetStatePropertyAll(
-                              RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                            ),
-                            backgroundColor: WidgetStateProperty.resolveWith(
-                              (states) => states.contains(WidgetState.selected)
-                                  ? Color.alphaBlend(
-                                      theme.colorScheme.primary.withValues(
-                                        alpha: .18,
-                                      ),
-                                      raised,
-                                    )
-                                  : raised,
-                            ),
-                            foregroundColor: WidgetStatePropertyAll(
-                              theme.colorScheme.onSurface,
-                            ),
-                          ),
-                          showSelectedIcon: false,
-                          segments: [
-                            ButtonSegment(
-                              value: false,
-                              label: Text('Templates'),
-                            ),
-                            ButtonSegment(
-                              value: true,
-                              label: Text(
-                                widget.goals ? 'My goals' : 'My widgets',
-                              ),
-                            ),
+                  SliverList.list(
+                    children: [
+                      _heading('Use a template'),
+                      ...rows,
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Row(
+                          spacing: 10,
+                          children: [
+                            Expanded(child: Divider(color: border)),
+                            Text('or', style: TextStyle(color: secondary)),
+                            Expanded(child: Divider(color: border)),
                           ],
-                          selected: {saved},
-                          onSelectionChanged: busy
-                              ? null
-                              : (values) =>
-                                    setState(() => saved = values.single),
-                        ),
-                        TextField(
-                          onChanged: (value) => setState(() => search = value),
-                          decoration: InputDecoration(
-                            prefixIcon: const Icon(Icons.search),
-                            hintText: saved
-                                ? 'Search saved widgets'
-                                : MediaQuery.sizeOf(context).width <
-                                      340 *
-                                          MediaQuery.textScalerOf(context)
-                                              .scale(1)
-                                ? 'Search templates'
-                                : widget.goals
-                                ? 'Search goals or trackers'
-                                : 'Search widgets or trackers',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SliverList.builder(
-                    itemCount: rows.length,
-                    itemBuilder: (_, index) => rows[index],
-                  ),
-                  if (rows.isEmpty)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: Text(
-                          query.isNotEmpty
-                              ? widget.goals
-                                    ? 'No matching goals.'
-                                    : 'No matching widgets.'
-                              : widget.goals
-                              ? 'Goals you create appear here.'
-                              : 'Widgets you create appear here.',
                         ),
                       ),
-                    ),
+                      _action(
+                        widget.goals ? Icons.adjust : Icons.add,
+                        widget.goals
+                            ? 'Create custom goal'
+                            : 'Create custom analysis',
+                        widget.createWidget,
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -237,9 +155,6 @@ class _WidgetGalleryState extends State<WidgetGallery> {
           )
         : Dialog.fullscreen(child: content);
   }
-
-  bool _matches(String query, String name, String description) =>
-      '$name $description'.toLowerCase().contains(query);
 
   Widget _heading(String name) => Padding(
     padding: const EdgeInsets.only(top: 12, bottom: 4),
@@ -262,55 +177,35 @@ class _WidgetGalleryState extends State<WidgetGallery> {
         ),
       );
 
-  List<Widget> _templateRows(String query) {
-    final (:general, :active, :archived) = widget.templates();
-    final searching = query.isNotEmpty;
-    final visibleGeneral = searching
-        ? general.where(
-            (entry) =>
-                _matches(query, entry.name, '${entry.description} General'),
-          )
-        : moreTemplates
-        ? general
-        : general.take(3);
-    final activeRows = [
-      for (final source in searching || moreActive ? active : active.take(3))
-        ..._sourceRows(source, query),
-    ];
-    final archivedRows = [
-      if (searching || showArchived)
-        for (final source in archived) ..._sourceRows(source, query),
-    ];
+  List<Widget> _templateRows() {
+    final templates = widget.templates();
+    final active = templates.active
+        .where((source) => source.presets().isNotEmpty)
+        .toList();
+    final archived = templates.archived
+        .where((source) => source.presets().isNotEmpty)
+        .toList();
     final allActiveVisible = moreActive || active.length <= 3;
     return [
-      if (visibleGeneral.isNotEmpty) ...[
-        _heading('General'),
-        for (final entry in visibleGeneral) _entry(entry),
-        if (!searching && general.length > 3)
-          _disclosure(
-            moreTemplates ? 'Show less' : 'More templates',
-            moreTemplates,
-            () => setState(() => moreTemplates = !moreTemplates),
-          ),
-      ],
-      if (activeRows.isNotEmpty) ...[_heading('Your trackers'), ...activeRows],
-      if (!searching && !allActiveVisible)
+      for (final source in moreActive ? active : active.take(3))
+        ..._sourceRows(source),
+      if (!allActiveVisible)
         _disclosure(
           'More active trackers',
           false,
           () => setState(() => moreActive = true),
         ),
-      if (archivedRows.isNotEmpty) ...[
+      if (showArchived) ...[
         _heading('Archived trackers'),
-        ...archivedRows,
+        for (final source in archived) ..._sourceRows(source),
       ],
-      if (!searching && allActiveVisible && archived.isNotEmpty)
+      if (allActiveVisible && archived.isNotEmpty)
         _disclosure(
           showArchived ? 'Hide archived trackers' : 'Show archived trackers',
           showArchived,
           () => setState(() => showArchived = !showArchived),
         ),
-      if (!searching && moreActive)
+      if (moreActive)
         _disclosure(
           'Show less',
           true,
@@ -322,29 +217,12 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     ];
   }
 
-  Iterable<Widget> _sourceRows(GallerySource source, String query) sync* {
-    final searching = query.isNotEmpty;
-    final expanded = searching || expandedSources.contains(source.id);
-    final variants = source.available
-        ? source.presets()
-        : const <GalleryEntry>[];
-    final entries =
-        searching && !_matches(query, source.name, source.description)
-        ? variants
-              .where((item) => _matches(query, item.name, item.description))
-              .toList()
-        : expanded
-        ? variants
-        : const <GalleryEntry>[];
-    final available = variants.isNotEmpty;
-    if (searching &&
-        entries.isEmpty &&
-        !_matches(query, source.name, source.description)) {
-      return;
-    }
+  Iterable<Widget> _sourceRows(GallerySource source) sync* {
+    final expanded = expandedSources.contains(source.id);
+    final variants = source.presets();
     final theme = Theme.of(context);
     yield Semantics(
-      expanded: available ? expanded : null,
+      expanded: expanded,
       child: ListTile(
         contentPadding: EdgeInsets.zero,
         leading: _thumbnail(
@@ -363,22 +241,18 @@ class _WidgetGalleryState extends State<WidgetGallery> {
           source.description,
           style: const TextStyle(color: secondary),
         ),
-        trailing: available
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  Text(
-                    '${variants.length} ${variants.length == 1 ? 'template' : 'templates'}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: secondary,
-                    ),
-                  ),
-                  Icon(expanded ? Icons.expand_less : Icons.expand_more),
-                ],
-              )
-            : null,
-        onTap: busy || searching || !available
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Text(
+              '${variants.length} ${variants.length == 1 ? 'template' : 'templates'}',
+              style: theme.textTheme.bodySmall?.copyWith(color: secondary),
+            ),
+            Icon(expanded ? Icons.expand_less : Icons.expand_more),
+          ],
+        ),
+        onTap: busy
             ? null
             : () => setState(() {
                 if (!expandedSources.remove(source.id)) {
@@ -388,7 +262,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
       ),
     );
     yield const Divider(height: 1, color: border);
-    for (final entry in entries) {
+    for (final entry in expanded ? variants : const <GalleryEntry>[]) {
       yield Padding(
         padding: const EdgeInsetsDirectional.only(start: 16),
         child: _entry(entry),
@@ -406,119 +280,129 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     child: Center(child: child),
   );
 
-  Widget _entry(GalleryEntry entry) => Builder(
-    builder: (context) {
-      final theme = Theme.of(context);
-      final goalTemplate = widget.goals && !saved;
-      final wide = MediaQuery.sizeOf(context).width >= 580;
-      final value = entry.value?.call();
-      return Column(
-        children: [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: raised,
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: value == null
-                  ? Icon(entry.icon, color: theme.colorScheme.primary, size: 22)
-                  : Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            value,
-                            style: TextStyle(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
+  Widget _entry(GalleryEntry entry) => GalleryEntryRow(
+    entry,
+    goalTemplate: widget.goals,
+    run: busy ? null : run,
+  );
+
+  Widget _action(IconData icon, String title, Future<void> Function() action) =>
+      Material(
+        color: raised,
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: busy ? null : () => run(action),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              spacing: 4,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: Theme.of(context).colorScheme.primary),
+                Text(title, style: Theme.of(context).textTheme.titleSmall),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+class GalleryEntryRow extends StatelessWidget {
+  const GalleryEntryRow(
+    this.entry, {
+    this.goalTemplate = false,
+    this.run,
+    super.key,
+  });
+
+  final GalleryEntry entry;
+  final bool goalTemplate;
+  final void Function(Future<void> Function())? run;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final wide = MediaQuery.sizeOf(context).width >= 580;
+    final value = entry.value?.call();
+    return Column(
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: raised,
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: value == null
+                ? Icon(entry.icon, color: theme.colorScheme.primary, size: 22)
+                : Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value,
+                          style: TextStyle(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ),
-            ),
-            title: Text(entry.name, style: theme.textTheme.titleSmall),
-            subtitle: Text(
-              entry.description,
-              style: const TextStyle(color: secondary),
-            ),
-            onTap: busy || entry.open == null ? null : () => run(entry.open!),
-            trailing: SizedBox(
-              width: wide
-                  ? 44 + MediaQuery.textScalerOf(context).scale(44)
-                  : 44,
-              child: Tooltip(
-                message: entry.added
-                    ? (widget.goals
-                          ? 'Remove from Goals'
-                          : 'Remove from Statistics')
-                    : goalTemplate
-                    ? 'Set goal for ${entry.name}'
-                    : 'Add ${entry.name}',
-                child: OutlinedButton(
-                  onPressed: busy ? null : () => run(entry.toggle),
-                  style: OutlinedButton.styleFrom(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    minimumSize: const Size(44, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    backgroundColor: entry.added ? raised : null,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      Icon(entry.added ? Icons.check : Icons.add, size: 18),
-                      if (wide)
-                        Flexible(
-                          child: Text(
-                            entry.added
-                                ? 'Added'
-                                : goalTemplate
-                                ? 'Set goal'
-                                : 'Add',
-                          ),
+          ),
+          title: Text(entry.name, style: theme.textTheme.titleSmall),
+          subtitle: Text(
+            entry.description,
+            style: const TextStyle(color: secondary),
+          ),
+          onTap: run == null || entry.open == null
+              ? null
+              : () => run!(entry.open!),
+          trailing: SizedBox(
+            width: wide ? 44 + MediaQuery.textScalerOf(context).scale(44) : 44,
+            child: Tooltip(
+              message: entry.added
+                  ? 'Remove from Statistics'
+                  : goalTemplate
+                  ? 'Set goal for ${entry.name}'
+                  : 'Add ${entry.name}',
+              child: OutlinedButton(
+                onPressed: run == null ? null : () => run!(entry.toggle),
+                style: OutlinedButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  backgroundColor: entry.added ? raised : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    Icon(entry.added ? Icons.check : Icons.add, size: 18),
+                    if (wide)
+                      Flexible(
+                        child: Text(
+                          entry.added
+                              ? 'Added'
+                              : goalTemplate
+                              ? 'Set goal'
+                              : 'Add',
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
             ),
           ),
-          const Divider(height: 1, color: border),
-        ],
-      );
-    },
-  );
-
-  Widget _action(
-    IconData icon,
-    String title,
-    String detail,
-    Future<void> Function() action,
-  ) => Material(
-    color: raised,
-    borderRadius: BorderRadius.circular(6),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: busy ? null : () => run(action),
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          spacing: 4,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: Theme.of(context).colorScheme.primary),
-            Text(title, style: Theme.of(context).textTheme.titleSmall),
-            Text(detail, style: const TextStyle(color: secondary)),
-          ],
         ),
-      ),
-    ),
-  );
+        const Divider(height: 1, color: border),
+      ],
+    );
+  }
 }

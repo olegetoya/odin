@@ -40,6 +40,7 @@ class _GoalsPageState extends State<GoalsPage> {
   List<Goal> goals = [];
   List<WidgetPlacement> placements = [];
   List<WidgetPlacement>? draft;
+  final additions = <GoalEdit>[];
   bool busy = false;
   bool showArchived = false;
   late Future<void> loading;
@@ -85,8 +86,9 @@ class _GoalsPageState extends State<GoalsPage> {
         WidgetPlacement(id: goal.id, width: PanelWidth.full),
   ];
 
-  List<WidgetPlacement> get current =>
-      draft == null ? placements : _layout(goals, draft!);
+  List<WidgetPlacement> get current => draft == null
+      ? placements
+      : _layout([...goals, ...additions.map((edit) => edit.goal)], draft!);
 
   Future<void> _run(Future<void> Function() work) async {
     if (busy) return;
@@ -135,6 +137,10 @@ class _GoalsPageState extends State<GoalsPage> {
           id != null && statistics.any((item) => item.id == id && !item.hidden),
     );
     if (!mounted || result == null) return;
+    if (draft != null) {
+      setState(() => additions.add(result));
+      return;
+    }
     await _run(() async {
       await repository.save(
         result.goal,
@@ -173,81 +179,71 @@ class _GoalsPageState extends State<GoalsPage> {
       builder: (_) => WidgetGallery(
         goals: true,
         templates: _templates,
-        savedWidgets: () => [
-          for (final goal in goals)
-            if (!goal.archived)
-              (
-                name: goal.evaluate(stats).title,
-                description: goal.evaluate(stats).sourceTitle,
-                icon: Icons.adjust,
-                value: null,
-                added: current.any(
-                  (item) => item.id == goal.id && !item.hidden,
-                ),
-                toggle: () => _toggleVisibility(goal.id),
-                open: () => _edit(existing: goal),
-              ),
-        ],
         createWidget: _edit,
       ),
     );
   }
 
-  GalleryTemplates _templates() {
-    GalleryEntry option(WidgetSource source, GoalTemplate template) => (
-      name: template.label,
-      description: source.unit(template.measure),
-      icon: Icons.adjust,
-      value: null,
-      added: false,
-      toggle: () => _edit(source: source, measure: template.measure),
-      open: () => _edit(source: source, measure: template.measure),
-    );
-    return (
-      general: [
-        for (final general in [
-          GeneralSource.tasks,
-          GeneralSource.taskRate,
-          GeneralSource.perfect,
-        ])
-          for (final template in goalTemplates(WidgetSource.general(general)))
-            option(WidgetSource.general(general), template),
-      ],
-      active: [
-        for (final tracker in stats.facts.trackers.trackers)
-          if (tracker.archived == null &&
-              goalTemplates(WidgetSource.tracker(tracker)).isNotEmpty)
-            (
-              id: tracker.id,
-              name: tracker.title,
-              description: tracker.kind.label,
-              icon: tracker.icon,
-              archived: false,
-              available: true,
-              presets: () => [
-                for (final template in goalTemplates(
-                  WidgetSource.tracker(tracker),
-                ))
-                  option(WidgetSource.tracker(tracker), template),
-              ],
-            ),
-      ],
-      archived: [],
-    );
-  }
+  GalleryEntry _template(WidgetSource source, GoalTemplate template) => (
+    name: template.label,
+    description: source.unit(template.measure),
+    icon: Icons.adjust,
+    value: null,
+    added: false,
+    toggle: () => _edit(source: source, measure: template.measure),
+    open: () => _edit(source: source, measure: template.measure),
+  );
 
-  Future<void> _toggleVisibility(String id) async {
-    final next = [
-      for (final item in current)
-        item.id == id ? item.copyWith(hidden: !item.hidden) : item,
-    ];
-    if (draft != null) {
-      setState(() => draft = next);
-    } else {
-      await _run(() => repository.savePlacements(windows, next));
-    }
-  }
+  static const _generalSources = [
+    GeneralSource.tasks,
+    GeneralSource.taskRate,
+    GeneralSource.perfect,
+  ];
 
+  List<Widget> _generalTemplates() => [
+    for (final general in _generalSources)
+      for (final template in goalTemplates(WidgetSource.general(general)))
+        GalleryEntryRow(
+          _template(WidgetSource.general(general), template),
+          goalTemplate: true,
+          run: busy
+              ? null
+              : (action) async {
+                  try {
+                    await action();
+                  } catch (_) {
+                    if (mounted)
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Could not open goal settings.'),
+                        ),
+                      );
+                  }
+                },
+        ),
+  ];
+
+  GalleryTemplates _templates() => (
+    active: [
+      for (final tracker in stats.facts.trackers.trackers)
+        if (tracker.archived == null &&
+            goalTemplates(WidgetSource.tracker(tracker)).isNotEmpty)
+          (
+            id: tracker.id,
+            name: tracker.title,
+            description: tracker.kind.label,
+            icon: tracker.icon,
+            archived: false,
+            presets: () => [
+              for (final template in goalTemplates(
+                WidgetSource.tracker(tracker),
+              ))
+                _template(WidgetSource.tracker(tracker), template),
+            ],
+          ),
+    ],
+    archived: [],
+  );
   Widget _menu(Goal goal, WidgetPlacement placement, int index) {
     final status = goal.evaluate(stats).status;
     return PopupMenuButton<String>(
@@ -300,7 +296,10 @@ class _GoalsPageState extends State<GoalsPage> {
     );
   }
 
-  void _cancelLayout() => setState(() => draft = null);
+  void _cancelLayout() => setState(() {
+    draft = null;
+    additions.clear();
+  });
 
   @override
   Widget build(BuildContext context) => FutureBuilder<void>(
@@ -313,7 +312,7 @@ class _GoalsPageState extends State<GoalsPage> {
         );
       }
       final active = {
-        for (final goal in goals)
+        for (final goal in [...goals, ...additions.map((edit) => edit.goal)])
           if (!goal.archived) goal.id: goal,
       };
       final archived = goals
@@ -351,9 +350,23 @@ class _GoalsPageState extends State<GoalsPage> {
                 done: busy
                     ? null
                     : () => _run(() async {
-                        await repository.savePlacements(windows, current);
+                        await repository.savePlacements(
+                          windows,
+                          current,
+                          additions: [...additions],
+                        );
+                        await repository.reconcile(stats, widget.now);
                         if (mounted) _cancelLayout();
                       }),
+              ),
+            if (draft != null)
+              Panel(
+                'General',
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _generalTemplates(),
+                ),
+                headerGap: 0,
               ),
             ArchiveSwitch(
               showArchived,

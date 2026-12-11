@@ -265,6 +265,21 @@ class WidgetPlacement {
   }
 }
 
+class WidgetRemoval {
+  const WidgetRemoval(
+    this.before,
+    this.removed,
+    this.definitions,
+    this.order,
+    this.windows,
+  );
+  final Map<bool, List<WidgetPlacement>> before;
+  final Map<bool, Set<String>> removed;
+  final List<AnalyticsWidgetDefinition> definitions;
+  final List<String> order;
+  final bool windows;
+}
+
 class AnalyticsConfig {
   const AnalyticsConfig(this.db);
   final OdinDatabase db;
@@ -505,6 +520,103 @@ class AnalyticsConfig {
     await savePlacements(windows, next);
     return next;
   });
+
+  Future<WidgetRemoval?> removeWidgets(bool windows, Set<String> ids) =>
+      db.transaction(() async {
+        final before = {
+          for (final platform in [windows, !windows])
+            platform: await placements(platform),
+        };
+        final current = before[windows]!;
+        final other = before[!windows]!;
+        final removed = current
+            .where((item) => ids.contains(item.id) && !item.hidden)
+            .map((item) => item.id)
+            .toSet();
+        if (removed.isEmpty) return null;
+        final pinned = (await pins()).map((pin) => pin.definitionId).toSet();
+        final live = other
+            .where((item) => !item.hidden)
+            .map((item) => item.id)
+            .toSet();
+        final orphaned = (await definitions())
+            .where(
+              (definition) =>
+                  definition.linkedGoal == null &&
+                  removed.contains(definition.id) &&
+                  !pinned.contains(definition.id) &&
+                  !live.contains(definition.id),
+            )
+            .toList();
+        final orphanIds = orphaned.map((definition) => definition.id).toSet();
+        final order = await overviewOrder(windows);
+        await savePlacements(
+          windows,
+          current.where((item) => !removed.contains(item.id)).toList(),
+        );
+        if (orphanIds.isNotEmpty) {
+          await _save('widget.definitions', [
+            for (final item
+                in (await _read('widget.definitions') ?? []).whereType<Map>())
+              if (!orphanIds.contains(item['id'])) item,
+          ]);
+          if (other.any((item) => orphanIds.contains(item.id))) {
+            await savePlacements(
+              !windows,
+              other.where((item) => !orphanIds.contains(item.id)).toList(),
+            );
+          }
+        }
+        return WidgetRemoval(
+          before,
+          {windows: removed, !windows: orphanIds},
+          orphaned,
+          order,
+          windows,
+        );
+      });
+
+  Future<bool> undoWidgetRemoval(WidgetRemoval removal) =>
+      db.transaction(() async {
+        final current = await definitions();
+        final known = current.map((item) => item.id).toSet();
+        for (final definition in removal.definitions) {
+          final key = definition.presetKey;
+          if (key != null &&
+              current.any(
+                (item) => item.id != definition.id && item.presetKey == key,
+              )) {
+            return false;
+          }
+        }
+        for (final definition in removal.definitions) {
+          if (known.add(definition.id)) await putDefinition(definition);
+        }
+        var restored = false;
+        for (final entry in removal.removed.entries) {
+          final next = await placements(entry.key);
+          for (final (index, item) in removal.before[entry.key]!.indexed) {
+            if (entry.value.contains(item.id) &&
+                known.contains(item.id) &&
+                !next.any((placement) => placement.id == item.id)) {
+              next.insert(index.clamp(0, next.length), item);
+              restored = true;
+            }
+          }
+          await savePlacements(entry.key, next);
+        }
+        final order = await overviewOrder(removal.windows);
+        for (final (index, key) in removal.order.indexed) {
+          if (removal.removed[removal.windows]!.any(
+                (id) => key == 'widget:$id',
+              ) &&
+              !order.contains(key)) {
+            order.insert(index.clamp(0, order.length), key);
+          }
+        }
+        await saveOverviewOrder(removal.windows, order);
+        return restored;
+      });
 
   Future<void> addPreset(bool windows, AnalyticsWidgetDefinition candidate) =>
       db.transaction(() async {

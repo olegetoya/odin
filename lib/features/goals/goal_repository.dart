@@ -37,60 +37,74 @@ class GoalRepository {
     bool? statisticsPin,
     bool place = false,
   }) async {
-    await db.transaction(() async {
-      final current = (await read())
-          .where((item) => item.id == goal.id)
-          .firstOrNull;
-      if (current?.archived == true) return;
-      await _write(
-        current == null
-            ? goal
-            : goal.update({
-                'achievedAt': current.achievedAt?.toIso8601String(),
-              }),
-      );
-      if (windows == null) return;
-      if (place) {
-        final layout = await placements(windows);
-        if (!layout.any((item) => item.id == goal.id)) {
-          await _savePlacements(windows, [
-            ...layout,
-            WidgetPlacement(id: goal.id, width: PanelWidth.full),
-          ]);
-        }
-      }
-      if (todayPin != null) {
-        final platform = AnalyticsConfig.platformName(windows);
-        final pins = await _config.pins();
-        final index = pins.indexWhere(
-          (pin) =>
-              pin.definitionId == goal.id &&
-              (pin.platform == null || pin.platform == platform),
-        );
-        if (todayPin && index == -1) {
-          await _config.addPin(
-            ChartPin(
-              definitionId: goal.id,
-              platform: platform,
-              period: StatsPeriod.all,
-              chart: ChartKind.line,
-              width: PanelWidth.wide,
-            ),
-          );
-        } else if (!todayPin && index >= 0) {
-          pins.removeAt(index);
-          await _config.savePins(pins);
-        }
-      }
-      if (statisticsPin != null) {
-        await _config.setWidgetVisibility(
-          windows,
-          goalPlacementDefinition(goal),
-          visible: statisticsPin,
-        );
-      }
-    });
+    await db.transaction(
+      () => _store(
+        goal,
+        windows: windows,
+        todayPin: todayPin,
+        statisticsPin: statisticsPin,
+        place: place,
+      ),
+    );
     changes.value++;
+  }
+
+  Future<void> _store(
+    Goal goal, {
+    bool? windows,
+    bool? todayPin,
+    bool? statisticsPin,
+    bool place = false,
+  }) async {
+    final current = (await read())
+        .where((item) => item.id == goal.id)
+        .firstOrNull;
+    if (current?.archived == true) return;
+    await _write(
+      current == null
+          ? goal
+          : goal.update({'achievedAt': current.achievedAt?.toIso8601String()}),
+    );
+    if (windows == null) return;
+    if (place) {
+      final layout = await placements(windows);
+      if (!layout.any((item) => item.id == goal.id)) {
+        await _savePlacements(windows, [
+          ...layout,
+          WidgetPlacement(id: goal.id, width: PanelWidth.full),
+        ]);
+      }
+    }
+    if (todayPin != null) {
+      final platform = AnalyticsConfig.platformName(windows);
+      final pins = await _config.pins();
+      final index = pins.indexWhere(
+        (pin) =>
+            pin.definitionId == goal.id &&
+            (pin.platform == null || pin.platform == platform),
+      );
+      if (todayPin && index == -1) {
+        await _config.addPin(
+          ChartPin(
+            definitionId: goal.id,
+            platform: platform,
+            period: StatsPeriod.all,
+            chart: ChartKind.line,
+            width: PanelWidth.wide,
+          ),
+        );
+      } else if (!todayPin && index >= 0) {
+        pins.removeAt(index);
+        await _config.savePins(pins);
+      }
+    }
+    if (statisticsPin != null) {
+      await _config.setWidgetVisibility(
+        windows,
+        goalPlacementDefinition(goal),
+        visible: statisticsPin,
+      );
+    }
   }
 
   Future<void> reconcile(Statistics stats, DateTime now) async {
@@ -200,8 +214,20 @@ class GoalRepository {
     ],
   );
 
-  Future<void> savePlacements(bool windows, List<WidgetPlacement> items) async {
+  Future<void> savePlacements(
+    bool windows,
+    List<WidgetPlacement> items, {
+    List<({Goal goal, bool today, bool statistics})> additions = const [],
+  }) async {
     await db.transaction(() async {
+      for (final addition in additions) {
+        await _store(
+          addition.goal,
+          windows: windows,
+          todayPin: addition.today,
+          statisticsPin: addition.statistics,
+        );
+      }
       final active = {
         for (final goal in await read())
           if (!goal.archived) goal.id,
