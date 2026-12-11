@@ -80,6 +80,12 @@ void main() {
         .getSingle();
     expect(stored.read<String>('panels'), isNot(contains('weeklyReview')));
     await tap(tester, find.byTooltip('Customize dashboard'));
+    await tap(tester, find.byTooltip('Customize pinned panel'));
+    await tap(tester, find.text('Unpin'));
+    expect((await AnalyticsConfig(db).pins()).single.id, pin.id);
+    await tap(tester, find.text('Cancel'));
+    expect((await AnalyticsConfig(db).pins()).single.id, pin.id);
+    await tap(tester, find.byTooltip('Customize dashboard'));
     await tap(tester, find.text('Reset to default'));
     await tap(tester, find.text('Done'));
     expect(find.text("Today's tasks"), findsOneWidget);

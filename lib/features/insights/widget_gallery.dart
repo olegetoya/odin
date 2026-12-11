@@ -325,6 +325,11 @@ class GalleryEntryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 580;
     final value = entry.value?.call();
+    final actionLabel = entry.added
+        ? 'Remove from Statistics'
+        : goalTemplate
+        ? 'Set goal for ${entry.name}'
+        : 'Add ${entry.name}';
     return Column(
       children: [
         ListTile(
@@ -365,11 +370,8 @@ class GalleryEntryRow extends StatelessWidget {
           trailing: SizedBox(
             width: wide ? 44 + MediaQuery.textScalerOf(context).scale(44) : 44,
             child: Tooltip(
-              message: entry.added
-                  ? 'Remove from Statistics'
-                  : goalTemplate
-                  ? 'Set goal for ${entry.name}'
-                  : 'Add ${entry.name}',
+              message: actionLabel,
+              excludeFromSemantics: true,
               child: OutlinedButton(
                 onPressed: run == null ? null : () => run!(entry.toggle),
                 style: OutlinedButton.styleFrom(
@@ -384,7 +386,11 @@ class GalleryEntryRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 4,
                   children: [
-                    Icon(entry.added ? Icons.check : Icons.add, size: 18),
+                    Icon(
+                      entry.added ? Icons.check : Icons.add,
+                      size: 18,
+                      semanticLabel: wide ? null : actionLabel,
+                    ),
                     if (wide)
                       Flexible(
                         child: Text(

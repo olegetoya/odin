@@ -207,7 +207,11 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
   }
 
   void _refreshGoals() {
-    if (mounted) setState(() => loading = _load());
+    if (mounted) {
+      setState(() {
+        loading = _load();
+      });
+    }
   }
 
   bool _onPlatform(ChartPin pin) =>
@@ -228,7 +232,9 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return TextButton(
-          onPressed: () => setState(() => loading = _load()),
+          onPressed: () => setState(() {
+            loading = _load();
+          }),
           child: const Text('Could not load pinned widgets. Retry'),
         );
       }
@@ -432,7 +438,11 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           range: definition.range,
         ),
       );
-      if (mounted) setState(() => loading = _load());
+      if (mounted) {
+        setState(() {
+          loading = _load();
+        });
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -465,7 +475,11 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     setState(() => busy = true);
     try {
       await widget.config.saveWidget(edit.definition);
-      if (mounted) setState(() => loading = _load());
+      if (mounted) {
+        setState(() {
+          loading = _load();
+        });
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

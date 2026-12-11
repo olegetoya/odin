@@ -59,7 +59,11 @@ class _GoalsPageState extends State<GoalsPage> {
   }
 
   void _refresh() {
-    if (mounted) setState(() => loading = _load());
+    if (mounted) {
+      setState(() {
+        loading = _load();
+      });
+    }
   }
 
   Future<void> _load() async {

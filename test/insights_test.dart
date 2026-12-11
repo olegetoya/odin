@@ -1164,6 +1164,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Finder action(String label) =>
+        find.byWidgetPredicate((w) => w is Tooltip && w.message == label);
+
     Future<void> openTrackerTemplates() async {
       await tap(find.text('Add widget'));
       await tap(find.text(tracker.title));
@@ -1172,10 +1175,10 @@ void main() {
     await tap(find.byTooltip('Customize Statistics'));
     expect(find.text('Add widget'), findsOneWidget);
     await openTrackerTemplates();
-    await tap(find.byTooltip('Add Total duration'));
-    expect(find.byTooltip('Remove from Statistics'), findsOneWidget);
-    await tap(find.byTooltip('Add Duration over time'));
-    expect(find.byTooltip('Remove from Statistics'), findsNWidgets(2));
+    await tap(action('Add Total duration'));
+    expect(action('Remove from Statistics'), findsOneWidget);
+    await tap(action('Add Duration over time'));
+    expect(action('Remove from Statistics'), findsNWidgets(2));
     expect(await config.definitions(), isEmpty);
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.text('Cancel'));
@@ -1188,18 +1191,18 @@ void main() {
         BEGIN SELECT RAISE(ABORT, 'placement failed'); END
       """);
     await openTrackerTemplates();
-    await tap(find.byTooltip('Add Total duration'));
+    await tap(action('Add Total duration'));
     expect(
       find.text('Could not save widget changes. Try again.'),
       findsOneWidget,
     );
-    expect(find.byTooltip('Remove from Statistics'), findsNothing);
+    expect(action('Remove from Statistics'), findsNothing);
     expect(await config.definitions(), isEmpty);
     await db.customStatement('DROP TRIGGER reject_widget_placement');
-    await tap(find.byTooltip('Add Total duration'));
-    expect(find.byTooltip('Remove from Statistics'), findsOneWidget);
+    await tap(action('Add Total duration'));
+    expect(action('Remove from Statistics'), findsOneWidget);
     final firstPreset = (await config.definitions()).single;
-    await tap(find.byTooltip('Remove from Statistics'));
+    await tap(action('Remove from Statistics'));
     expect(await config.placements(false), isEmpty);
     expect(await config.definitions(), isEmpty);
     await tap(find.text('Undo'));
@@ -1207,7 +1210,7 @@ void main() {
     expect((await config.definitions()).single.id, firstPreset.id);
     await tap(find.byTooltip('Customize Statistics'));
     await openTrackerTemplates();
-    await tap(find.byTooltip('Add Duration over time'));
+    await tap(action('Add Duration over time'));
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.text('Done'));
     expect(await config.definitions(), hasLength(2));
@@ -1230,7 +1233,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await openTrackerTemplates();
-    await tap(find.byTooltip('Add Total duration'));
+    await tap(action('Add Total duration'));
     expect((await config.placements(false)).first.id, saved.id);
     expect((await config.placements(false)).first.hidden, isFalse);
     expect(await config.definitions(), hasLength(2));

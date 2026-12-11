@@ -95,7 +95,11 @@ class _InsightsPageState extends State<InsightsPage> {
   }
 
   void _refreshLinkedGoals() {
-    if (mounted) setState(() => widgetLoading = _loadWidgets());
+    if (mounted) {
+      setState(() {
+        widgetLoading = _loadWidgets();
+      });
+    }
   }
 
   Future<void> _loadWidgets() async {
@@ -909,8 +913,9 @@ class _InsightsPageState extends State<InsightsPage> {
               if (standard) _standardOverview(data),
               if (result.hasError)
                 TextButton(
-                  onPressed: () =>
-                      setState(() => widgetLoading = _loadWidgets()),
+                  onPressed: () => setState(() {
+                    widgetLoading = _loadWidgets();
+                  }),
                   child: const Text('Could not load saved widgets. Retry'),
                 ),
               if (cards.isNotEmpty)

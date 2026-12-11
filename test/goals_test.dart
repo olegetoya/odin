@@ -467,18 +467,47 @@ void main() {
       await tester.tap(find.byTooltip('Customize Goals'));
       await tester.pumpAndSettle();
       expect(find.text('General'), findsOneWidget);
-      await tester.tap(find.byTooltip('Set goal for Completed tasks'));
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is Tooltip && w.message == 'Set goal for Completed tasks',
+        ),
+      );
       await tester.pumpAndSettle();
       final submit = find.widgetWithText(FilledButton, 'Create goal');
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
       expect(find.text('Set start date'), findsOneWidget);
       expect(find.text('Set end date'), findsOneWidget);
       expect(find.text('Target condition'), findsNothing);
-      await tester.tap(find.text('Cancel').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
+      final target = find.widgetWithText(TextField, 'Target');
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> configure() async {
+        await tap(find.text('Set start date'));
+        await tap(find.widgetWithText(FilledButton, 'OK'));
+        await tap(find.text('No end date'));
+        await tester.ensureVisible(target);
+        await tester.enterText(target, '25');
+        await tester.pumpAndSettle();
+        await tap(submit);
+      }
+
+      await configure();
       expect(await goals.read(), isEmpty);
+      await tap(find.text('Cancel'));
+      expect(await goals.read(), isEmpty);
+      await tap(find.byTooltip('Customize Goals'));
+      await tap(
+        find.byWidgetPredicate(
+          (w) => w is Tooltip && w.message == 'Set goal for Completed tasks',
+        ),
+      );
+      await configure();
+      await tap(find.text('Done'));
+      expect((await goals.read()).single.target, 25);
       expect(tester.takeException(), isNull);
     },
   );
