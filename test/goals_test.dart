@@ -630,8 +630,11 @@ void main() {
         ),
       );
       expect(find.text('Expand'), findsNothing);
-      await tester.tapAt(const Offset(2, 2));
-      await tester.pumpAndSettle();
+      await tap(find.text('Archive'));
+      expect(find.text('This goal is also pinned to Today.'), findsOneWidget);
+      expect(find.text('Keep on Today'), findsOneWidget);
+      expect(find.text('Remove from Today as well'), findsOneWidget);
+      await tap(find.text('Cancel'));
       expect((await goals.placements(true)).map((item) => item.id), [
         'working',
         'reached',
