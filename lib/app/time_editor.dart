@@ -41,7 +41,7 @@ class _TimeEditorState extends State<_TimeEditor> {
 
   String _pad(int value) => value.toString().padLeft(2, '0');
   String _hourText(int hour) =>
-      use24 ? _pad(hour) : '${hour % 12 == 0 ? 12 : hour % 12}';
+      _pad(use24 ? hour : (hour % 12 == 0 ? 12 : hour % 12));
 
   int? get _hour {
     final value = int.tryParse(hours.text);
@@ -60,10 +60,18 @@ class _TimeEditorState extends State<_TimeEditor> {
   void initState() {
     super.initState();
     hourFocus.addListener(() {
-      if (hourFocus.hasFocus) _selectField(false);
+      if (hourFocus.hasFocus) {
+        _selectField(false);
+      } else {
+        _normalize(false);
+      }
     });
     minuteFocus.addListener(() {
-      if (minuteFocus.hasFocus) _selectField(true);
+      if (minuteFocus.hasFocus) {
+        _selectField(true);
+      } else {
+        _normalize(true);
+      }
     });
   }
 
@@ -77,7 +85,17 @@ class _TimeEditorState extends State<_TimeEditor> {
   }
 
   void _selectField(bool minute) {
-    if (minuteMode != minute) setState(() => minuteMode = minute);
+    if (minuteMode == minute) return;
+    _normalize(minuteMode);
+    setState(() => minuteMode = minute);
+  }
+
+  void _normalize(bool minute) {
+    final controller = minute ? minutes : hours;
+    final value = minute ? _minute : _hour;
+    if (value == null) return;
+    final text = minute ? _pad(value) : _hourText(value);
+    if (controller.text != text) controller.text = text;
   }
 
   void _typed(bool minute) => setState(() {
@@ -104,6 +122,8 @@ class _TimeEditorState extends State<_TimeEditor> {
   });
 
   void _confirm() {
+    _normalize(false);
+    _normalize(true);
     final hour = _hour;
     final minute = _minute;
     if (hour == null || minute == null) {
@@ -123,7 +143,10 @@ class _TimeEditorState extends State<_TimeEditor> {
       controller: minute ? minutes : hours,
       focusNode: minute ? minuteFocus : hourFocus,
       keyboardType: TextInputType.number,
-      inputFormatters: [LengthLimitingTextInputFormatter(2)],
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(2),
+      ],
       textAlign: TextAlign.center,
       selectAllOnFocus: true,
       textInputAction: minute ? TextInputAction.done : TextInputAction.next,
@@ -322,6 +345,7 @@ class _ClockDial extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTapUp: (event) => select(event.localPosition, advance: true),
           onPanUpdate: (event) => select(event.localPosition, advance: false),
+          onPanEnd: (event) => select(event.localPosition, advance: true),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color:

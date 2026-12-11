@@ -213,6 +213,14 @@ void main() {
       final dial = find.byKey(const ValueKey('time-clock-dial'));
       expect(dial, findsOneWidget);
       expect(find.text('Choose time'), findsNothing);
+      await tester.enterText(hours, '1');
+      expect(tester.widget<TextField>(hours).focusNode!.hasFocus, isTrue);
+      expect(tester.widget<TextField>(hours).controller!.text, '1');
+      await tester.enterText(minutes, '5');
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(hours).controller!.text, '01');
+      await tap(hours);
+      expect(tester.widget<TextField>(minutes).controller!.text, '05');
       await tester.enterText(hours, '24');
       await tap(find.text('Save'));
       expect(find.text('Enter a valid time'), findsOneWidget);
@@ -233,8 +241,14 @@ void main() {
       await tester.tapAt(tester.getCenter(dial) + Offset(radius * .79, 0));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(minutes).controller!.text, '15');
+      await tap(hours);
+      await tester.ensureVisible(dial);
+      await tester.tapAt(tester.getCenter(dial) + Offset(radius * .79, 0));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(hours).controller!.text, '03');
+      expect(tester.widget<TextField>(minutes).controller!.text, '15');
       await tap(find.text('Save'));
-      expect(await value(TrackerKind.time), 735);
+      expect(await value(TrackerKind.time), 195);
 
       await type(TrackerKind.limit, '1.5');
       await tap(find.byTooltip('Increase limit'));
