@@ -216,8 +216,8 @@ void main() {
       await openApp(tester, db);
       expect(find.text('ODIN'), findsNothing);
       expect(
-        tester.getCenter(find.text('Today').first).dy,
-        lessThan(tester.getCenter(find.byTooltip('Settings')).dy + 10),
+        tester.getCenter(find.byTooltip('Customize dashboard')).dx,
+        lessThan(tester.getCenter(find.byTooltip('Settings')).dx),
       );
       await tap(tester, find.byTooltip('Settings'));
       await tap(tester, find.byTooltip('Back to Today'));

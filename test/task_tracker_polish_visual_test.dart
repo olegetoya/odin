@@ -7,6 +7,7 @@ import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/today/dashboard.dart';
+import 'package:odin/features/today/dashboard_layout.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
 final today = DateTime(2026, 12, 9);
@@ -24,6 +25,9 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
+      await DashboardLayout.save(db, [
+        (panel: DashboardPanel.summary, width: PanelWidth.full),
+      ]);
       final repo = TaskRepository(db, clock: () => today);
       await tester.pumpWidget(
         OdinApp(

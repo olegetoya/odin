@@ -223,6 +223,7 @@ class _OdinAppState extends State<OdinApp> {
               : child;
           Widget pageFrame(Widget actions, Widget body) {
             final header = Container(
+              key: const ValueKey('ODIN page header'),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
                 color: background,
@@ -368,7 +369,7 @@ class _OdinAppState extends State<OdinApp> {
                               ],
                             ),
                           ),
-                          nav(context, 5),
+                          if (OdinLayout.windows) nav(context, 5),
                           const SizedBox(height: 12),
                         ],
                       ),

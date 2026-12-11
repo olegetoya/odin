@@ -153,16 +153,18 @@ class _CalendarPageState extends State<CalendarPage> {
           ),
         ],
       );
-      if (mounted)
+      if (mounted) {
         setState(() {
           _saved = standard ? _defaults() : tiles;
           _draft = null;
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not save calendar layout.')),
         );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -284,35 +286,36 @@ class _CalendarPageState extends State<CalendarPage> {
                       : () => _move(index, index + 1),
                   icon: const Icon(Icons.arrow_downward, size: 18),
                 ),
-                PopupMenuButton<String>(
-                  enabled: !_saving,
-                  tooltip: 'Customize $label',
-                  onSelected: (action) => setState(() {
-                    _standardDraft = false;
-                    if (action == 'hide') {
-                      _draft!.removeAt(index);
-                    } else {
-                      _draft![index] = (
-                        panel: tile.panel,
-                        width: PanelWidth.values.byName(action),
-                      );
-                    }
-                  }),
-                  itemBuilder: (_) => [
-                    if (OdinLayout.windows)
-                      for (final width in PanelWidth.values)
-                        CheckedPopupMenuItem(
-                          checked: tile.width == width,
-                          value: width.name,
-                          child: Text(width.label),
+                if (OdinLayout.windows || tile.panel != _CalendarPanel.month)
+                  PopupMenuButton<String>(
+                    enabled: !_saving,
+                    tooltip: 'Customize $label',
+                    onSelected: (action) => setState(() {
+                      _standardDraft = false;
+                      if (action == 'hide') {
+                        _draft!.removeAt(index);
+                      } else {
+                        _draft![index] = (
+                          panel: tile.panel,
+                          width: PanelWidth.values.byName(action),
+                        );
+                      }
+                    }),
+                    itemBuilder: (_) => [
+                      if (OdinLayout.windows)
+                        for (final width in PanelWidth.values)
+                          CheckedPopupMenuItem(
+                            checked: tile.width == width,
+                            value: width.name,
+                            child: Text(width.label),
+                          ),
+                      if (tile.panel != _CalendarPanel.month)
+                        const PopupMenuItem(
+                          value: 'hide',
+                          child: Text('Hide panel'),
                         ),
-                    if (tile.panel != _CalendarPanel.month)
-                      const PopupMenuItem(
-                        value: 'hide',
-                        child: Text('Hide panel'),
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -400,7 +403,9 @@ class _CalendarPageState extends State<CalendarPage> {
                 _draft = [...saved];
               })
             : null,
-        cancel: draft == null || _saving ? null : _cancelLayout,
+        cancel: draft != null
+            ? (_saving ? null : _cancelLayout)
+            : (range == null ? null : _clear),
         body: _calendar(draft ?? saved),
       );
     },
@@ -455,101 +460,76 @@ class _CalendarPageState extends State<CalendarPage> {
                     key: ValueKey(('Calendar trackers', selected)),
                   ),
         };
-    return PopScope(
-      canPop: editing || range == null,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped && !editing && range != null) _clear();
-      },
-      child: CallbackShortcuts(
-        bindings: {
-          if (!editing)
-            const SingleActivator(LogicalKeyboardKey.escape): () {
-              if (range != null) _clear();
-            },
-        },
-        child: Focus(
-          autofocus: true,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final width = box.maxWidth;
-              final split =
-                  OdinLayout.windows && width >= OdinLayout.pairBreakpoint;
-              if (_usingDefault(tiles) && !editing && split) {
-                final monthWidth = width - 230 - OdinLayout.gap;
-                final half = (width - OdinLayout.gap) / 2;
-                return Column(
-                  spacing: OdinLayout.gap,
-                  children: [
-                    EqualHeightPanels(
-                      first: panel(_CalendarPanel.month, monthWidth),
-                      second: panel(
-                        _CalendarPanel.overview,
-                        230,
-                        compact: false,
-                      ),
-                      secondWidth: 230,
-                      firstDefinesHeight: true,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        final split = OdinLayout.windows && width >= OdinLayout.pairBreakpoint;
+        if (_usingDefault(tiles) && !editing && split) {
+          final monthWidth = width - 230 - OdinLayout.gap;
+          final half = (width - OdinLayout.gap) / 2;
+          return Column(
+            spacing: OdinLayout.gap,
+            children: [
+              EqualHeightPanels(
+                first: panel(_CalendarPanel.month, monthWidth),
+                second: panel(_CalendarPanel.overview, 230, compact: false),
+                secondWidth: 230,
+                firstDefinesHeight: true,
+              ),
+              EqualHeightPanels(
+                first: panel(_CalendarPanel.tasks, half),
+                second: panel(_CalendarPanel.trackers, half),
+                secondWidth: half,
+              ),
+            ],
+          );
+        }
+        return Column(
+          spacing: OdinLayout.gap,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (editing) _editor(tiles),
+            DashboardGrid(
+              [
+                for (final tile in tiles)
+                  (
+                    id: ValueKey(tile.panel),
+                    width: split ? tile.width : PanelWidth.full,
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final child = panel(tile.panel, box.maxWidth);
+                        return editing ? _editablePanel(tile, child) : child;
+                      },
                     ),
-                    EqualHeightPanels(
-                      first: panel(_CalendarPanel.tasks, half),
-                      second: panel(_CalendarPanel.trackers, half),
-                      secondWidth: half,
-                    ),
-                  ],
-                );
-              }
-              return Column(
-                spacing: OdinLayout.gap,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (editing) _editor(tiles),
-                  DashboardGrid(
-                    [
-                      for (final tile in tiles)
-                        (
-                          id: ValueKey(tile.panel),
-                          width: split ? tile.width : PanelWidth.full,
-                          child: LayoutBuilder(
-                            builder: (context, box) {
-                              final child = panel(tile.panel, box.maxWidth);
-                              return editing
-                                  ? _editablePanel(tile, child)
-                                  : child;
-                            },
-                          ),
-                        ),
-                    ],
-                    buildPair: editing
-                        ? null
-                        : (first, second, firstWidth, secondWidth) {
-                            final a = (first as ValueKey<_CalendarPanel>).value;
-                            final b =
-                                (second as ValueKey<_CalendarPanel>).value;
-                            final panels = {a, b};
-                            final previews = panels.containsAll([
-                              _CalendarPanel.tasks,
-                              _CalendarPanel.trackers,
-                            ]);
-                            final calendar = panels.containsAll([
-                              _CalendarPanel.month,
-                              _CalendarPanel.overview,
-                            ]);
-                            if (!previews && !calendar) return null;
-                            return EqualHeightPanels(
-                              first: panel(a, firstWidth),
-                              second: panel(b, secondWidth),
-                              secondWidth: secondWidth,
-                              firstDefinesHeight:
-                                  calendar && a == _CalendarPanel.month,
-                            );
-                          },
                   ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
+              ],
+              buildPair: editing
+                  ? null
+                  : (first, second, firstWidth, secondWidth) {
+                      final a = (first as ValueKey<_CalendarPanel>).value;
+                      final b = (second as ValueKey<_CalendarPanel>).value;
+                      final panels = {a, b};
+                      final previews = panels.containsAll([
+                        _CalendarPanel.tasks,
+                        _CalendarPanel.trackers,
+                      ]);
+                      final calendar = panels.containsAll([
+                        _CalendarPanel.month,
+                        _CalendarPanel.overview,
+                      ]);
+                      if (!previews && !calendar) return null;
+                      return EqualHeightPanels(
+                        first: panel(a, firstWidth),
+                        second: panel(b, secondWidth),
+                        secondWidth: secondWidth,
+                        firstDefinesHeight:
+                            calendar && a == _CalendarPanel.month,
+                      );
+                    },
+            ),
+          ],
+        );
+      },
     );
   }
 

@@ -5,9 +5,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
+import 'package:odin/app/obsidian.dart';
 import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/goals/goal.dart';
+import 'package:odin/features/goals/goal_card.dart';
 import 'package:odin/features/goals/goal_editor.dart';
 import 'package:odin/features/goals/goal_repository.dart';
 import 'package:odin/features/insights/analytics_config.dart';
@@ -457,18 +459,154 @@ void main() {
       await tester.tap(find.text('Add goal'));
       await tester.pumpAndSettle();
       expect(find.text('Create custom goal'), findsOneWidget);
-      expect(find.text('My goals'), findsOneWidget);
+      expect(find.text('My goals'), findsNothing);
+      expect(find.text('Use a template'), findsOneWidget);
+      expect(find.text('General'), findsNothing);
+      await tester.tap(find.byTooltip('Close goal gallery'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Customize Goals'));
+      await tester.pumpAndSettle();
+      expect(find.text('General'), findsOneWidget);
       await tester.tap(find.byTooltip('Set goal for Completed tasks'));
       await tester.pumpAndSettle();
       final submit = find.widgetWithText(FilledButton, 'Create goal');
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
       expect(find.text('Set start date'), findsOneWidget);
       expect(find.text('Set end date'), findsOneWidget);
+      expect(find.text('Target condition'), findsNothing);
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(await goals.read(), isEmpty);
       expect(tester.takeException(), isNull);
     },
+  );
+
+  testWidgets(
+    'Goals normalize dedicated widths, preserve pin settings and switch archives',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final tracker = await create(TrackerKind.duration);
+      await trackers.setValue(tracker.id, day(3), 180);
+      final reached = Goal(
+        id: 'reached',
+        title: 'Three study hours',
+        sourceId: WidgetSource.tracker(tracker).id,
+        measure: WidgetMeasure.total,
+        target: 180,
+        start: day(0),
+        end: day(9),
+        ring: true,
+      );
+      final working = reached.update({
+        'id': 'working',
+        'title': 'Ten study hours',
+        'target': 600,
+        'ring': false,
+        'showPace': true,
+      });
+      final archived = working.update({
+        'id': 'archived',
+        'title': 'Previous target',
+      });
+      await goals.save(reached);
+      await goals.save(
+        working,
+        windows: true,
+        todayPin: true,
+        statisticsPin: true,
+      );
+      await goals.save(archived);
+      await goals.archive(archived, await stats(day(3)), day(3));
+      final config = AnalyticsConfig(db);
+      final pins = await config.pins();
+      final linked = await config.placements(true);
+      await db.customStatement(
+        'INSERT OR REPLACE INTO analytics_preferences VALUES (?, ?)',
+        [
+          'goals.placements.windows',
+          jsonEncode([
+            const WidgetPlacement(
+              id: 'working',
+              width: PanelWidth.single,
+              hidden: true,
+            ).toJson(),
+            const WidgetPlacement(
+              id: 'reached',
+              width: PanelWidth.wide,
+            ).toJson(),
+          ]),
+        ],
+      );
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(
+        OdinApp(
+          today: day(3),
+          environment: Environment.production,
+          tasks: tasks,
+          trackers: trackers,
+          preferences: const {'accent': 0xffb392f0},
+          save: db.save,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(find.widgetWithText(ListTile, 'Goals'));
+      final cards = find.byType(GoalCard);
+      expect(cards, findsNWidgets(2));
+      expect(tester.getSize(cards.first).width, 1200);
+      expect(tester.getSize(cards.last).width, 1200);
+      expect(find.text('Achieved'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('Achieved')).style?.color,
+        successColor,
+      );
+      expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+      expect(find.text('Duration'), findsNothing);
+      expect(find.textContaining('Required pace'), findsNothing);
+      final workingCard = find.byKey(const ValueKey('working'));
+      await tap(
+        find.descendant(
+          of: workingCard,
+          matching: find.byTooltip('Manage goal'),
+        ),
+      );
+      await tap(find.text('Expand'));
+      expect(find.textContaining('Required pace'), findsOneWidget);
+      await tap(find.byTooltip('Close'));
+      expect((await goals.placements(true)).map((item) => item.id), [
+        'working',
+        'reached',
+      ]);
+      expect(
+        (await goals.placements(true)).map((item) => item.width),
+        everyElement(PanelWidth.full),
+      );
+      expect(
+        (await config.pins()).map((item) => item.toJson()),
+        pins.map((item) => item.toJson()),
+      );
+      expect(
+        (await config.placements(true)).map((item) => item.toJson()),
+        linked.map((item) => item.toJson()),
+      );
+      await tap(find.text('Show archived'));
+      expect(find.text('Previous target'), findsOneWidget);
+      expect(find.text('Three study hours'), findsNothing);
+      await tap(find.byTooltip('Customize Goals'));
+      await tap(find.text('Cancel'));
+      expect(find.text('Show active'), findsOneWidget);
+      await tap(find.text('Show active'));
+      expect(find.text('Ten study hours'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   testWidgets('Statistics fits on the navigation bar at 343 px and 130% text', (

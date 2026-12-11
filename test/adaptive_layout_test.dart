@@ -76,10 +76,10 @@ void main() {
           for (final name in destinations) {
             if (name != 'Today') {
               final desktop = size.width >= OdinLayout.sidebarBreakpoint;
-              final button = desktop
-                  ? find.widgetWithText(ListTile, name)
-                  : name == 'Settings'
+              final button = name == 'Settings'
                   ? find.byTooltip('Settings')
+                  : desktop
+                  ? find.widgetWithText(ListTile, name)
                   : find.byWidgetPredicate(
                       (widget) =>
                           widget is NavigationDestination &&

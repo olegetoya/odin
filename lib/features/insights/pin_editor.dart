@@ -8,6 +8,7 @@ import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
 import '../goals/goal_editor.dart';
+import '../goals/goal_card.dart';
 import '../goals/goal_repository.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
@@ -163,12 +164,16 @@ class PinnedStatistics extends StatefulWidget {
     required this.now,
     required this.editing,
     required this.openDay,
+    this.draft,
+    this.onRearrange,
     super.key,
   });
   final Statistics statistics;
   final DateTime now;
   final AnalyticsConfig config;
   final bool editing;
+  final List<ChartPin>? draft;
+  final void Function(List<ChartPin> next, Set<String> initialIds)? onRearrange;
   final ValueChanged<DateTime> openDay;
 
   @override
@@ -211,21 +216,10 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
 
   bool busy = false;
 
-  Future<void> _update(List<ChartPin> next) async {
-    if (busy) return;
-    setState(() => busy = true);
-    try {
-      await widget.config.savePins(next);
-      if (mounted) setState(() => loading = _load());
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not save pinned panels.')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
+  @override
+  void didUpdateWidget(PinnedStatistics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.editing && !widget.editing) loading = _load();
   }
 
   @override
@@ -238,7 +232,10 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           child: const Text('Could not load pinned widgets. Retry'),
         );
       }
-      final pins = snapshot.data?.pins ?? const <ChartPin>[];
+      final stored = snapshot.data?.pins ?? const <ChartPin>[];
+      final ids = stored.map((pin) => pin.id).toSet();
+      final pins =
+          widget.draft?.where((pin) => ids.contains(pin.id)).toList() ?? stored;
       final definitions =
           snapshot.data?.definitions ?? const <AnalyticsWidgetDefinition>[];
       return DashboardGrid([
@@ -251,7 +248,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
                 context,
                 pin,
                 definitions,
-                widget.editing ? _actions(pins, index, definitions) : null,
+                _actions(pins, index, definitions, ids),
               ),
             ),
       ]);
@@ -484,6 +481,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     List<ChartPin> pins,
     int index,
     List<AnalyticsWidgetDefinition> definitions,
+    Set<String> initialIds,
   ) {
     final pin = pins[index];
     final definition = _definition(pin, definitions);
@@ -491,49 +489,57 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     final later = pins.indexWhere(_onPlatform, index + 1);
 
     return PopupMenuButton<String>(
-      tooltip: 'Customize pinned panel',
+      tooltip: widget.editing
+          ? 'Customize pinned panel'
+          : 'Pinned panel options',
       enabled: !busy,
       itemBuilder: (_) => [
-        if (definition != null)
+        if (!widget.editing) ...[
+          if (definition == null)
+            const PopupMenuItem(value: 'repair', child: Text('Widget settings'))
+          else ...[
+            PopupMenuItem(
+              value: 'settings',
+              child: Text(
+                definition.view == WidgetView.goal
+                    ? 'Goal settings'
+                    : 'Widget settings',
+              ),
+            ),
+            if (definition.linkedGoal != null)
+              const PopupMenuItem(value: 'expand', child: Text('Expand')),
+          ],
+        ] else ...[
+          if (definition != null && definition.linkedGoal == null)
+            const PopupMenuItem(
+              value: 'placement',
+              child: Text('Edit Today placement'),
+            ),
+          for (final width in PanelWidth.values)
+            if (definition == null ||
+                definition.view == WidgetView.metric ||
+                width != PanelWidth.single)
+              CheckedPopupMenuItem(
+                checked: pin.width == width,
+                value: width.name,
+                child: Text(width.label),
+              ),
           PopupMenuItem(
-            value: 'settings',
-            child: Text(
-              definition.view == WidgetView.goal
-                  ? 'Goal settings'
-                  : 'Widget settings',
-            ),
+            value: 'earlier',
+            enabled: earlier >= 0,
+            child: const Text('Move earlier'),
           ),
-        if (definition != null && definition.linkedGoal == null)
-          const PopupMenuItem(
-            value: 'placement',
-            child: Text('Edit Today placement'),
+          PopupMenuItem(
+            value: 'later',
+            enabled: later >= 0,
+            child: const Text('Move later'),
           ),
-        if (definition == null)
-          const PopupMenuItem(value: 'repair', child: Text('Widget settings')),
-        for (final width in PanelWidth.values)
-          if (definition == null ||
-              definition.view == WidgetView.metric ||
-              width != PanelWidth.single)
-            CheckedPopupMenuItem(
-              checked: pin.width == width,
-              value: width.name,
-              child: Text(width.label),
-            ),
-        PopupMenuItem(
-          value: 'earlier',
-          enabled: earlier >= 0,
-          child: const Text('Move earlier'),
-        ),
-        PopupMenuItem(
-          value: 'later',
-          enabled: later >= 0,
-          child: const Text('Move later'),
-        ),
-        PopupMenuItem(
-          value: 'visibility',
-          child: Text(pin.hidden ? 'Show panel' : 'Hide panel'),
-        ),
-        const PopupMenuItem(value: 'remove', child: Text('Unpin')),
+          PopupMenuItem(
+            value: 'visibility',
+            child: Text(pin.hidden ? 'Show panel' : 'Hide panel'),
+          ),
+          const PopupMenuItem(value: 'remove', child: Text('Unpin')),
+        ],
       ],
       onSelected: (action) async {
         final next = [...pins];
@@ -565,6 +571,13 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
             }
             await _editPinnedWidget(pin, definition!);
             return;
+          case 'expand':
+            await showGoalDetails(
+              context,
+              definition!.linkedGoal!,
+              widget.statistics,
+            );
+            return;
           case 'repair':
             await _editLegacyPin(pin);
             return;
@@ -585,7 +598,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           default:
             next[index] = pin.copyWith(width: PanelWidth.values.byName(action));
         }
-        _update(next);
+        widget.onRearrange?.call(next, initialIds);
       },
     );
   }

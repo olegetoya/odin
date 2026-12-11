@@ -170,11 +170,12 @@ class _TrackersPageState extends State<TrackersPage> {
               physics: const NeverScrollableScrollPhysics(),
               buildDefaultDragHandles: false,
               onReorderItem: (from, to) {
-                if (!saving)
+                if (!saving) {
                   _move(
                     order!.indexOf(arranged[from]),
                     order.indexOf(arranged[to]),
                   );
+                }
               },
               children: [
                 for (final (index, id) in arranged.indexed)

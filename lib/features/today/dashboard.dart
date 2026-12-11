@@ -98,6 +98,7 @@ class ActivityBoard extends StatelessWidget {
     this.visibleWeeks = weeks,
     this.fitWeeks = false,
     this.availableWidth,
+    this.titleAction,
     this.selectedDates,
     this.legend = '– No plan     · Future',
     super.key,
@@ -111,6 +112,7 @@ class ActivityBoard extends StatelessWidget {
   final int visibleWeeks;
   final bool fitWeeks;
   final double? availableWidth;
+  final Widget? titleAction;
   final ({DateTime start, DateTime end})? selectedDates;
   final String legend;
 
@@ -268,6 +270,8 @@ class ActivityBoard extends StatelessWidget {
             ),
           ],
         ),
+        titleAction: titleAction,
+        trailingTitleAction: true,
         detail: '$count ${count == 1 ? 'week' : 'weeks'}',
       );
     }

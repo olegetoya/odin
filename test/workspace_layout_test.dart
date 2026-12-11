@@ -8,7 +8,6 @@ import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/today/dashboard.dart';
-import 'package:odin/features/today/dashboard_layout.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
 void main() {
@@ -43,7 +42,7 @@ void main() {
         of: board,
         matching: find.byKey(ValueKey(today)),
       );
-      final summary = find.byKey(const ValueKey(DashboardPanel.summary));
+      final header = find.byKey(const ValueKey('ODIN page header'));
       final cellSize = tester.getSize(current);
       final weeks = <int>[];
       for (final windowWidth in [1100.0, 1280.0, 1600.0, 1920.0, 2560.0]) {
@@ -55,7 +54,8 @@ void main() {
         final rect = tester.getRect(workspace);
         expect(rect.width, expectedWidth);
         expect(rect.center.dx, (windowWidth + OdinLayout.sidebarWidth) / 2);
-        expect(tester.getSize(summary).width, 230);
+        expect(tester.getRect(header).left, rect.left);
+        expect(tester.getSize(header).width, rect.width);
         expect(tester.getSize(current), cellSize);
         expect(
           tester.getRect(current).right,
@@ -80,14 +80,14 @@ void main() {
         await tester.tap(nav);
         await tester.pumpAndSettle();
         expect(tester.getSize(workspace).width, OdinLayout.workspaceMaxWidth);
-        final title = find
-            .descendant(of: workspace, matching: find.text(name))
-            .first;
-        final area = tester.getRect(workspace);
+        final title = find.descendant(of: header, matching: find.text(name));
+        final settings = name == 'Settings';
+        expect(title, settings ? findsOneWidget : findsNothing);
         expect(
-          tester.getTopLeft(title).dx,
-          name == 'Settings' ? area.center.dx - 380 : area.left,
+          tester.getSize(header).width,
+          settings ? 760 : OdinLayout.workspaceMaxWidth,
         );
+        expect(find.byTooltip('Settings'), findsNothing);
         if (name == 'Settings') {
           final appearance = find
               .ancestor(

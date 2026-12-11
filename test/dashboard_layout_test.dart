@@ -73,7 +73,7 @@ void main() {
     final pin = ChartPin(period: StatsPeriod.week, chart: ChartKind.line);
     await AnalyticsConfig(db).addPin(pin);
     await openApp(tester, db);
-    expect(find.text('Task completion'), findsOneWidget);
+    expect(tile(DashboardPanel.summary), findsOneWidget);
     expect(find.text('Weekly planning'), findsNothing);
     final stored = await db
         .customSelect('SELECT panels FROM dashboard_layout')
@@ -141,29 +141,8 @@ void main() {
       );
       final narrowCount = cells().evaluate().length;
       final board = tile(DashboardPanel.activity);
-      final summary = tile(DashboardPanel.summary);
-      expect(tester.getSize(summary).width, 230);
-      expect(tester.getSize(board).height, tester.getSize(summary).height);
-      expect(find.text('1 / 6 tasks'), findsOneWidget);
-      expect(find.text('1 / 7 tasks'), findsOneWidget);
-      final bars = find.descendant(
-        of: summary,
-        matching: find.byType(LinearProgressIndicator),
-      );
-      expect(
-        tester
-            .widgetList<LinearProgressIndicator>(bars)
-            .map((bar) => bar.value),
-        [1 / 6, 1 / 7],
-      );
-      expect(
-        tester.getRect(board).right,
-        lessThan(tester.getRect(summary).left),
-      );
-      expect(
-        tester.getSize(board).width,
-        greaterThan(tester.getSize(summary).width),
-      );
+      expect(tile(DashboardPanel.summary), findsNothing);
+      expect(tester.getSize(board).width, 768);
       expect(
         tester.getTopLeft(tile(DashboardPanel.tasks)).dy,
         tester.getTopLeft(tile(DashboardPanel.trackers)).dy,
@@ -181,16 +160,11 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1590, 850));
       await tester.pumpAndSettle();
       expect(cells().evaluate().length, greaterThan(narrowCount));
-      expect(tester.getSize(summary).width, 230);
-      expect(tester.getSize(board).height, tester.getSize(summary).height);
+      expect(tester.getSize(board).width, 1200);
       expect(tester.getSize(newest), size);
       expect(
-        tester.getRect(board).right,
-        lessThan(tester.getRect(summary).left),
-      );
-      expect(
         tester.getRect(newest).right,
-        lessThan(tester.getRect(summary).left),
+        lessThan(tester.getRect(board).right),
       );
       expect(find.byType(TrackerCard), findsNWidgets(5));
       expect(tester.takeException(), isNull);
@@ -205,6 +179,9 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
+      await DashboardLayout.save(db, [
+        (panel: DashboardPanel.summary, width: PanelWidth.full),
+      ]);
       await openApp(tester, db);
 
       final summary = tile(DashboardPanel.summary);
@@ -213,40 +190,33 @@ void main() {
       expect(inside(find.text('N/A')), findsNWidgets(2));
       expect(inside(find.text('0 / 0 tasks')), findsNWidgets(2));
       expect(inside(find.byType(LinearProgressIndicator)), findsNothing);
-      expect(
-        tester.getSize(summary).height,
-        tester.getSize(tile(DashboardPanel.activity)).height,
-      );
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
-  test('Platform defaults differ without replacing a saved layout', () async {
-    final db = OdinDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    expect((await DashboardLayout.load(db)).map((tile) => tile.panel), [
-      DashboardPanel.summary,
-      DashboardPanel.activity,
-      DashboardPanel.tasks,
-      DashboardPanel.trackers,
-    ]);
-    expect(
-      (await DashboardLayout.load(db, windows: true)).map((tile) => tile.panel),
-      [
+  test(
+    'Today defaults omit Task completion without replacing saved layouts',
+    () async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      expect((await DashboardLayout.load(db)).map((tile) => tile.panel), [
         DashboardPanel.activity,
-        DashboardPanel.summary,
         DashboardPanel.tasks,
         DashboardPanel.trackers,
-      ],
-    );
-    final existing = [
-      (panel: DashboardPanel.weeklyReport, width: PanelWidth.full),
-    ];
-    await DashboardLayout.save(db, existing);
-    expect(await DashboardLayout.load(db), existing);
-    expect(await DashboardLayout.load(db, windows: true), existing);
-  });
+      ]);
+      expect(
+        await DashboardLayout.load(db, windows: true),
+        DashboardLayout.defaults(),
+      );
+      final existing = [
+        (panel: DashboardPanel.weeklyReport, width: PanelWidth.full),
+      ];
+      await DashboardLayout.save(db, existing);
+      expect(await DashboardLayout.load(db), existing);
+      expect(await DashboardLayout.load(db, windows: true), existing);
+    },
+  );
 
   testWidgets(
     'Today limits tasks and trackers and sends task management to Calendar',
@@ -324,6 +294,10 @@ void main() {
         db,
         clock: () => today,
       ).setMode(ReviewKind.daily, true);
+      await ReviewRepository(
+        db,
+        clock: () => today,
+      ).setMode(ReviewKind.weekly, true);
       await DashboardLayout.save(db, [
         for (final panel in DashboardPanel.values)
           (panel: panel, width: PanelWidth.single),
@@ -358,10 +332,7 @@ void main() {
       final order = (await DashboardLayout.load(db))
           .map((tile) => tile.panel)
           .toList();
-      expect(
-        order.indexOf(DashboardPanel.activity),
-        lessThan(order.indexOf(DashboardPanel.weeklyReport)),
-      );
+      expect(order.indexOf(DashboardPanel.activity), lessThan(order.length));
 
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();

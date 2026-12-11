@@ -4,6 +4,7 @@ import '../insights/analytics_panels.dart' show spanLabel;
 import '../../app/obsidian.dart';
 import '../insights/analytics_widget.dart';
 import '../insights/analytics_widget_card.dart' show formatWidgetValue;
+import '../insights/analytics_widget_editor.dart' show AnalyticsDialog;
 import '../insights/charts.dart';
 import '../insights/statistics.dart';
 import '../trackers/tracker_icon_picker.dart';
@@ -16,15 +17,11 @@ Future<void> showGoalDetails(
   Statistics stats,
 ) => showDialog<void>(
   context: context,
-  builder: (context) => AlertDialog(
-    scrollable: true,
-    content: SizedBox(width: 520, child: GoalCard(goal, stats, details: true)),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Close'),
-      ),
-    ],
+  builder: (_) => AnalyticsDialog(
+    title: 'Goal details',
+    width: 560,
+    content: GoalCard(goal, stats, details: true),
+    actions: const [],
   ),
 );
 
@@ -119,7 +116,7 @@ class GoalCard extends StatelessWidget {
                         ),
                       ),
                       TextSpan(
-                        text: ' / ${goal.upper ? '? ' : ''}${format(target)}',
+                        text: ' / ${goal.upper ? '≤ ' : ''}${format(target)}',
                         style: theme.textTheme.bodyLarge?.copyWith(
                           color: secondary,
                         ),
@@ -178,7 +175,7 @@ class GoalCard extends StatelessWidget {
               )
             else if (achieved && goal.achievedAt != null)
               Text(
-                'Achieved ${local.formatMediumDate(goal.achievedAt!)} ? Archives after 48 hours',
+                'Achieved ${local.formatMediumDate(goal.achievedAt!)} · Archives after 48 hours',
                 style: const TextStyle(color: secondary),
               ),
             if (pace?.required case final required?)

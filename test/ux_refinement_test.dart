@@ -127,7 +127,7 @@ void main() {
       await start();
       expect(find.text('08.12.2026'), findsOneWidget);
       expect(find.text('17:05'), findsOneWidget);
-      await tester.tap(find.text('Settings'));
+      await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
       Future<void> choose(String visible, String option) async {
         await tester.ensureVisible(find.text(visible));

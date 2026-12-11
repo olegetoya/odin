@@ -11,6 +11,7 @@ import '../reviews/daily_review.dart';
 import '../reviews/review_facts.dart';
 import '../reviews/review_repository.dart';
 import '../trackers/tracker.dart';
+import '../trackers/day_conditions.dart';
 import '../reviews/review_schedule.dart';
 import '../reviews/review_workspace.dart';
 import '../reviews/weekly_review.dart';
@@ -50,6 +51,8 @@ class _TodayPageState extends State<TodayPage> {
   );
   DashboardSelection? saved;
   List<DashboardTile>? draft;
+  List<ChartPin>? draftPins;
+  Set<String>? initialPinIds;
   bool draftStandard = false;
   bool saving = false;
 
@@ -60,15 +63,31 @@ class _TodayPageState extends State<TodayPage> {
     if (saving) return;
     setState(() => saving = true);
     try {
-      await DashboardLayout.save(
-        widget.workspace.tasks.db,
-        tiles,
-        standard: standard,
-      );
+      final db = widget.workspace.tasks.db;
+      final pins = draftPins;
+      final initial = initialPinIds;
+      await db.transaction(() async {
+        await DashboardLayout.save(db, tiles, standard: standard);
+        if (pins != null && initial != null) {
+          final config = AnalyticsConfig(db);
+          final current = await config.pins();
+          final ids = current.map((pin) => pin.id).toSet();
+          await config.savePins([
+            for (final pin in pins)
+              if (ids.contains(pin.id)) pin,
+            for (final pin in current)
+              if (!initial.contains(pin.id) &&
+                  !pins.any((item) => item.id == pin.id))
+                pin,
+          ]);
+        }
+      });
       if (mounted) {
         setState(() {
           saved = (tiles: tiles, standard: standard, offerUpgrade: false);
           draft = null;
+          draftPins = null;
+          initialPinIds = null;
         });
       }
     } catch (_) {
@@ -82,7 +101,11 @@ class _TodayPageState extends State<TodayPage> {
     }
   }
 
-  void _cancel() => setState(() => draft = null);
+  void _cancel() => setState(() {
+    draft = null;
+    draftPins = null;
+    initialPinIds = null;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +166,8 @@ class _TodayPageState extends State<TodayPage> {
         if (editing)
           _editorActions(tiles)
         else ...[
-          if (dailyEnabled)
+          if (dailyEnabled &&
+              !shown.any((tile) => tile.panel == DashboardPanel.activity))
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: IconButton(
@@ -151,6 +175,17 @@ class _TodayPageState extends State<TodayPage> {
                 icon: const Icon(Icons.article_outlined),
                 onPressed: () =>
                     openDailyReview(context, workspace, today, now),
+              ),
+            ),
+          if (freezeEnabled(facts.history.preferences) &&
+              !shown.any((tile) => tile.panel == DashboardPanel.trackers))
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: StreakFreezeButton(
+                facts.trackers,
+                workspace.trackers,
+                day: today,
+                compact: !OdinLayout.windows,
               ),
             ),
           if (dailyEnabled)
@@ -262,6 +297,11 @@ class _TodayPageState extends State<TodayPage> {
           AnalyticsConfig(workspace.tasks.db),
           now: now,
           editing: editing,
+          draft: draftPins,
+          onRearrange: (pins, ids) => setState(() {
+            draftPins = pins;
+            initialPinIds ??= ids;
+          }),
           openDay: openDay,
         ),
       ],
@@ -272,52 +312,38 @@ class _TodayPageState extends State<TodayPage> {
     final hidden = DashboardPanel.values.where(
       (panel) => _available(panel) && !tiles.any((tile) => tile.panel == panel),
     );
-    return Panel(
+    return CustomizeActions(
       'Customize dashboard',
-      Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        children: [
-          if (hidden.isNotEmpty)
-            PopupMenuButton<DashboardPanel>(
-              enabled: !saving,
-              tooltip: 'Add panel',
-              onSelected: (panel) => setState(() {
-                draftStandard = false;
-                draft!.add((panel: panel, width: PanelWidth.single));
-              }),
-              itemBuilder: (_) => [
-                for (final panel in hidden)
-                  PopupMenuItem(value: panel, child: Text(panel.label)),
-              ],
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Text('Add panel'),
-              ),
+      cancel: saving ? null : _cancel,
+      done: saving ? null : () => _save([...tiles], standard: draftStandard),
+      options: [
+        if (hidden.isNotEmpty)
+          PopupMenuButton<DashboardPanel>(
+            enabled: !saving,
+            tooltip: 'Add panel',
+            onSelected: (panel) => setState(() {
+              draftStandard = false;
+              draft!.add((panel: panel, width: PanelWidth.single));
+            }),
+            itemBuilder: (_) => [
+              for (final panel in hidden)
+                PopupMenuItem(value: panel, child: Text(panel.label)),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Text('Add panel'),
             ),
-          TextButton(
-            onPressed: saving
-                ? null
-                : () => setState(() {
-                    draftStandard = true;
-                    draft = DashboardLayout.defaults(
-                      windows: OdinLayout.windows,
-                    );
-                  }),
-            child: const Text('Reset to default'),
           ),
-          TextButton(
-            onPressed: saving ? null : () => setState(() => draft = null),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: saving
-                ? null
-                : () => _save([...tiles], standard: draftStandard),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
+        TextButton(
+          onPressed: saving
+              ? null
+              : () => setState(() {
+                  draftStandard = true;
+                  draft = DashboardLayout.defaults(windows: OdinLayout.windows);
+                }),
+          child: const Text('Reset to default'),
+        ),
+      ],
     );
   }
 
@@ -498,6 +524,15 @@ class _TodayPageState extends State<TodayPage> {
         today,
         openDay,
         fitWeeks: OdinLayout.windows,
+        titleAction:
+            draft == null && facts.history.enabled(ReviewKind.daily, now)
+            ? IconButton(
+                tooltip: 'Open daily review',
+                icon: const Icon(Icons.article_outlined),
+                onPressed: () =>
+                    openDailyReview(context, workspace, today, now),
+              )
+            : null,
       ),
       DashboardPanel.dailyReview => DailyReviewCard(
         today,

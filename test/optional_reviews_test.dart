@@ -207,7 +207,7 @@ void main() {
       await tap(find.text('Weekly review history'));
       expect(find.text('Week recorded'), findsOneWidget);
       await tap(find.byTooltip('Back'));
-      await tap(find.text('Settings'));
+      await tap(find.byTooltip('Settings'));
       await tap(find.widgetWithText(SwitchListTile, 'Daily Review'));
       await tap(find.text('Today').first);
       expect(find.text('Quick check-in'), findsOneWidget);

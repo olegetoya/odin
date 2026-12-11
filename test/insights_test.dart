@@ -883,7 +883,7 @@ void main() {
   );
 
   testWidgets(
-    'Gallery creates, edits and duplicates a widget and restores it after Reset',
+    'Gallery creates, edits and duplicates widgets and Undo restores a reset',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -941,17 +941,16 @@ void main() {
       await tap(find.text('Reset to default'));
       await tap(find.text('Done'));
       expect(await config.placements(false), isEmpty);
+      expect(await config.definitions(), isEmpty);
+      await tap(find.text('Undo'));
+      expect(await config.placements(false), hasLength(2));
       expect(await config.definitions(), hasLength(2));
-      await tap(find.text('Add widget'));
-      await tap(find.text('My widgets'));
-      await tap(find.byTooltip('Add Edited task count').first);
-      expect(await config.placements(false), hasLength(1));
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'Gallery search and disclosure preserve tracker order and archive access',
+    'Gallery has tracker templates first and preserves tracker order and archive access',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 1350));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -991,10 +990,10 @@ void main() {
       }
 
       await tap(find.text('Add widget'));
-      expect(find.text('General'), findsOneWidget);
-      expect(find.text('Completed tasks chart'), findsOneWidget);
-      expect(find.text('Activity Board'), findsNothing);
-      expect(find.text('Key metrics'), findsNothing);
+      expect(find.text('Use a template'), findsOneWidget);
+      expect(find.text('General'), findsNothing);
+      expect(find.text('My widgets'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
       expect(find.text('Zulu'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Zulu')).dy,
@@ -1004,18 +1003,6 @@ void main() {
       expect(find.text('Show archived trackers'), findsNothing);
       await tap(find.text('Zulu'));
       await tap(find.text('Alpha'));
-      expect(find.text('Duration over time'), findsNWidgets(2));
-      final search = find.byType(TextField);
-      await tester.enterText(search, 'Time over time');
-      await tester.pumpAndSettle();
-      expect(find.text('Bravo'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Time over time'), findsOneWidget);
-      await tester.enterText(search, 'Average rating');
-      await tester.pumpAndSettle();
-      expect(find.text('Archived rating'), findsOneWidget);
-      expect(find.text('Rating · Archived'), findsOneWidget);
-      await tester.enterText(search, '');
-      await tester.pumpAndSettle();
       expect(find.text('Duration over time'), findsNWidgets(2));
       await tap(find.text('Alpha'));
       await tap(find.text('Zulu'));
@@ -1027,10 +1014,8 @@ void main() {
       expect(find.text('Archived rating'), findsNothing);
       await tap(find.text('Show less'));
       expect(find.text('Bravo'), findsNothing);
-      await tap(find.text('More templates'));
-      expect(find.text('Activity Board'), findsOneWidget);
-      expect(find.text('Habit progress'), findsNothing);
-      expect(find.text('Reports & more'), findsNothing);
+      await tester.ensureVisible(find.text('Create custom analysis'));
+      expect(find.text('or'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1128,10 +1113,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add widget'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Your trackers'),
-        count == 0 ? findsNothing : findsOneWidget,
-      );
+      expect(find.text('Use a template'), findsOneWidget);
       expect(find.text('More active trackers'), findsNothing);
       expect(find.text('Morning log'), findsNothing);
       await tester.tap(find.text('Show archived trackers'));
@@ -1182,15 +1164,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<void> openFilteredGallery() async {
+    Future<void> openTrackerTemplates() async {
       await tap(find.text('Add widget'));
-      await tester.enterText(find.byType(TextField), tracker.title);
-      await tester.pumpAndSettle();
+      await tap(find.text(tracker.title));
     }
 
     await tap(find.byTooltip('Customize Statistics'));
     expect(find.text('Add widget'), findsOneWidget);
-    await openFilteredGallery();
+    await openTrackerTemplates();
     await tap(find.byTooltip('Add Total duration'));
     expect(find.byTooltip('Remove from Statistics'), findsOneWidget);
     await tap(find.byTooltip('Add Duration over time'));
@@ -1206,7 +1187,7 @@ void main() {
         WHEN NEW.name = 'widget.placements.android'
         BEGIN SELECT RAISE(ABORT, 'placement failed'); END
       """);
-    await openFilteredGallery();
+    await openTrackerTemplates();
     await tap(find.byTooltip('Add Total duration'));
     expect(
       find.text('Could not save widget changes. Try again.'),
@@ -1219,14 +1200,13 @@ void main() {
     expect(find.byTooltip('Remove from Statistics'), findsOneWidget);
     final firstPreset = (await config.definitions()).single;
     await tap(find.byTooltip('Remove from Statistics'));
-    expect((await config.placements(false)).single.hidden, isTrue);
-    expect((await config.definitions()).single.id, firstPreset.id);
-    await tap(find.byTooltip('Add Total duration'));
+    expect(await config.placements(false), isEmpty);
+    expect(await config.definitions(), isEmpty);
+    await tap(find.text('Undo'));
     expect((await config.placements(false)).single.hidden, isFalse);
     expect((await config.definitions()).single.id, firstPreset.id);
-    await tap(find.byTooltip('Close widget gallery'));
     await tap(find.byTooltip('Customize Statistics'));
-    await openFilteredGallery();
+    await openTrackerTemplates();
     await tap(find.byTooltip('Add Duration over time'));
     await tap(find.byTooltip('Close widget gallery'));
     await tap(find.text('Done'));
@@ -1249,7 +1229,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await openFilteredGallery();
+    await openTrackerTemplates();
     await tap(find.byTooltip('Add Total duration'));
     expect((await config.placements(false)).first.id, saved.id);
     expect((await config.placements(false)).first.hidden, isFalse);
@@ -1257,122 +1237,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'My widgets toggles one placement and keeps goal, pin and scroll state',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(410, 770));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final db = OdinDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final config = AnalyticsConfig(db);
-      final goal = AnalyticsWidgetDefinition(
-        id: 'my-goal',
-        sourceId: GeneralSource.tasks.id,
-        view: WidgetView.goal,
-        measure: WidgetMeasure.total,
-        title: 'Pinned goal',
-        goal: 20,
-        period: StatsPeriod.custom,
-        range: dates(0, 8),
-      );
-      final pin = ChartPin(
-        id: 'today-goal',
-        definitionId: goal.id,
-        period: StatsPeriod.custom,
-        range: dates(0, 8),
-        chart: ChartKind.line,
-        platform: 'android',
-      );
-      for (var index = 0; index < 8; index++) {
-        await config.putDefinition(
-          AnalyticsWidgetDefinition(
-            id: 'manual-$index',
-            sourceId: GeneralSource.tasks.id,
-            view: WidgetView.metric,
-            measure: WidgetMeasure.total,
-            title: 'Custom count $index',
-          ),
-        );
-      }
-      await config.saveWidget(goal, pin: pin);
-      final goalPlacement = WidgetPlacement(
-        id: goal.id,
-        width: PanelWidth.wide,
-        period: StatsPeriod.month,
-      );
-      await config.savePlacements(false, [
-        const WidgetPlacement(id: 'manual-0', width: PanelWidth.single),
-        goalPlacement,
-      ]);
-      final tasks = TaskRepository(db);
-      final facts = await ReviewWorkspace(
-        tasks,
-        TrackerRepository(db),
-        ReviewRepository(db),
-      ).read();
-      await tasks.add(day(0), [const TaskDraft('Preserved task')]);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: InsightsPage(facts, day(2), (_) {}, db),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      Future<void> tap(Finder finder) async {
-        await tester.ensureVisible(finder);
-        await tester.tap(finder);
-        await tester.pumpAndSettle();
-      }
-
-      await tap(find.text('Add widget'));
-      await tap(find.text('My widgets'));
-      final scroll = find
-          .descendant(
-            of: find.byType(CustomScrollView),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      final visible = find.widgetWithText(ListTile, 'Custom count 0');
-      expect(
-        find.descendant(
-          of: visible,
-          matching: find.byTooltip('Remove from Statistics'),
-        ),
-        findsOneWidget,
-      );
-      final goalRow = find.widgetWithText(ListTile, 'Pinned goal');
-      await tester.scrollUntilVisible(goalRow, 250, scrollable: scroll);
-      final remove = find.descendant(
-        of: goalRow,
-        matching: find.byTooltip('Remove from Statistics'),
-      );
-      await tester.ensureVisible(remove);
-      await tester.pumpAndSettle();
-      final offset = tester.state<ScrollableState>(scroll).position.pixels;
-      await tester.tap(remove);
-      await tester.pumpAndSettle();
-      expect(tester.state<ScrollableState>(scroll).position.pixels, offset);
-      final placements = await config.placements(false);
-      expect(placements.first.hidden, isFalse);
-      expect(
-        placements.last.toJson(),
-        goalPlacement.copyWith(hidden: true).toJson(),
-      );
-      expect((await config.pins()).single.toJson(), pin.toJson());
-      expect((await config.definitions()).last.toJson(), goal.toJson());
-      await tap(find.byTooltip('Add Pinned goal'));
-      expect(
-        (await config.placements(false)).last.toJson(),
-        goalPlacement.toJson(),
-      );
-      expect((await tasks.read()).on(day(0)), hasLength(1));
-      expect(tester.takeException(), isNull);
-    },
-  );
+  test('Removing a Statistics placement preserves pins, legacy definitions and other layouts', () async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final config = AnalyticsConfig(db);
+    final visible = AnalyticsWidgetDefinition(
+      id: 'visible',
+      sourceId: GeneralSource.tasks.id,
+      view: WidgetView.metric,
+      measure: WidgetMeasure.total,
+    );
+    final legacy = visible.duplicate();
+    await config.putDefinition(legacy);
+    final pin = ChartPin(
+      definitionId: visible.id,
+      period: StatsPeriod.week,
+      chart: ChartKind.line,
+      platform: 'android',
+    );
+    await config.saveWidget(visible, placeOnWindows: false, pin: pin);
+    final placement = WidgetPlacement(
+      id: visible.id,
+      width: PanelWidth.wide,
+      period: StatsPeriod.month,
+    );
+    await config.savePlacements(false, [placement]);
+    await config.savePlacements(true, [placement]);
+    final removal = await config.removeWidgets(false, {visible.id});
+    expect(await config.placements(false), isEmpty);
+    expect((await config.placements(true)).single.toJson(), placement.toJson());
+    expect((await config.pins()).single.toJson(), pin.toJson());
+    expect(
+      (await config.definitions()).map((item) => item.id),
+      containsAll([visible.id, legacy.id]),
+    );
+    expect(await config.undoWidgetRemoval(removal!), isTrue);
+    expect(
+      (await config.placements(false)).single.toJson(),
+      placement.toJson(),
+    );
+  });
 
   testWidgets('General toggle restores built-in width and layout order', (
     tester,
@@ -1401,20 +1305,33 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add widget'));
-    await tester.pumpAndSettle();
-    final row = find.widgetWithText(ListTile, 'Task completion');
-    await tester.tap(
-      find.descendant(
-        of: row,
-        matching: find.byTooltip('Remove from Statistics'),
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('Customize Statistics'));
+    await tap(find.byTooltip('General panels'));
+    await tap(
+      find.widgetWithText(
+        CheckedPopupMenuItem<AnalyticsPanel>,
+        'Task completion',
       ),
     );
-    await tester.pumpAndSettle();
+    expect((await config.overview(false)).tiles, layout);
+    await tap(find.text('Done'));
     expect((await config.overview(false)).tiles, [layout.first, layout.last]);
     expect(await config.hiddenPanels(false), [layout[1]]);
-    await tester.tap(find.byTooltip('Add Task completion'));
-    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Customize Statistics'));
+    await tap(find.byTooltip('General panels'));
+    await tap(
+      find.widgetWithText(
+        CheckedPopupMenuItem<AnalyticsPanel>,
+        'Task completion',
+      ),
+    );
+    await tap(find.text('Done'));
     expect((await config.overview(false)).tiles, layout);
     expect(await config.hiddenPanels(false), isEmpty);
   });

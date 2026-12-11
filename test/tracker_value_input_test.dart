@@ -208,9 +208,33 @@ void main() {
       await tap(find.text('Undo'));
       expect(await value(TrackerKind.time), 0);
       await tap(timeButton);
-      await tap(find.text('Choose time'));
-      await tap(find.text('OK'));
-      expect(await value(TrackerKind.time), inInclusiveRange(0, 1439));
+      final hours = find.byKey(const ValueKey('time-hour-input'));
+      final minutes = find.byKey(const ValueKey('time-minute-input'));
+      final dial = find.byKey(const ValueKey('time-clock-dial'));
+      expect(dial, findsOneWidget);
+      expect(find.text('Choose time'), findsNothing);
+      await tester.enterText(hours, '24');
+      await tap(find.text('Save'));
+      expect(find.text('Enter a valid time'), findsOneWidget);
+      expect(await value(TrackerKind.time), 0);
+      await tester.enterText(hours, '23');
+      await tester.enterText(minutes, '59');
+      await tap(find.text('Save'));
+      expect(await value(TrackerKind.time), 1439);
+      await tap(timeButton);
+      expect(tester.widget<TextField>(hours).controller!.text, '23');
+      expect(tester.widget<TextField>(minutes).controller!.text, '59');
+      await tap(hours);
+      await tester.ensureVisible(dial);
+      final radius = tester.getSize(dial).width / 2;
+      await tester.tapAt(tester.getCenter(dial) - Offset(0, radius * .51));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(hours).controller!.text, '12');
+      await tester.tapAt(tester.getCenter(dial) + Offset(radius * .79, 0));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(minutes).controller!.text, '15');
+      await tap(find.text('Save'));
+      expect(await value(TrackerKind.time), 735);
 
       await type(TrackerKind.limit, '1.5');
       await tap(find.byTooltip('Increase limit'));
@@ -358,10 +382,7 @@ void main() {
           find.byTooltip('Manage $counterName'),
           section == 'Trackers' ? findsOneWidget : findsNothing,
         );
-        expect(
-          find.byTooltip('Hold and drag to reorder'),
-          section == 'Trackers' ? findsNWidgets(2) : findsNothing,
-        );
+        expect(find.byTooltip('Hold and drag to reorder'), findsNothing);
         final prior = (await repo.read()).value(counter, today) as int;
         final settledWidth = tester.getSize(counterField).width;
         await tap(plus);

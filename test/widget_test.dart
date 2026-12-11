@@ -146,7 +146,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Development workspace'), findsNothing);
     expect(find.text('No tasks planned.'), findsOneWidget);
-    expect(find.text('N/A'), findsNWidgets(2));
+    expect(find.text('Task completion'), findsNothing);
   });
   testWidgets('Settings validates HEX and saves the chosen accent', (
     tester,
@@ -167,7 +167,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('More settings').first);
     await tester.pumpAndSettle();

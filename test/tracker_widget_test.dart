@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
@@ -61,13 +62,14 @@ void main() {
 
       await tap(find.byTooltip('Day actions'));
       expect(find.text('Set rest day'), findsNothing);
-      await tap(find.text('Start Streak Freeze'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tap(find.byTooltip('Start Streak Freeze'));
       await tester.enterText(find.byType(TextField), '休息 · Отдых');
       await tap(find.text('Start freeze'));
       expect((await repository.read()).activeFreeze(today), isNotNull);
       expect((await repository.read()).illness.single.reason, '休息 · Отдых');
-      await tap(find.byTooltip('Day actions'));
-      await tap(find.text('End Streak Freeze'));
+      await tap(find.byTooltip('End Streak Freeze'));
       await tap(find.text('End freeze'));
       expect((await repository.read()).activeFreeze(today), isNull);
       expect(find.text('Undo'), findsNothing);

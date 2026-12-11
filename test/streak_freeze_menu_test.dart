@@ -42,6 +42,8 @@ void main() {
       expect(find.text('Frozen'), findsOneWidget);
       expect(find.text('Still planned'), findsOneWidget);
       await tap(find.widgetWithText(NavigationDestination, 'Trackers'));
+      expect(find.text('Frozen'), findsNothing);
+      await tap(find.widgetWithText(NavigationDestination, 'Calendar'));
       expect(find.text('Frozen'), findsOneWidget);
       await tap(find.byTooltip('End Streak Freeze'));
       await tap(find.widgetWithText(FilledButton, 'End freeze'));
