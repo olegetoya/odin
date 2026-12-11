@@ -22,13 +22,13 @@ Use second (Ambient geometry) splash variant **without stars**: centered orbital
 
 Every page inherits the shell workspace. The page header and content share the available width after navigation and outer insets, up to 1200 logical pixels. The shell centers this area, including for future pages. Component-specific limits still apply inside it.
 
-The shared header and page body align to the workspace edges. Today leads with the formatted date. Trackers, Statistics and Goals lead with their Add actions. Calendar leaves the leading area empty. Customize sits at the trailing edge, with Settings after it on Android. Windows uses the page background inside the existing thin panel border and keeps Settings in the sidebar.
+The shared header and page body align to the workspace edges. Customize sits at the leading edge, immediately after Settings on Android. Today places the formatted date at the trailing edge. Trackers, Statistics and Goals place their Add actions at the trailing edge. Calendar leaves this area empty. The frameless header shares the page background and remains visible while the page scrolls. Windows keeps Settings in the sidebar.
 
 Today defaults to Activity board, Today's tasks and Today’s trackers. Windows gives the board the first row and pairs tasks with trackers at equal widths below. Android stacks all three. Task completion remains available through Customize. Calendar retains the Weekly planning action.
 
-Dedicated Tracker and Goal cards fill the workspace in a single column. Tracker cards use the existing 20 px accent icon, title and type, bounded controls and an actions menu. The habit checkbox and flame share the primary row. The weekly meter and optional Best and Total appear below. The Trackers page retains the 86-logical-pixel minimum card height and bounds progress controls on wide screens. Reorder controls appear during Customize. Both lists use Show archived / Show active above the cards.
+Dedicated Tracker and Goal cards fill the workspace in a single column. Tracker cards use the existing 20 px accent icon, title and type, bounded controls and an actions menu. The habit checkbox and flame share the primary row. The weekly meter and optional Best and Total appear below. The Trackers page retains the 86-logical-pixel minimum card height and bounds progress controls on wide screens. Reorder controls appear during Customize. Show archived reveals the archive beneath the active cards. Hide archived collapses it.
 
-Today and Calendar show only Daily or Weekly below habit titles. Tracker value fields use inline placeholders and keep accessible labels. Duration uses one editable hours-and-minutes field, Rating shows its score in the main row, and both sliders sit below with visible track colors. The Weekly bar uses the same lower area and bottom inset. Limit shows the entered and configured values together and uses the warning color when exceeded.
+Today and Calendar show only Daily or Weekly below habit titles. Tracker value fields use inline placeholders and keep accessible labels. Duration uses one editable HH:MM field with an error-colored outline for rejected input, Rating shows its score in the main row, and both sliders sit below with visible track colors. The Weekly bar uses the same lower area and bottom inset. Limit shows the entered and configured values together and uses the warning color when exceeded.
 
 Side-by-side Tasks and Trackers on Windows lay out their five-item baseline previews at the available widths. The taller baseline determines the collapsed row height. The shorter panel fits additional whole rows, including any Calendar date heading, into that height. When the remaining rows all fit, the disclosure disappears. A remaining disclosure shows the real count as N more and sits at the bottom of the panel. Manual expansion can grow the row. Android previews three items. Tasks and Trackers use the same header spacing and minimum height.
 
@@ -52,9 +52,9 @@ The icon picker is a centered modal with a dimmed backdrop. Its preferred size o
 
 The workspace header provides Add widget. The period navigator sits above the Statistics dashboard. Windows uses three equal metric cards and a second row split 2:1 between the Completed tasks chart and Habit performance. Both lower panels take the height of the taller panel. Android gives Task completion the full first row and pairs Habit adherence with Perfect days when they fit. The chart and habit cards remain full width. Habit previews show up to five entries on Windows and three on Android. Narrow layouts and larger text can fall back to one column.
 
-Both Add galleries use a content-fit Windows dialog with a height cap and a full-screen Android modal. The header and close action stay visible while the content scrolls. Use a template introduces the tracker rows and their inline disclosures. After the or divider, the gallery offers Create custom analysis or Create custom goal. Built-in Statistics panel visibility lives in Customize under General.
+Both Add galleries use a content-fit Windows dialog with a height cap and a full-screen Android modal. The header and close action stay visible while the content scrolls. Use a template introduces the tracker rows and their inline disclosures. After the or divider, the 48-logical-pixel Create from scratch button spans the inner gallery width and centers its plus and label as a group. Built-in Statistics panel visibility lives under Add standard panel in Customize.
 
-Create analysis places the title first, then What to track and the six visualization miniatures. Muted tiles hold their positions when the source changes. The same source field opens a checklist for Period comparison. Group by precedes Calculate. Running total sits inside the Line chart settings. Windows shows the form beside the real preview. Android shows the preview above the form and keeps actions outside the scrolling content.
+New widget places the title first, then What to track and the six visualization miniatures. Unavailable tiles use darker labels, miniatures, borders and backgrounds, keeping their positions when the source changes. The same source field opens a checklist for Period comparison. Group by precedes Calculate. Running total sits inside the Line chart settings. Windows shows the form beside the real preview. On Android the form scrolls independently. The fixed Live preview sits below it and above the editor actions, with one separator and a disclosure row. It displays the real card in a stable viewport with scrolling for taller cards. The software keyboard temporarily collapses the preview.
 
 Charts use an overlay tooltip for mouse hover and touch inspection. Primary observations use the accent, historical thresholds use a short gray dash and Moving average uses a contrasting long dash. Legend and tooltip markers repeat the visual differences. Streak statistics use the existing flame component and motion preferences.
 
@@ -62,7 +62,7 @@ Charts use an overlay tooltip for mouse hover and touch inspection. Primary obse
 
 Goals uses the Statistics theme, gallery and editor. Customize offers full-width ordering and the three General goal templates. A template opens an editor with its calculation selected. Target and dates remain user input. Target condition uses an inclusive reach or stay-within choice when both conditions are available.
 
-Cards show the title, dates, current value and target, progress and status. Bars fill the inner card width. Rings sit at the trailing edge, centered vertically on the value row. They use an 84 px diameter at standard widths and 64 px where space is tighter, with the existing bar fallback on very narrow cards. Achieved uses semantic green, a subtle border and a check icon. The recorded achievement date follows the status using the workspace date format. Archived cards on Today retain their fixed snapshot.
+Cards show the title, dates, current value and target, progress and status. Bars fill the inner card width. Rings sit inward from the trailing edge and align vertically to the center of the value row. The Bar layout sets the card height. The ring scales to safe space beside the text and below the menu, with a Bar fallback on narrow cards. Achieved uses semantic green, a subtle border and a check icon. The recorded achievement date follows the status using the workspace date format. Archived cards on Today retain their fixed snapshot.
 
 ## Entity menus and progress tracks
 
@@ -72,7 +72,13 @@ Linear indicators and tracker sliders use the 4 px progress track token. Active 
 
 ## Time entry
 
-The time dialog presents the editable hour and minute fields alongside the analog dial, side by side where Windows has room and stacked on Android. Keyboard entry updates the dial and dial selection updates the fields. AM/PM follows the time preference. The dialog scrolls above the keyboard and keeps its actions visible.
+The time dialog presents the editable hour and minute fields alongside the analog dial, side by side where Windows has room and stacked on Android. Keyboard entry updates the dial and dial selection updates the fields. AM/PM follows the time preference. The dialog scrolls above the keyboard and keeps its actions visible. Reset sets the draft to Time unset. Save confirms the draft and Cancel discards it.
+
+## Expanded lists and feedback
+
+Long expanded lists keep the collapse action within the visible width and bottom edge of their panel. The page remains the scrolling surface. A temporary footer strip reserves its space from row paint and interaction, and the same control returns to its natural position at the end of the list.
+
+Statistics and Goals close the editor and parent gallery when creation succeeds. The destination page displays Widget created or Goal created with Undo. Undo expires when the user changes pages.
 
 ## Motion and haptics
 

@@ -807,6 +807,73 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
+  testWidgets('One goal has the same Bar and Ring geometry at each width', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1500, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final tracker = await create(TrackerKind.duration);
+    await trackers.setValue(tracker.id, day(3), 195);
+    final snapshot = await stats(day(3));
+    final goal = Goal(
+      id: 'geometry',
+      title: 'Study with a longer title at narrow widths',
+      sourceId: WidgetSource.tracker(tracker).id,
+      measure: WidgetMeasure.total,
+      target: 150,
+      start: day(0),
+      end: day(9),
+      upper: true,
+    );
+    for (final scale in [1.0, 1.3]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      for (final width in [343.0, 360.0, 393.0, 411.0, 600.0, 1200.0]) {
+        Future<Rect> render(bool ring) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: obsidian(const Color(0xff53d5e6), false),
+              home: Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: width,
+                  child: GoalCard(
+                    goal.update({'ring': ring}),
+                    snapshot,
+                    actions: IconButton(
+                      tooltip: 'Goal menu',
+                      onPressed: () {},
+                      icon: const Icon(Icons.more_vert),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          return tester.getRect(find.byType(GoalCard));
+        }
+
+        final bar = await render(false);
+        final ring = await render(true);
+        expect(ring, bar, reason: '$width px at scale $scale');
+        expect(find.text('130% used'), findsOneWidget);
+        final indicator = find.byType(CircularProgressIndicator);
+        if (width >= 600) expect(indicator, findsOneWidget);
+        if (indicator.evaluate().isEmpty) {
+          expect(find.byType(LinearProgressIndicator), findsOneWidget);
+          continue;
+        }
+        final circle = tester.getRect(indicator).inflate(2);
+        final menu = tester.getRect(find.byTooltip('Goal menu'));
+        expect(circle.top, greaterThanOrEqualTo(menu.center.dy));
+        expect(circle.overlaps(menu), isFalse);
+        expect(circle.right, lessThan(ring.right));
+        expect(circle.bottom, lessThan(ring.bottom));
+      }
+    }
+  });
+
   testWidgets('Statistics fits on the navigation bar at 343 px and 130% text', (
     tester,
   ) async {
