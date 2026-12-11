@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
+import '../../app/entity_dialogs.dart';
 import '../../app/layout.dart';
 import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
@@ -39,6 +40,8 @@ class _GoalsPageState extends State<GoalsPage> {
   Statistics get stats => widget.stats;
   bool get windows => OdinLayout.windows;
   List<Goal> goals = [];
+  List<ChartPin> pins = [];
+  AnalyticsConfig get config => AnalyticsConfig(repository.db);
   List<WidgetPlacement> placements = [];
   List<WidgetPlacement>? draft;
   final additions = <GoalEdit>[];
@@ -51,11 +54,13 @@ class _GoalsPageState extends State<GoalsPage> {
     super.initState();
     loading = _load();
     repository.changes.addListener(_refresh);
+    config.pinChanges.addListener(_refresh);
   }
 
   @override
   void dispose() {
     repository.changes.removeListener(_refresh);
+    config.pinChanges.removeListener(_refresh);
     super.dispose();
   }
 
@@ -68,13 +73,15 @@ class _GoalsPageState extends State<GoalsPage> {
   }
 
   Future<void> _load() async {
-    final (definitions, layout) = await (
+    final (definitions, layout, savedPins) = await (
       repository.read(),
       repository.placements(windows),
+      config.pins(),
     ).wait;
     if (!mounted) return;
     setState(() {
       goals = definitions;
+      pins = savedPins;
       placements = _layout(definitions, layout);
     });
   }
@@ -117,29 +124,17 @@ class _GoalsPageState extends State<GoalsPage> {
     WidgetSource? source,
     WidgetMeasure? measure,
   }) async {
-    final config = AnalyticsConfig(repository.db);
-    final (pins, statistics) = await (
-      config.pins(),
-      config.placements(windows),
-    ).wait;
+    final pin = existing == null
+        ? null
+        : await config.pinFor(existing.id, windows);
     if (!mounted) return;
-    final id = existing?.id;
     final result = await editGoal(
       context,
       stats,
       existing: existing,
       source: source,
       measure: measure,
-      todayPin:
-          id != null &&
-          pins.any(
-            (pin) =>
-                pin.definitionId == id &&
-                (pin.platform == null ||
-                    pin.platform == AnalyticsConfig.platformName(windows)),
-          ),
-      statisticsPin:
-          id != null && statistics.any((item) => item.id == id && !item.hidden),
+      todayPin: pin,
     );
     if (!mounted || result == null) return;
     if (draft != null) {
@@ -152,7 +147,7 @@ class _GoalsPageState extends State<GoalsPage> {
         windows: windows,
         place: true,
         todayPin: result.today,
-        statisticsPin: result.statistics,
+        todayPlacement: result.placement,
       );
       await repository.reconcile(stats, widget.now);
     });
@@ -269,11 +264,18 @@ class _GoalsPageState extends State<GoalsPage> {
   );
   Widget _menu(Goal goal) {
     final status = goal.evaluate(stats).status;
+    final pinned = pins.any(
+      (pin) => pin.definitionId == goal.id && pin.onPlatform(windows),
+    );
     return PopupMenuButton<String>(
       tooltip: 'Manage goal',
       enabled: !busy,
       itemBuilder: (_) => [
         const PopupMenuItem(value: 'edit', child: Text('Edit goal')),
+        PopupMenuItem(
+          value: 'pin',
+          child: Text(pinned ? 'Unpin from Today' : 'Pin to Today'),
+        ),
         if (status == GoalStatus.expired)
           const PopupMenuItem(value: 'extend', child: Text('Extend deadline')),
         const PopupMenuItem(value: 'archive', child: Text('Archive')),
@@ -282,10 +284,34 @@ class _GoalsPageState extends State<GoalsPage> {
         switch (action) {
           case 'edit':
             await _edit(existing: goal);
+          case 'pin':
+            await _run(
+              () => config.setTodayPin(
+                goalPlacementDefinition(goal),
+                windows,
+                pinned: !pinned,
+              ),
+            );
           case 'extend':
             await _extend(goal);
           case 'archive':
-            await _run(() => repository.archive(goal, stats, widget.now));
+            final keep = pins.any((pin) => pin.definitionId == goal.id)
+                ? await choosePinnedCardFate(
+                    context,
+                    entity: 'goal',
+                    action: 'Archive',
+                  )
+                : true;
+            if (mounted && keep != null) {
+              await _run(
+                () => repository.archive(
+                  goal,
+                  stats,
+                  widget.now,
+                  keepToday: keep,
+                ),
+              );
+            }
         }
       },
     );

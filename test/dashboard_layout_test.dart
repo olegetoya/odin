@@ -52,7 +52,7 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 Finder tile(DashboardPanel panel) => find.byKey(ValueKey(panel));
 
 void main() {
-  testWidgets('Reset restores the new default and preserves Today pins', (
+  testWidgets('Today Reset clears only the current platform pins after Done', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1100, 850));
@@ -92,7 +92,10 @@ void main() {
     expect(tile(DashboardPanel.summary), findsNothing);
     expect((await DashboardLayout.read(db, windows: true)).standard, isTrue);
     expect(await DashboardLayout.load(db), DashboardLayout.defaults());
-    expect((await AnalyticsConfig(db).pins()).single.toJson(), pin.toJson());
+    expect(
+      (await AnalyticsConfig(db).pins()).single.toJson(),
+      pin.copyWith(platform: 'android').toJson(),
+    );
     await tap(tester, find.byTooltip('Customize dashboard'));
     await tap(tester, find.text('Add standard panel'));
     expect(find.text('Weekly planning'), findsNothing);

@@ -275,6 +275,26 @@ class OdinDatabase extends GeneratedDatabase {
       "DELETE FROM trackers WHERE kind = 'text'",
     ],
     ['CREATE TABLE goals (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL)'],
+    [
+      r"""UPDATE analytics_preferences
+         SET value = (SELECT json_group_array(json(item.value))
+           FROM json_each(analytics_preferences.value) AS item
+           WHERE item.type = 'object'
+             AND json_extract(item.value, '$.id') NOT IN (SELECT id FROM goals))
+         WHERE name IN ('widget.placements.windows', 'widget.placements.android')
+           AND json_valid(value) AND json_type(value) = 'array'""",
+      """UPDATE analytics_preferences
+         SET value = (SELECT json_group_array(item.value)
+           FROM json_each(analytics_preferences.value) AS item
+           WHERE item.type = 'text'
+             AND item.value NOT IN (SELECT 'widget:' || id FROM goals))
+         WHERE name IN ('overview.order.windows', 'overview.order.android')
+           AND json_valid(value) AND json_type(value) = 'array'""",
+      r"""UPDATE analytics_preferences
+         SET value = (SELECT json_group_array(json_remove(item.value, '$.hidden'))
+           FROM json_each(analytics_preferences.value) AS item WHERE item.type = 'object')
+         WHERE name = 'pins' AND json_valid(value) AND json_type(value) = 'array'""",
+    ],
   ];
 
   @override

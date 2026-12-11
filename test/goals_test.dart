@@ -120,57 +120,48 @@ void main() {
     expect(total, 20);
   });
 
-  test('achievement grace survives re-evaluation, corrects and archives all placements', () async {
-    final counter = await create(TrackerKind.counter);
-    final source = WidgetSource.tracker(counter);
-    final goal = Goal(
-      sourceId: source.id,
-      measure: WidgetMeasure.total,
-      target: 3,
-      start: day(1),
-    );
-    await trackers.setValue(counter.id, day(0), 30);
-    expect(goal.evaluate(await stats(day(0))).status, GoalStatus.upcoming);
-    expect(goal.evaluate(await stats(day(1))).value, isNull);
-    await goals.save(
-      goal,
-      windows: false,
-      todayPin: true,
-      statisticsPin: true,
-      place: true,
-    );
-    await goals.save(
-      goal,
-      windows: true,
-      todayPin: true,
-      statisticsPin: true,
-      place: true,
-    );
-    await trackers.setValue(counter.id, day(1), 3);
-    await goals.reconcile(await stats(day(1, 10)), day(1, 10));
-    expect((await goals.read()).single.achievedAt, day(1, 10));
-    await trackers.setValue(counter.id, day(1), 2);
-    await goals.reconcile(await stats(day(2)), day(2));
-    expect((await goals.read()).single.achievedAt, isNull);
-    await trackers.setValue(counter.id, day(2), 1);
-    await goals.reconcile(await stats(day(2, 10)), day(2, 10));
-    final before = day(4, 10).subtract(const Duration(minutes: 1));
-    await goals.reconcile(await stats(before), before);
-    expect((await goals.read()).single.archived, isFalse);
-    await goals.reconcile(await stats(day(4, 10)), day(4, 10));
-    final archived = (await goals.read()).single;
-    expect(archived.archived, isTrue);
-    expect(archived.finalResult!.value, 3);
-    final config = AnalyticsConfig(db);
-    expect(await config.pins(), isEmpty);
-    for (final windows in [false, true]) {
-      expect(await config.placements(windows), isEmpty);
-      expect(await goals.placements(windows), isEmpty);
-    }
-    await trackers.setValue(counter.id, day(2), 100);
-    expect(archived.evaluate(await stats(day(5))).value, 3);
-    expect(await config.definitions(), isEmpty);
-  });
+  test(
+    'achievement grace survives re-evaluation and preserves Today placements',
+    () async {
+      final counter = await create(TrackerKind.counter);
+      final source = WidgetSource.tracker(counter);
+      final goal = Goal(
+        sourceId: source.id,
+        measure: WidgetMeasure.total,
+        target: 3,
+        start: day(1),
+      );
+      await trackers.setValue(counter.id, day(0), 30);
+      expect(goal.evaluate(await stats(day(0))).status, GoalStatus.upcoming);
+      expect(goal.evaluate(await stats(day(1))).value, isNull);
+      await goals.save(goal, windows: false, todayPin: true, place: true);
+      await goals.save(goal, windows: true, todayPin: true, place: true);
+      await trackers.setValue(counter.id, day(1), 3);
+      await goals.reconcile(await stats(day(1, 10)), day(1, 10));
+      expect((await goals.read()).single.achievedAt, day(1, 10));
+      await trackers.setValue(counter.id, day(1), 2);
+      await goals.reconcile(await stats(day(2)), day(2));
+      expect((await goals.read()).single.achievedAt, isNull);
+      await trackers.setValue(counter.id, day(2), 1);
+      await goals.reconcile(await stats(day(2, 10)), day(2, 10));
+      final before = day(5, 10).subtract(const Duration(minutes: 1));
+      await goals.reconcile(await stats(before), before);
+      expect((await goals.read()).single.archived, isFalse);
+      await goals.reconcile(await stats(day(5, 10)), day(5, 10));
+      final archived = (await goals.read()).single;
+      expect(archived.archived, isTrue);
+      expect(archived.finalResult!.value, 3);
+      final config = AnalyticsConfig(db);
+      expect(await config.pins(), hasLength(2));
+      for (final windows in [false, true]) {
+        expect(await config.placements(windows), isEmpty);
+        expect(await goals.placements(windows), isEmpty);
+      }
+      await trackers.setValue(counter.id, day(2), 100);
+      expect(archived.evaluate(await stats(day(5))).value, 3);
+      expect(await config.definitions(), isEmpty);
+    },
+  );
 
   test('finite average and budget finalize after the inclusive end; Extend keeps history', () async {
     final counter = await create(TrackerKind.counter);
@@ -367,14 +358,13 @@ void main() {
         final definitions = {
           for (final item in await updated.definitions()) item.id: item,
         };
-        expect(definitions.keys.toSet(), {'goal', 'curve', 'board', 'mixed'});
+        expect(definitions.keys.toSet(), {'curve', 'board', 'mixed'});
         expect(definitions['curve']!.runningTotal, isTrue);
         expect(definitions['board']!.view, WidgetView.board);
         expect(definitions['mixed']!.sourceId, source);
         expect((await updated.placements(false)).map((item) => item.id), [
           'curve',
           'mixed',
-          'goal',
         ]);
         expect((await updated.pins()).single.definitionId, 'goal');
       } finally {
@@ -550,12 +540,7 @@ void main() {
         'title': 'Previous target',
       });
       await goals.save(reached);
-      await goals.save(
-        working,
-        windows: true,
-        todayPin: true,
-        statisticsPin: true,
-      );
+      await goals.save(working, windows: true, todayPin: true);
       await goals.save(archived);
       await goals.archive(archived, await stats(day(3)), day(3));
       final config = AnalyticsConfig(db);

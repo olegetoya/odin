@@ -314,7 +314,7 @@ class Goal {
         : reached == stats.today && early
         ? now
         : reached;
-    if (now.difference(at) >= const Duration(hours: 48)) {
+    if (now.difference(at) >= const Duration(hours: 72)) {
       return update({'achievedAt': at.toIso8601String()}).archive(result, now);
     }
     return recorded == at ? this : update({'achievedAt': at.toIso8601String()});

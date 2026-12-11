@@ -12,9 +12,10 @@ import '../trackers/tracker_icon_picker.dart';
 import 'goal.dart';
 import 'goal_repository.dart';
 import '../insights/analytics_config.dart';
+import '../today/dashboard_layout.dart';
 import 'goal_card.dart';
 
-typedef GoalEdit = ({Goal goal, bool today, bool statistics});
+typedef GoalEdit = ({Goal goal, bool today, ChartPin? placement});
 
 Future<GoalEdit?> editGoal(
   BuildContext context,
@@ -22,12 +23,10 @@ Future<GoalEdit?> editGoal(
   Goal? existing,
   WidgetSource? source,
   WidgetMeasure? measure,
-  bool todayPin = false,
-  bool statisticsPin = false,
+  ChartPin? todayPin,
 }) => showDialog<GoalEdit>(
   context: context,
-  builder: (_) =>
-      _GoalEditor(stats, existing, source, measure, todayPin, statisticsPin),
+  builder: (_) => _GoalEditor(stats, existing, source, measure, todayPin),
 );
 
 Future<void> editLinkedGoal(
@@ -39,31 +38,15 @@ Future<void> editLinkedGoal(
 }) async {
   final windows = OdinLayout.windows;
   final config = AnalyticsConfig(repository.db);
-  final (pins, statistics) = await (
-    config.pins(),
-    config.placements(windows),
-  ).wait;
-  if (!context.mounted) return;
-  final result = await editGoal(
-    context,
-    stats,
-    existing: goal,
-    todayPin: pins.any(
-      (pin) =>
-          pin.definitionId == goal.id &&
-          (pin.platform == null ||
-              pin.platform == AnalyticsConfig.platformName(windows)),
-    ),
-    statisticsPin: statistics.any(
-      (placement) => placement.id == goal.id && !placement.hidden,
-    ),
-  );
+  final pin = await config.pinFor(goal.id, windows);
+  if (!context.mounted || goal.archived) return;
+  final result = await editGoal(context, stats, existing: goal, todayPin: pin);
   if (result != null) {
     await repository.save(
       result.goal,
       windows: windows,
       todayPin: result.today,
-      statisticsPin: result.statistics,
+      todayPlacement: result.placement,
     );
     await repository.reconcile(stats, now);
   }
@@ -76,13 +59,12 @@ class _GoalEditor extends StatefulWidget {
     this.templateSource,
     this.templateMeasure,
     this.todayPin,
-    this.statisticsPin,
   );
   final Statistics stats;
   final Goal? existing;
   final WidgetSource? templateSource;
   final WidgetMeasure? templateMeasure;
-  final bool todayPin, statisticsPin;
+  final ChartPin? todayPin;
 
   @override
   State<_GoalEditor> createState() => _GoalEditorState();
@@ -115,7 +97,8 @@ class _GoalEditorState extends State<_GoalEditor> {
       widget.existing?.upper ?? source?.tracker?.kind == TrackerKind.limit;
   late bool ring = widget.existing?.ring ?? false;
   late GoalPeriod period = widget.existing?.period ?? GoalPeriod.month;
-  late bool todayPin = widget.todayPin, statisticsPin = widget.statisticsPin;
+  late bool todayPin = widget.todayPin != null;
+  late PanelWidth pinWidth = widget.todayPin?.width ?? PanelWidth.wide;
 
   @override
   void dispose() {
@@ -374,13 +357,12 @@ class _GoalEditorState extends State<_GoalEditor> {
             value: todayPin,
             onChanged: (value) => setState(() => todayPin = value ?? false),
           ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Pin to Statistics'),
-            value: statisticsPin,
-            onChanged: (value) =>
-                setState(() => statisticsPin = value ?? false),
-          ),
+          if (todayPin && OdinLayout.windows)
+            analyticsField('Today width', pinWidth, [
+              if (pinWidth == PanelWidth.single) (PanelWidth.single, 'Single'),
+              (PanelWidth.wide, PanelWidth.wide.label),
+              (PanelWidth.full, PanelWidth.full.label),
+            ], (value) => setState(() => pinWidth = value)),
         ],
       );
       final preview = Column(
@@ -418,7 +400,14 @@ class _GoalEditorState extends State<_GoalEditor> {
                     Navigator.pop(context, (
                       goal: goal,
                       today: todayPin,
-                      statistics: statisticsPin,
+                      placement: todayPin
+                          ? (widget.todayPin ??
+                                    ChartPin.forWidget(
+                                      goalPlacementDefinition(goal),
+                                      OdinLayout.windows,
+                                    ))
+                                .copyWith(width: pinWidth)
+                          : null,
                     ));
                   },
             child: Text(creating ? 'Create' : 'Save changes'),

@@ -54,6 +54,7 @@ class _TodayPageState extends State<TodayPage> {
   List<ChartPin>? draftPins;
   Set<String>? initialPinIds;
   bool draftStandard = false;
+  bool resetPins = false;
   bool saving = false;
 
   Future<void> _save(
@@ -66,28 +67,35 @@ class _TodayPageState extends State<TodayPage> {
       final db = widget.workspace.tasks.db;
       final pins = draftPins;
       final initial = initialPinIds;
+      final config = AnalyticsConfig(db);
       await db.transaction(() async {
         await DashboardLayout.save(db, tiles, standard: standard);
-        if (pins != null && initial != null) {
-          final config = AnalyticsConfig(db);
+        if (resetPins) {
+          await config.removeTodayPins(OdinLayout.windows, (_) => true);
+        } else if (pins != null && initial != null) {
+          final removed = initial.difference(pins.map((pin) => pin.id).toSet());
+          await config.removeTodayPins(
+            OdinLayout.windows,
+            (pin) => removed.contains(pin.id),
+          );
           final current = await config.pins();
           final ids = current.map((pin) => pin.id).toSet();
           await config.savePins([
             for (final pin in pins)
               if (ids.contains(pin.id)) pin,
             for (final pin in current)
-              if (!initial.contains(pin.id) &&
-                  !pins.any((item) => item.id == pin.id))
-                pin,
+              if (!pins.any((item) => item.id == pin.id)) pin,
           ]);
         }
       });
+      if (resetPins || pins != null) config.notifyPinsChanged();
       if (mounted) {
         setState(() {
           saved = (tiles: tiles, standard: standard, offerUpgrade: false);
           draft = null;
           draftPins = null;
           initialPinIds = null;
+          resetPins = false;
         });
       }
     } catch (_) {
@@ -105,6 +113,7 @@ class _TodayPageState extends State<TodayPage> {
     draft = null;
     draftPins = null;
     initialPinIds = null;
+    resetPins = false;
   });
 
   @override
@@ -297,7 +306,7 @@ class _TodayPageState extends State<TodayPage> {
           AnalyticsConfig(workspace.tasks.db),
           now: now,
           editing: editing,
-          draft: draftPins,
+          draft: resetPins ? const [] : draftPins,
           onRearrange: (pins, ids) => setState(() {
             draftPins = pins;
             initialPinIds ??= ids;
@@ -336,6 +345,7 @@ class _TodayPageState extends State<TodayPage> {
               ? null
               : () => setState(() {
                   draftStandard = true;
+                  resetPins = true;
                   draft = DashboardLayout.defaults(windows: OdinLayout.windows);
                 }),
         ),

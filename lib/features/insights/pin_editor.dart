@@ -188,7 +188,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
   Future<({List<ChartPin> pins, List<AnalyticsWidgetDefinition> definitions})>
   _load() async => (
     pins: await widget.config.pins(),
-    definitions: await widget.config.definitions(),
+    definitions: await widget.config.todayDefinitions(),
   );
 
   GoalRepository get _goals => GoalRepository(widget.config.db);
@@ -197,11 +197,13 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
   void initState() {
     super.initState();
     _goals.changes.addListener(_refreshGoals);
+    widget.config.pinChanges.addListener(_refreshGoals);
   }
 
   @override
   void dispose() {
     _goals.changes.removeListener(_refreshGoals);
+    widget.config.pinChanges.removeListener(_refreshGoals);
     super.dispose();
   }
 
@@ -245,7 +247,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           snapshot.data?.definitions ?? const <AnalyticsWidgetDefinition>[];
       return DashboardGrid([
         for (final (index, pin) in pins.indexed)
-          if (_onPlatform(pin) && (widget.editing || !pin.hidden))
+          if (_onPlatform(pin))
             (
               id: ValueKey(pin.id),
               width: _width(pin, definitions),
@@ -299,7 +301,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           titleAction: actions,
         );
       }
-      if (pin.hidden) {
+      if (pin.hidden && widget.editing) {
         return Panel(
           definition.title.isEmpty
               ? resolveWidgetSource(stats, definition.sourceId)?.title ??
@@ -465,6 +467,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       pin.effectivePeriod(definition),
       existing: definition,
       todayPin: pin,
+      fromToday: true,
       fixedPresetCalculation: isCanonicalWidgetPreset(
         definition,
         resolveWidgetSource(stats, definition.sourceId),
@@ -473,7 +476,11 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     if (!mounted || edit == null) return;
     setState(() => busy = true);
     try {
-      await widget.config.saveWidget(edit.definition);
+      await widget.config.saveWidget(
+        edit.definition,
+        pin: edit.pin,
+        unpinOnWindows: edit.pin == null ? OdinLayout.windows : null,
+      );
       if (mounted) {
         setState(() {
           loading = _load();
@@ -508,24 +515,18 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       enabled: !busy,
       itemBuilder: (_) => [
         if (!widget.editing) ...[
-          if (definition == null)
+          if (definition == null && pin.definitionId == null)
             const PopupMenuItem(value: 'repair', child: Text('Edit widget'))
-          else ...[
+          else if (definition != null &&
+              definition.linkedGoal?.archived != true)
             PopupMenuItem(
               value: 'settings',
               child: Text(
-                definition.view == WidgetView.goal
-                    ? 'Edit goal'
-                    : 'Edit widget',
+                definition.linkedGoal == null ? 'Edit widget' : 'Edit goal',
               ),
             ),
-          ],
+          const PopupMenuItem(value: 'unpin', child: Text('Unpin from Today')),
         ] else ...[
-          if (definition != null && definition.linkedGoal == null)
-            const PopupMenuItem(
-              value: 'placement',
-              child: Text('Edit Today placement'),
-            ),
           for (final width in PanelWidth.values)
             if (definition == null ||
                 definition.view == WidgetView.metric ||
@@ -544,10 +545,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
             value: 'later',
             enabled: later >= 0,
             child: const Text('Move later'),
-          ),
-          PopupMenuItem(
-            value: 'visibility',
-            child: Text(pin.hidden ? 'Show panel' : 'Hide panel'),
           ),
           const PopupMenuItem(value: 'remove', child: Text('Unpin')),
         ],
@@ -585,18 +582,20 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
           case 'repair':
             await _editLegacyPin(pin);
             return;
-          case 'placement':
-            final stats = widget.statistics;
-            final selected = await chooseWidgetPin(
-              context,
-              definition!,
-              stats,
-              existing: pin,
-            );
-            if (!mounted || selected == null) return;
-            next[index] = selected;
-          case 'visibility':
-            next[index] = pin.copyWith(hidden: !pin.hidden);
+          case 'unpin':
+            setState(() => busy = true);
+            try {
+              await widget.config.unpinCard(pin.id, OdinLayout.windows);
+            } catch (_) {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Could not unpin card.')),
+                );
+              }
+            } finally {
+              if (mounted) setState(() => busy = false);
+            }
+            return;
           case 'remove':
             next.removeAt(index);
           default:

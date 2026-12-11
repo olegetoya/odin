@@ -17,7 +17,7 @@ import 'statistics.dart';
 
 typedef WidgetEdit = ({
   AnalyticsWidgetDefinition definition,
-  bool alsoPin,
+  ChartPin? pin,
   WidgetPlacement? placement,
 });
 
@@ -32,6 +32,7 @@ Future<WidgetEdit?> editAnalyticsWidget(
   AnalyticsWidgetDefinition? existing,
   WidgetPlacement? placement,
   ChartPin? todayPin,
+  bool fromToday = false,
   bool fixedPresetCalculation = true,
   bool directPin = false,
 }) => showDialog<WidgetEdit>(
@@ -46,6 +47,7 @@ Future<WidgetEdit?> editAnalyticsWidget(
     existing,
     placement,
     todayPin,
+    fromToday,
     fixedPresetCalculation,
     directPin,
   ),
@@ -62,6 +64,7 @@ class _WidgetEditor extends StatefulWidget {
     this.existing,
     this.placement,
     this.todayPin,
+    this.fromToday,
     this.fixedPresetCalculation,
     this.directPin,
   );
@@ -74,6 +77,7 @@ class _WidgetEditor extends StatefulWidget {
   final AnalyticsWidgetDefinition? existing;
   final WidgetPlacement? placement;
   final ChartPin? todayPin;
+  final bool fromToday;
   final bool fixedPresetCalculation;
   final bool directPin;
 
@@ -170,7 +174,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   bool comparisonInitialized = false;
   bool get settings => widget.existing != null;
   bool get placementPeriod => widget.placement != null;
-  bool get todayPeriod => widget.todayPin != null;
+  bool get todayPeriod => widget.fromToday;
   bool get showPeriod => !todayPeriod;
   StatsPeriod? get initialPeriod =>
       (todayPeriod ? widget.todayPin?.period : null) ??
@@ -238,7 +242,21 @@ class _WidgetEditorState extends State<_WidgetEditor> {
       ),
   ];
 
-  bool alsoPin = false;
+  late bool alsoPin = widget.todayPin != null || widget.directPin;
+  late StatsPeriod? pinPeriod = widget.todayPin?.period;
+  late PanelWidth? pinWidth = widget.todayPin?.width;
+
+  ChartPin _pin(AnalyticsWidgetDefinition definition) {
+    final pin =
+        widget.todayPin ?? ChartPin.forWidget(definition, OdinLayout.windows);
+    return pin.copyWith(
+      period: pinPeriod ?? pin.period,
+      width: pinWidth ?? pin.width,
+      hidden: false,
+      definitionId: definition.id,
+    );
+  }
+
   late final title = TextEditingController(text: widget.existing?.title ?? '');
   final previewId = 'preview';
 
@@ -738,14 +756,39 @@ class _WidgetEditorState extends State<_WidgetEditor> {
               (0, 'Auto'),
               for (final n in [4, 8, 12, 16]) (n, '$n'),
             ], (value) => setState(() => bins = value == 0 ? null : value)),
-          if (widget.existing == null && !widget.directPin)
+          if (!widget.directPin)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Also pin to Today'),
+              title: const Text('Pin to Today'),
               value: alsoPin,
               onChanged: (checked) =>
                   setState(() => alsoPin = checked ?? false),
             ),
+          if (alsoPin && editable) ...[
+            analyticsField(
+              'Today period',
+              pinPeriod ?? _pin(definition(widget.existing?.id)).period,
+              [
+                if (pinPeriod == StatsPeriod.custom)
+                  (StatsPeriod.custom, StatsPeriod.custom.savedLabel),
+                for (final item in StatsPeriod.standard) (item, item.label),
+              ],
+              (value) => setState(() => pinPeriod = value),
+            ),
+            analyticsField(
+              'Today width',
+              pinWidth ?? _pin(definition(widget.existing?.id)).width,
+              [
+                if (selected == WidgetView.metric ||
+                    pinWidth == PanelWidth.single)
+                  (PanelWidth.single, PanelWidth.single.label),
+                if (OdinLayout.windows || pinWidth == PanelWidth.wide)
+                  (PanelWidth.wide, PanelWidth.wide.label),
+                (PanelWidth.full, PanelWidth.full.label),
+              ],
+              (value) => setState(() => pinWidth = value),
+            ),
+          ],
         ],
       );
       final label = widget.directPin
@@ -770,20 +813,23 @@ class _WidgetEditorState extends State<_WidgetEditor> {
           FilledButton(
             onPressed: !valid
                 ? null
-                : () => Navigator.pop(context, (
-                    definition: definition(widget.existing?.id),
-                    alsoPin: alsoPin,
-                    placement:
-                        placementPeriod && periodChoice != initialPeriodChoice
-                        ? widget.placement!.withPeriod(
-                            periodChoice == 'inherit' ? null : period,
-                            periodChoice == 'custom' ? effectiveRange : null,
-                            followPage:
-                                periodChoice == 'follow' &&
-                                widget.existing?.period != null,
-                          )
-                        : null,
-                  )),
+                : () {
+                    final saved = definition(widget.existing?.id);
+                    Navigator.pop(context, (
+                      definition: saved,
+                      pin: alsoPin ? _pin(saved) : null,
+                      placement:
+                          placementPeriod && periodChoice != initialPeriodChoice
+                          ? widget.placement!.withPeriod(
+                              periodChoice == 'inherit' ? null : period,
+                              periodChoice == 'custom' ? effectiveRange : null,
+                              followPage:
+                                  periodChoice == 'follow' &&
+                                  widget.existing?.period != null,
+                            )
+                          : null,
+                    ));
+                  },
             child: Text(label),
           ),
         ],
@@ -1008,96 +1054,3 @@ Widget analyticsField<T>(
     if (next != null) change(next);
   },
 );
-
-Future<ChartPin?> chooseWidgetPin(
-  BuildContext context,
-  AnalyticsWidgetDefinition definition,
-  Statistics stats, {
-  ChartPin? existing,
-}) {
-  final isGoal = definition.view == WidgetView.goal;
-  var period =
-      existing?.period ??
-      (definition.period == StatsPeriod.custom && !isGoal
-          ? StatsPeriod.last30
-          : definition.period ?? StatsPeriod.last30);
-  final range = existing?.range ?? (isGoal ? definition.range : null);
-  var width =
-      existing?.width ??
-      (definition.view == WidgetView.metric
-          ? PanelWidth.single
-          : PanelWidth.full);
-  final widths = [
-    if (definition.view == WidgetView.metric || width == PanelWidth.single)
-      PanelWidth.single,
-    if (OdinLayout.windows || width == PanelWidth.wide) PanelWidth.wide,
-    PanelWidth.full,
-  ];
-  return showDialog<ChartPin>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, update) => AnalyticsDialog(
-        title: existing == null ? 'Pin to Today' : 'Today placement',
-        width: 360,
-        content: Column(
-          spacing: 12,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!isGoal)
-              analyticsField('Time period', period, [
-                if (period == StatsPeriod.custom) (period, period.savedLabel),
-                for (final item in StatsPeriod.standard) (item, item.label),
-              ], (next) => update(() => period = next)),
-            if (isGoal)
-              Text(
-                definition.period == null
-                    ? 'This legacy goal uses its saved pin period on Today.'
-                    : 'Today uses the goal’s own time period.',
-              ),
-            Text(
-              spanLabel(
-                context,
-                (isGoal ? definition.period ?? period : period).span(
-                  stats.today,
-                  stats.first,
-                  stats.today,
-                  isGoal && definition.period != null
-                      ? definition.range
-                      : range,
-                ),
-              ),
-            ),
-            analyticsField('Width', width, [
-              for (final item in widths) (item, item.label),
-            ], (next) => update(() => width = next)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(
-              context,
-              existing?.copyWith(
-                    width: width,
-                    period: period,
-                    range: period == StatsPeriod.custom ? range : null,
-                  ) ??
-                  ChartPin(
-                    definitionId: definition.id,
-                    platform: AnalyticsConfig.platformName(OdinLayout.windows),
-                    period: period,
-                    range: period == StatsPeriod.custom ? range : null,
-                    width: width,
-                    chart: ChartKind.line,
-                  ),
-            ),
-            child: Text(existing == null ? 'Pin' : 'Save'),
-          ),
-        ],
-      ),
-    ),
-  );
-}

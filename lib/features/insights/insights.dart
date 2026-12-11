@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
+import '../../app/entity_dialogs.dart';
 import '../../app/page_controls.dart';
 import '../../app/obsidian.dart';
 import '../../app/undo.dart';
@@ -13,8 +14,6 @@ import '../today/dashboard.dart';
 import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
-import '../goals/goal_editor.dart';
-import '../goals/goal_repository.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
 import 'analytics_widget_card.dart';
@@ -79,21 +78,19 @@ class _InsightsPageState extends State<InsightsPage> {
   List<ChartPin> pins = [];
   late Future<void> widgetLoading = _loadWidgets();
 
-  GoalRepository get _goals => GoalRepository(widget.db);
-
   @override
   void initState() {
     super.initState();
-    _goals.changes.addListener(_refreshLinkedGoals);
+    config.pinChanges.addListener(_refreshPins);
   }
 
   @override
   void dispose() {
-    _goals.changes.removeListener(_refreshLinkedGoals);
+    config.pinChanges.removeListener(_refreshPins);
     super.dispose();
   }
 
-  void _refreshLinkedGoals() {
+  void _refreshPins() {
     if (mounted) {
       setState(() {
         widgetLoading = _loadWidgets();
@@ -524,8 +521,18 @@ class _InsightsPageState extends State<InsightsPage> {
       );
       return;
     }
+    final keep = pins.any((pin) => pin.definitionId == id)
+        ? await choosePinnedCardFate(
+            context,
+            entity: 'widget',
+            action: 'Remove',
+          )
+        : true;
+    if (!mounted || keep == null) return;
     await _withRemovalUndo(() async {
-      final removal = await config.removeWidgets(OdinLayout.windows, {id});
+      final removal = await config.removeWidgets(OdinLayout.windows, {
+        id,
+      }, removeToday: !keep);
       if (mounted) await (widgetLoading = _loadWidgets());
       return removal;
     });
@@ -717,14 +724,10 @@ class _InsightsPageState extends State<InsightsPage> {
     bool directPin = false,
   }) async {
     if (saving) return;
-    if (existing?.linkedGoal case final goal?) {
-      try {
-        await editLinkedGoal(context, _goals, stats, goal, now: widget.today);
-      } catch (_) {
-        _error('Could not update goal.');
-      }
-      return;
-    }
+    final existingPin = existing == null
+        ? null
+        : await config.pinFor(existing.id, OdinLayout.windows);
+    if (!mounted) return;
     final edit = await editAnalyticsWidget(
       context,
       stats,
@@ -735,15 +738,13 @@ class _InsightsPageState extends State<InsightsPage> {
       initialView: view,
       existing: existing,
       placement: placement,
+      todayPin: existingPin,
       fixedPresetCalculation: existing == null || _isCanonicalPreset(existing),
       directPin: directPin,
     );
     if (!mounted || edit == null) return;
     final definition = edit.definition;
-    final pin = edit.alsoPin || directPin
-        ? await chooseWidgetPin(context, definition, stats)
-        : null;
-    if (!mounted || ((edit.alsoPin || directPin) && pin == null)) return;
+    final pin = edit.pin;
     final draftIndex = draftDefinitions.indexWhere(
       (item) => item.id == definition.id,
     );
@@ -765,6 +766,9 @@ class _InsightsPageState extends State<InsightsPage> {
         definition,
         placeOnWindows: place ? OdinLayout.windows : null,
         pin: pin,
+        unpinOnWindows: existingPin != null && pin == null
+            ? OdinLayout.windows
+            : null,
         updatePlacement: edit.placement,
         placementOnWindows: OdinLayout.windows,
       ),
@@ -1008,7 +1012,7 @@ class _InsightsPageState extends State<InsightsPage> {
         .where(
           (pin) =>
               pin.definitionId == definition.id &&
-              pin.platform == AnalyticsConfig.platformName(OdinLayout.windows),
+              pin.onPlatform(OdinLayout.windows),
         )
         .firstOrNull;
     return PopupMenuButton<String>(
@@ -1016,24 +1020,11 @@ class _InsightsPageState extends State<InsightsPage> {
       enabled: !saving,
       itemBuilder: (_) => [
         if (!editing) ...[
+          const PopupMenuItem(value: 'edit', child: Text('Edit widget')),
           PopupMenuItem(
-            value: 'edit',
-            child: Text(
-              definition.view == WidgetView.goal ? 'Edit goal' : 'Edit widget',
-            ),
+            value: 'pin',
+            child: Text(pin == null ? 'Pin to Today' : 'Unpin from Today'),
           ),
-          if (pin == null)
-            const PopupMenuItem(value: 'pin', child: Text('Pin to Today'))
-          else ...[
-            const PopupMenuItem(
-              value: 'pin',
-              child: Text('Edit Today placement'),
-            ),
-            const PopupMenuItem(
-              value: 'unpin',
-              child: Text('Unpin from Today'),
-            ),
-          ],
         ] else ...[
           for (final width in _widths(definition.view == WidgetView.metric))
             CheckedPopupMenuItem(
@@ -1050,30 +1041,12 @@ class _InsightsPageState extends State<InsightsPage> {
           case 'edit':
             await _editWidget(existing: definition, placement: placement);
           case 'pin':
-            if (definition.linkedGoal case final goal?) {
-              await _writeWidgets(
-                () => _goals.save(
-                  goal,
-                  windows: OdinLayout.windows,
-                  todayPin: true,
-                ),
-              );
-              return;
-            }
-            final selected = await chooseWidgetPin(
-              context,
-              definition,
-              stats,
-              existing: pin,
-            );
-            if (mounted && selected != null) {
-              await _writeWidgets(
-                () => config.saveWidget(definition, pin: selected),
-              );
-            }
-          case 'unpin':
             await _writeWidgets(
-              () => config.unpinWidget(definition.id, OdinLayout.windows),
+              () => config.setTodayPin(
+                definition,
+                OdinLayout.windows,
+                pinned: pin == null,
+              ),
             );
           case 'earlier':
           case 'later':

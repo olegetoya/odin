@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import '../../core/persistence/database.dart';
 import '../insights/analytics_config.dart';
 import '../insights/analytics_widget.dart';
-import '../insights/charts.dart';
 import '../insights/statistics.dart';
 import '../today/dashboard_layout.dart';
 import 'goal.dart';
@@ -34,7 +33,7 @@ class GoalRepository {
     Goal goal, {
     bool? windows,
     bool? todayPin,
-    bool? statisticsPin,
+    ChartPin? todayPlacement,
     bool place = false,
   }) async {
     await db.transaction(
@@ -42,7 +41,7 @@ class GoalRepository {
         goal,
         windows: windows,
         todayPin: todayPin,
-        statisticsPin: statisticsPin,
+        todayPlacement: todayPlacement,
         place: place,
       ),
     );
@@ -53,7 +52,7 @@ class GoalRepository {
     Goal goal, {
     bool? windows,
     bool? todayPin,
-    bool? statisticsPin,
+    ChartPin? todayPlacement,
     bool place = false,
   }) async {
     final current = (await read())
@@ -76,33 +75,11 @@ class GoalRepository {
       }
     }
     if (todayPin != null) {
-      final platform = AnalyticsConfig.platformName(windows);
-      final pins = await _config.pins();
-      final index = pins.indexWhere(
-        (pin) =>
-            pin.definitionId == goal.id &&
-            (pin.platform == null || pin.platform == platform),
-      );
-      if (todayPin && index == -1) {
-        await _config.addPin(
-          ChartPin(
-            definitionId: goal.id,
-            platform: platform,
-            period: StatsPeriod.all,
-            chart: ChartKind.line,
-            width: PanelWidth.wide,
-          ),
-        );
-      } else if (!todayPin && index >= 0) {
-        pins.removeAt(index);
-        await _config.savePins(pins);
-      }
-    }
-    if (statisticsPin != null) {
-      await _config.setWidgetVisibility(
-        windows,
+      await _config.setTodayPin(
         goalPlacementDefinition(goal),
-        visible: statisticsPin,
+        windows,
+        pinned: todayPin,
+        placement: todayPlacement,
       );
     }
   }
@@ -135,7 +112,12 @@ class GoalRepository {
     if (changed) changes.value++;
   }
 
-  Future<void> archive(Goal goal, Statistics stats, DateTime now) async {
+  Future<void> archive(
+    Goal goal,
+    Statistics stats,
+    DateTime now, {
+    bool keepToday = true,
+  }) async {
     await db.transaction(() async {
       final current = (await read())
           .where((item) => item.id == goal.id)
@@ -143,6 +125,12 @@ class GoalRepository {
       if (current == null || current.archived) return;
       await _write(current.archive(current.evaluate(stats), now));
       await _unplace(goal.id);
+      if (!keepToday) {
+        await _config.savePins([
+          for (final pin in await _config.pins())
+            if (pin.definitionId != goal.id) pin,
+        ]);
+      }
     });
     changes.value++;
   }
@@ -153,22 +141,7 @@ class GoalRepository {
         windows,
         (await placements(windows)).where((item) => item.id != id).toList(),
       );
-      await _config.savePlacements(
-        windows,
-        (await _config.placements(windows))
-            .where((item) => item.id != id)
-            .toList(),
-      );
-      await _config.saveOverviewOrder(
-        windows,
-        (await _config.overviewOrder(windows))
-            .where((item) => item != 'widget:$id')
-            .toList(),
-      );
     }
-    await _config.savePins(
-      (await _config.pins()).where((item) => item.definitionId != id).toList(),
-    );
   }
 
   Future<List<WidgetPlacement>> placements(bool windows) async {
@@ -217,7 +190,7 @@ class GoalRepository {
   Future<void> savePlacements(
     bool windows,
     List<WidgetPlacement> items, {
-    List<({Goal goal, bool today, bool statistics})> additions = const [],
+    List<({Goal goal, bool today, ChartPin? placement})> additions = const [],
   }) async {
     await db.transaction(() async {
       for (final addition in additions) {
@@ -225,7 +198,7 @@ class GoalRepository {
           addition.goal,
           windows: windows,
           todayPin: addition.today,
-          statisticsPin: addition.statistics,
+          todayPlacement: addition.placement,
         );
       }
       final active = {

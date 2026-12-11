@@ -420,7 +420,6 @@ void main() {
       await tap(find.byTooltip('Completed tasks chart options'));
       await tap(find.text('Pin to Today'));
       await tap(find.widgetWithText(FilledButton, 'Pin to Today'));
-      await tap(find.widgetWithText(FilledButton, 'Pin'));
       await tap(find.text('Today').first);
       expect(
         find.descendant(
