@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'layout.dart';
@@ -147,7 +146,6 @@ class _TimeEditorState extends State<_TimeEditor> {
       controller: minute ? minutes : hours,
       focusNode: minute ? minuteFocus : hourFocus,
       keyboardType: TextInputType.number,
-      inputFormatters: [LengthLimitingTextInputFormatter(2)],
       textAlign: TextAlign.center,
       selectAllOnFocus: true,
       textInputAction: minute ? TextInputAction.done : TextInputAction.next,
