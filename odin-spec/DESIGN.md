@@ -22,9 +22,11 @@ Use second (Ambient geometry) splash variant **without stars**: centered orbital
 
 Every page inherits the shell workspace. The page header and content share the available width after navigation and outer insets, up to 1200 logical pixels. The shell centers this area, including for future pages. Component-specific limits still apply inside it.
 
-Android Today stacks a horizontal Task completion card, Activity Board, Tasks and Trackers. Windows pairs a width-aware Activity Board with a 230-logical-pixel vertical summary at the same height, then pairs Tasks with Trackers at equal widths. Each summary period shows a percentage, a compact progress bar and a completed/planned task count. An empty plan shows N/A and an empty track. Default preview limits are three on Android and five on Windows. The Windows board fits whole weeks with square cells and keeps the newest week at the right. Android Settings sits in the page header and Windows Settings sits at the bottom of the unbranded sidebar. Windows retains native caption controls and uses the Obsidian background for the title bar. Calendar hosts full task management, and Statistics uses a single Completed series on its main task timeline.
+The shared header and page body align to the workspace edges. Today leads with the formatted date. Trackers, Statistics and Goals lead with their Add actions. Calendar leaves the leading area empty. Customize sits at the trailing edge, with Settings after it on Android. Windows uses the page background inside the existing thin panel border and keeps Settings in the sidebar.
 
-Tracker cards use a 20 px accent icon, title and type, bounded controls, one actions menu and a drag handle on Trackers. The habit checkbox and flame with its current count share the primary row. The weekly meter and optional Best and Total appear below. Use four-logical-pixel card corners and subtle borders. The Trackers page uses a minimum card height of 86 logical pixels and keeps card content at the top. On Windows the left-aligned grid adds its second column at six active trackers if the content width can fit two inline Counter or Limit controls. Each card is capped at 530 logical pixels and its height matches the tallest card in its row. Today uses the compact card density.
+Today defaults to Activity board, Today's tasks and Today’s trackers. Windows gives the board the first row and pairs tasks with trackers at equal widths below. Android stacks all three. Task completion remains available through Customize. Calendar retains the Weekly planning action.
+
+Dedicated Tracker and Goal cards fill the workspace in a single column. Tracker cards use the existing 20 px accent icon, title and type, bounded controls and an actions menu. The habit checkbox and flame share the primary row. The weekly meter and optional Best and Total appear below. The Trackers page retains the 86-logical-pixel minimum card height and bounds progress controls on wide screens. Reorder controls appear during Customize. Both lists use Show archived / Show active above the cards.
 
 Today and Calendar show only Daily or Weekly below habit titles. Tracker value fields use inline placeholders and keep accessible labels. Duration uses one editable hours-and-minutes field, Rating shows its score in the main row, and both sliders sit below with visible track colors. The Weekly bar uses the same lower area and bottom inset. Limit shows the entered and configured values together and uses the warning color when exceeded.
 
@@ -32,7 +34,7 @@ Side-by-side Tasks and Trackers on Windows lay out their five-item baseline prev
 
 Desktop Calendar pairs Month with a 230-logical-pixel overview. Month sets the row height. The centered grid is capped at 392 logical pixels with 52-pixel square dates. Selecting a range keeps the month header, cell bounds and activity slots in place. Range endpoints use solid accent fill and intermediate dates use a softer accent. A snowflake occupies the activity slot only on protected dates through today.
 
-Day overview and Period overview share the same heading style, padding, Task completion and Daily habits metrics, and four-pixel progress bars. The three information rows show the date, weekday and status or the formatted range, selected day count and period context. The day menu stays by the title, and the range close action sits at the right edge. Android stacks Month above the overview and places the two metrics side by side within the shared page scroll. Detailed analytics live in Statistics.
+Day overview and Period overview share the same heading style, padding, Task completion and Daily habits metrics, and four-pixel progress bars. The three information rows show the date, weekday and status or the formatted range, selected day count and period context. The day menu stays by the title, and the range close action sits at the right edge. Android stacks Month above the overview and places the two metrics side by side within the shared page scroll. The compact Month panel reduces the gaps around the grid while retaining cell and button sizes. Calendar Customize applies arrangement, sizing and visibility in platform-specific layouts. Month stays visible. Detailed analytics live in Statistics.
 
 Today and Calendar place an accent plus at the right edge of Tasks. The Add task dialog keeps its width bounded and action buttons accessible while content scrolls. Time, duration, reminder and repeat controls reveal related options as needed. Recurrence uses a compact month preview and a summary of the actual schedule. See the [Task Planner visual references](ODIN-Task-Planner-Redesign.md).
 
@@ -42,15 +44,15 @@ Today Counter keeps the title on one line and uses fixed-width step buttons besi
 
 Offer Undo for five seconds after task deletion, stopping a series, creating a repeating series, archiving a tracker or explicitly clearing a tracker value. Routine saves use the component's own feedback. Saving errors still appear in a message.
 
-Appearance previews Classic, Round, Outline and Minimal using the current accent. The preference scopes the style to task and habit completion. The Freeze button in both tracker headers shows the current global state. See the [Task & Tracker Polish reference](references/task-tracker-polish.png).
+Appearance previews Classic, Round, Outline and Minimal using the current accent. The preference scopes the style to task and habit completion. The Freeze controls on Today and Calendar show the current global state. See the [Task & Tracker Polish reference](references/task-tracker-polish.png).
 
 The icon picker is a centered modal with a dimmed backdrop. Its preferred size on Windows is 440 × 520 logical pixels. On Android it uses 92% of the available width up to 420 logical pixels and 65% of the available height. Choose icon, Cancel and Select icon stay fixed around one vertically scrolling catalog. Its six category sections use 6–7 columns when space permits, with 44–48 logical pixel square cells and 24 logical pixel glyphs. All 100 outlines are from [Lucide 0.577.0](https://github.com/lucide-icons/lucide/tree/0.577.0), bundled with their ISC and Feather MIT notices. Each glyph uses the current accent. A selected cell adds an accent border and a translucent accent fill. Show empty, error and loading states.
 
 ## Statistics
 
-Overview puts the period navigator and one Add widget action above the dashboard. Windows uses three equal metric cards and a second row split 2:1 between the Completed tasks chart and Habit performance. Both lower panels take the height of the taller panel. Android gives Task completion the full first row and pairs Habit adherence with Perfect days when they fit. The chart and habit cards remain full width. Habit previews show up to five entries on Windows and three on Android. Narrow layouts and larger text can fall back to one column.
+The workspace header provides Add widget. The period navigator sits above the Statistics dashboard. Windows uses three equal metric cards and a second row split 2:1 between the Completed tasks chart and Habit performance. Both lower panels take the height of the taller panel. Android gives Task completion the full first row and pairs Habit adherence with Perfect days when they fit. The chart and habit cards remain full width. Habit previews show up to five entries on Windows and three on Android. Narrow layouts and larger text can fall back to one column.
 
-The gallery uses a content-fit Windows dialog capped to the usable viewport. Android uses a full-screen modal. The fixed header and close action stay visible while the gallery scrolls. Create custom analysis sits above Templates and My widgets. Tracker rows open presets inline and show the number available. Search includes collapsed sections and restores their disclosure state when cleared. Add and Added use the same footprint and toggle a placement.
+Both Add galleries use a content-fit Windows dialog with a height cap and a full-screen Android modal. The header and close action stay visible while the content scrolls. Use a template introduces the tracker rows and their inline disclosures. After the or divider, the gallery offers Create custom analysis or Create custom goal. Built-in Statistics panel visibility lives in Customize under General.
 
 Create analysis places the title first, then What to track and the six visualization miniatures. Muted tiles hold their positions when the source changes. The same source field opens a checklist for Period comparison. Group by precedes Calculate. Running total sits inside the Line chart settings. Windows shows the form beside the real preview. Android shows the preview above the form and keeps actions outside the scrolling content.
 
@@ -58,7 +60,13 @@ Charts use an overlay tooltip for mouse hover and touch inspection. Primary obse
 
 ## Goals
 
-Goals uses the Statistics workspace, gallery, editor, cards and customization controls. Each goal has its own dates and appears in a separately saved platform layout. Add goal opens Create custom goal, Templates and My goals. A template opens an editor with its calculation selected. Target and dates remain user input. Cards place a ring beside the value where width permits and show period, target and status. Archived results open in an inline disclosure. Today and Statistics display linked cards from the same goal record.
+Goals uses the Statistics theme, gallery and editor. Customize offers full-width ordering and the three General goal templates. A template opens an editor with its calculation selected. Target and dates remain user input. Target condition uses an inclusive reach or stay-within choice when both conditions are available.
+
+Cards show the title, dates, current value and target, one progress presentation and the status. The bar or ring stays bounded in wide cards. Achieved uses semantic green, a subtle green border and a check icon. Expand shows the source, archive details and optional pace. Today and Statistics display linked cards from the same goal record.
+
+## Time entry
+
+The time dialog presents the editable hour and minute fields alongside the analog dial, side by side where Windows has room and stacked on Android. Keyboard entry updates the dial and dial selection updates the fields. AM/PM follows the time preference. The dialog scrolls above the keyboard and keeps its actions visible.
 
 ## Motion and haptics
 
@@ -70,7 +78,7 @@ Use matching orbit icon in accent color. Menu: Open ODIN, Add task, Daily review
 
 ## Settings UX
 
-Settings uses one centered column of up to 760 logical pixels inside the 1200-pixel workspace. The Settings title aligns with the column. Android uses the same category order and keeps the title and close button above the page scroll. The Android title bar also keeps the current tab and its actions visible, including Streak Freeze on Trackers.
+Settings uses one centered column of up to 760 logical pixels inside the 1200-pixel workspace. The Settings title aligns with the column. Android uses the same category order and keeps the title and close button above the page scroll. The Android page header keeps its actions visible while the page scrolls.
 
 Appearance, Habits & streaks, Planning & reviews, Notifications & reminders, Date & time, Accessibility and Data & application show their basic controls immediately. More settings expands the advanced controls in place. Several groups can stay expanded during the visit. Accent selection uses the full palette and a compact picker at narrow widths. The checkbox picker shows checked and unchecked previews for all four styles. Reset appearance restores the Appearance defaults.
 
