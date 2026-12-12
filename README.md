@@ -15,6 +15,8 @@
 
 По умолчанию скрипты открывают development. Задачи, их история и оформление хранятся локально в SQLite. Development и production используют отдельные базы и разные Android application ID. Новый профиль начинает с пустого плана. Today использует локальную дату устройства.
 
+Для распространения APK используйте [инструкцию по подписи и выпуску Android Production Release](docs/android-release.md).
+
 ## Проверки
 
 ```powershell

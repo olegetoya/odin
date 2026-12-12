@@ -56,4 +56,6 @@ app.*.map.json
 .env.*
 *.jks
 *.keystore
+*.p12
+*.pfx
 key.properties

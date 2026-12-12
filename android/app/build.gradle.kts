@@ -1,8 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val releaseSigningFile = rootProject.file("key.properties")
+val releaseSigningProperties = Properties()
+if (releaseSigningFile.isFile) {
+    releaseSigningFile.reader(Charsets.UTF_8).use { releaseSigningProperties.load(it) }
+}
+val releaseStoreFile = releaseSigningProperties.getProperty("storeFile")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { rootProject.file(it) }
+val missingReleaseSigningProperties = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    .filter { releaseSigningProperties.getProperty(it).isNullOrBlank() }
 
 android {
     namespace = "app.odin.odin"
@@ -34,24 +47,49 @@ android {
     }
 
     flavorDimensions += "environment"
+    signingConfigs {
+        create("productionRelease") {
+            storeFile = releaseStoreFile
+            storePassword = releaseSigningProperties.getProperty("storePassword")
+            keyAlias = releaseSigningProperties.getProperty("keyAlias")
+            keyPassword = releaseSigningProperties.getProperty("keyPassword")
+            storeType = "JKS"
+        }
+    }
+
+    // Debug and profile use the build type's debug signing; release uses the flavor.
     productFlavors {
         create("development") {
             dimension = "environment"
             applicationIdSuffix = ".dev"
             resValue("string", "app_name", "ODIN Dev")
+            signingConfig = signingConfigs.getByName("debug")
         }
         create("production") {
             dimension = "environment"
             resValue("string", "app_name", "ODIN")
+            if (missingReleaseSigningProperties.isEmpty()) {
+                signingConfig = signingConfigs.getByName("productionRelease")
+            }
         }
     }
+}
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+val validateProductionReleaseKeystore = tasks.register("validateProductionReleaseKeystore") {
+    doLast {
+        check(missingReleaseSigningProperties.isEmpty()) {
+            "Configure android/key.properties for Production Release. Missing: " +
+                missingReleaseSigningProperties.joinToString() + ". See docs/android-release.md."
         }
+        check(releaseStoreFile?.isFile == true) {
+            "Production Release keystore is missing. Check storeFile in android/key.properties."
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "preProductionReleaseBuild") {
+        dependsOn(validateProductionReleaseKeystore)
     }
 }
 
