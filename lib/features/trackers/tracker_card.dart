@@ -26,11 +26,15 @@ class TrackerCard extends StatelessWidget {
   static const rowGap = 6.0;
   static const minTrackersPageHeight = 86.0;
 
+  bool get _hasTimeControl =>
+      tracker.kind == TrackerKind.time || tracker.kind == TrackerKind.duration;
+
   String? get _subtitle => switch (tracker.kind) {
     TrackerKind.daily => 'Daily',
     TrackerKind.weekly => 'Weekly',
     TrackerKind.numeric when onTrackersPage => 'Measurement',
     TrackerKind.counter when onTrackersPage => 'Count',
+    TrackerKind.time || TrackerKind.duration => tracker.kind.label,
     _ when onTrackersPage => tracker.kind.label,
     _ => null,
   };
@@ -41,7 +45,10 @@ class TrackerCard extends StatelessWidget {
     constraints: onTrackersPage
         ? const BoxConstraints(minHeight: minTrackersPageHeight)
         : null,
-    padding: EdgeInsets.fromLTRB(10, 6, 10, 6),
+    padding: EdgeInsets.symmetric(
+      horizontal: _hasTimeControl ? 8 : 10,
+      vertical: 6,
+    ),
     decoration: BoxDecoration(
       color: surface,
       border: Border.all(color: border),
@@ -54,7 +61,7 @@ class TrackerCard extends StatelessWidget {
         spacing: 6,
         children: [
           Row(
-            spacing: rowGap,
+            spacing: _hasTimeControl ? 4 : rowGap,
             children: [
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -63,7 +70,7 @@ class TrackerCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(6),
+                  padding: EdgeInsets.all(_hasTimeControl ? 4 : 6),
                   child: TrackerGlyph(
                     tracker.icon,
                     key: ValueKey(tracker.icon),
@@ -81,22 +88,37 @@ class TrackerCard extends StatelessWidget {
                         tracker.title,
                         maxLines:
                             tracker.kind == TrackerKind.counter ||
-                                tracker.kind == TrackerKind.limit
+                                tracker.kind == TrackerKind.limit ||
+                                tracker.kind == TrackerKind.time ||
+                                tracker.kind == TrackerKind.duration
                             ? 1
                             : 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       if (_subtitle case final subtitle?)
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: secondary,
-                            fontSize: 11,
-                          ),
-                        ),
+                        _hasTimeControl
+                            ? FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  subtitle,
+                                  maxLines: 1,
+                                  style: const TextStyle(
+                                    color: secondary,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              )
+                            : Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: secondary,
+                                  fontSize: 11,
+                                ),
+                              ),
                     ],
                   ),
                 ),

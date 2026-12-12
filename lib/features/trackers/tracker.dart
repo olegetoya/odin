@@ -197,6 +197,8 @@ enum TrackerIcon {
       values.where((icon) => icon.name == id).firstOrNull ?? check;
 }
 
+enum TrackerSetting { target, completionXp, weeklyXp, limit }
+
 class TrackerDraft {
   static const defaultTarget = 1;
   static const defaultCompletionXp = 10;
@@ -212,6 +214,7 @@ class TrackerDraft {
     this.completionXp = defaultCompletionXp,
     this.weeklyXp = defaultWeeklyXp,
     this.limit,
+    this.editedSettings,
   });
 
   final String title;
@@ -223,6 +226,7 @@ class TrackerDraft {
   final int completionXp;
   final int weeklyXp;
   final num? limit;
+  final Set<TrackerSetting>? editedSettings;
 }
 
 class Tracker {
@@ -263,7 +267,7 @@ class Tracker {
       kind.accepts(value, unit) &&
       switch (kind) {
         TrackerKind.daily || TrackerKind.weekly => value == true,
-        TrackerKind.time => true,
+        TrackerKind.time || TrackerKind.duration => true,
         _ => value != 0,
       };
 }
@@ -281,6 +285,22 @@ class TrackerGoal {
   final int completionXp;
   final int weeklyXp;
   final num? limit;
+}
+
+DateTime trackerSettingsDay(
+  Tracker tracker,
+  DateTime today, {
+  bool weekly = false,
+}) {
+  final day = weekly ? weekStart(today) : localDay(today);
+  return day.isBefore(tracker.start) ? tracker.start : day;
+}
+
+class DurationSession {
+  const DurationSession(this.id, this.startedUtc);
+
+  final String id;
+  final DateTime startedUtc;
 }
 
 class TrackerEntry {
@@ -320,6 +340,8 @@ class TrackerSnapshot {
     required this.entries,
     required this.goals,
     this.legacyProtection = const {},
+    this.durationSessions = const {},
+    this.durationCarry = const {},
     required this.illness,
   });
 
@@ -328,6 +350,8 @@ class TrackerSnapshot {
   final Map<String, List<TrackerGoal>> goals;
   final Set<DateTime> legacyProtection;
   final List<IllnessPeriod> illness;
+  final Map<String, DurationSession> durationSessions;
+  final Set<String> durationCarry;
 
   IllnessPeriod? activeFreeze(DateTime day) =>
       illness.where((period) => period.contains(localDay(day))).firstOrNull;
@@ -340,10 +364,11 @@ class TrackerSnapshot {
       entry(tracker, day)?.value ?? (tracker.kind.checkable ? false : null);
 
   bool wasUsed(Tracker tracker) =>
-      entries[tracker.id]?.values.any(
-        (entry) => tracker.isMeaningful(entry.value),
-      ) ??
-      false;
+      durationCarry.contains(tracker.id) ||
+      (entries[tracker.id]?.values.any(
+            (entry) => tracker.isMeaningful(entry.value),
+          ) ??
+          false);
 
   TrackerEntry? entry(Tracker tracker, DateTime day) =>
       entries[tracker.id]?[localDay(day)];

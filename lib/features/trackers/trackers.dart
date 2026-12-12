@@ -45,14 +45,10 @@ class _TrackersPageState extends State<TrackersPage> {
       widget.data,
       widget.today,
       tracker,
+      repository,
     );
     if (!mounted || draft == null) return;
-    await runChange(
-      context,
-      () => tracker == null
-          ? repository.create(draft)
-          : repository.edit(tracker.id, draft),
-    );
+    await runChange(context, () => repository.create(draft));
   }
 
   void _cancel() => setState(() => draft = null);
@@ -89,7 +85,16 @@ class _TrackersPageState extends State<TrackersPage> {
     actions: [
       (label: 'Edit tracker', run: () => _edit(tracker)),
       (label: 'History', run: () => _history(tracker)),
-      if (widget.data.wasUsed(tracker))
+      if (widget.data.durationSessions.containsKey(tracker.id))
+        (
+          label: 'Stop the stopwatch before archiving or deleting',
+          run: () => ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Use Stop to save the running session first.'),
+            ),
+          ),
+        )
+      else if (widget.data.wasUsed(tracker))
         (
           label: 'Archive',
           run: () => runChange(

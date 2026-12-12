@@ -237,7 +237,7 @@ class _TimeEditorState extends State<_TimeEditor> {
         : use24
         ? time.hour
         : time.hour % 12;
-    final clock = _ClockDial(
+    final clock = OdinClockDial(
       values: minuteMode
           ? [for (var minute = 0; minute < 60; minute += 5) minute]
           : [for (var hour = 0; hour < (use24 ? 24 : 12); hour++) hour],
@@ -312,14 +312,15 @@ class _TimeEditorState extends State<_TimeEditor> {
   }
 }
 
-class _ClockDial extends StatelessWidget {
-  const _ClockDial({
+class OdinClockDial extends StatelessWidget {
+  const OdinClockDial({
     required this.values,
     required this.divisions,
     required this.secondRing,
     required this.selected,
     required this.label,
     required this.onSelect,
+    super.key,
   });
 
   final List<int> values;

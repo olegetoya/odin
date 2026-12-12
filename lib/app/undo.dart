@@ -82,14 +82,17 @@ Future<void> saveChange(
   ScaffoldMessengerState messenger,
   Future<String?> Function() change, {
   UndoFeedback? undo,
+  String? Function()? status,
 }) async {
   final page = _pageRevisions[messenger];
   try {
     final operation = await change();
-    if (!messenger.mounted ||
-        operation == null ||
-        undo == null ||
-        _pageRevisions[messenger] != page) {
+    if (!messenger.mounted || _pageRevisions[messenger] != page) return;
+    final message = status?.call();
+    if (operation == null || undo == null) {
+      if (message != null) {
+        messenger.showSnackBar(SnackBar(content: Text(message)));
+      }
       return;
     }
     _offers[messenger]?.cancel();
@@ -99,7 +102,7 @@ Future<void> saveChange(
     _offers[messenger] = offer;
     final controller = messenger.showSnackBar(
       SnackBar(
-        content: _UndoMessage(undo.message, offer, () {
+        content: _UndoMessage(message ?? undo.message, offer, () {
           if (!offer.active || !messenger.mounted) return;
           offer.cancel();
           messenger.removeCurrentSnackBar();

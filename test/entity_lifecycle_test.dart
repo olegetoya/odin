@@ -76,11 +76,17 @@ void main() {
         final tracker = await create(repo, kind, kind.label);
         expect((await repo.read()).wasUsed(tracker), isFalse);
         await repo.setValue(tracker.id, day(4), empty);
-        expect((await repo.read()).wasUsed(tracker), isFalse);
+        expect(
+          (await repo.read()).wasUsed(tracker),
+          kind == TrackerKind.duration,
+        );
         await repo.setValue(tracker.id, day(2), meaningful);
         expect((await repo.read()).wasUsed(tracker), isTrue);
         expect(await repo.delete(tracker.id, archived: false), isFalse);
         await repo.setValue(tracker.id, day(2), null);
+        if (kind == TrackerKind.duration) {
+          await repo.setValue(tracker.id, day(4), null);
+        }
         expect(await repo.delete(tracker.id, archived: false), isTrue);
       }
       expect(await db.customSelect('SELECT * FROM trackers').get(), isEmpty);

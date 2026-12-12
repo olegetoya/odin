@@ -111,7 +111,6 @@ void main() {
     await repo.setValue(weekly.id, day(0), true);
     await repo.setValue(daily.id, day(0), true);
     await repo.setValue(numeric.id, day(0), 0);
-    await repo.edit(weekly.id, draft(TrackerKind.weekly, target: 3));
     await db.customStatement(
       "INSERT INTO legacy_habit_protection VALUES ('2026-12-08')",
     );
@@ -120,6 +119,8 @@ void main() {
     await repo.archive(counter.id);
     clock = day(3);
     await repo.setFreeze(false);
+    clock = day(7);
+    await repo.edit(weekly.id, draft(TrackerKind.weekly, target: 3));
     clock = day(14);
     await repo.setValue(weekly.id, day(7), true);
     await repo.setValue(weekly.id, day(8), true);
@@ -166,10 +167,6 @@ void main() {
     final tracker = (await repo.read()).trackers.single;
     clock = day(3);
     await repo.edit(tracker.id, limit(4));
-    await db.customStatement(
-      'UPDATE tracker_goal_versions SET effective_day = ? WHERE tracker_id = ? AND limit_value = 4',
-      [dayKey(day(3)), tracker.id],
-    );
     clock = day(8);
     for (final (offset, number) in [3, 5, 7, 2, 4, 6, 1, 0].indexed) {
       await repo.setValue(tracker.id, day(offset), number);

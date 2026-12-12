@@ -5,6 +5,124 @@ import 'package:flutter/widgets.dart' show TextEditingController;
 
 String twoDigits(int value) => value.toString().padLeft(2, '0');
 
+enum HourMinuteRange {
+  clock24(0, 23),
+  clock12(1, 12),
+  duration(0, 24);
+
+  const HourMinuteRange(this.firstHour, this.lastHour);
+  final int firstHour, lastHour;
+}
+
+/// One fixed mask. Empty positions remain visible and cannot become a value.
+class HourMinuteInput extends TextInputFormatter {
+  HourMinuteInput(this.range, this.onEdit);
+
+  final HourMinuteRange range;
+  final void Function(int? minutes, {required bool rejected}) onEdit;
+  static const blank = '–';
+  static const empty = '––:––';
+  static const _positions = [0, 1, 3, 4];
+  static final _paste = RegExp(r'^\d\d:?\d\d$');
+  static final _digits = RegExp(r'^\d+$');
+  bool replaceFromStart = true;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue old,
+    TextEditingValue next,
+  ) {
+    if (!next.composing.isCollapsed) return old;
+    final oldText = old.text;
+    final text = next.text;
+    if (text == oldText && old.selection == next.selection) return next;
+    final selection = old.selection;
+    final caret = next.selection.extentOffset;
+    final edit =
+        DigitalInput._matches(
+          oldText,
+          text,
+          selection.start,
+          selection.end,
+          caret,
+        )
+        ? (start: selection.start, end: selection.end, insertEnd: caret)
+        : DigitalInput._difference(oldText, text, selection, caret);
+    final inserted = text.substring(edit.start, edit.insertEnd);
+    TextEditingValue reject() {
+      onEdit(null, rejected: true);
+      return old;
+    }
+
+    final characters = oldText.split('');
+    var index = _positions.where((position) => position < edit.start).length;
+    if (_paste.hasMatch(inserted)) {
+      final digits = inserted.replaceAll(':', '');
+      for (final (i, position) in _positions.indexed) {
+        characters[position] = digits[i];
+      }
+      index = 4;
+    } else {
+      if (inserted.isNotEmpty && !_digits.hasMatch(inserted)) return reject();
+      if (index + inserted.length > 4) return reject();
+      if (inserted.isNotEmpty &&
+          replaceFromStart &&
+          index == 0 &&
+          selection.isCollapsed) {
+        for (final position in _positions) {
+          characters[position] = blank;
+        }
+      }
+      for (final position in _positions) {
+        if (position >= edit.start && position < edit.end) {
+          characters[position] = blank;
+        }
+      }
+      if (inserted.isEmpty && oldText.substring(edit.start, edit.end) == ':') {
+        if (selection.extentOffset > edit.start) {
+          characters[1] = blank;
+          index = 1;
+        } else {
+          characters[3] = blank;
+        }
+      }
+      for (final digit in inserted.split('')) {
+        characters[_positions[index++]] = digit;
+      }
+    }
+
+    bool matches(int number, int position) {
+      final digits = twoDigits(number);
+      return (characters[position] == blank ||
+              characters[position] == digits[0]) &&
+          (characters[position + 1] == blank ||
+              characters[position + 1] == digits[1]);
+    }
+
+    final validMinute = Iterable<int>.generate(60).any((m) => matches(m, 3));
+    final possible = Iterable<int>.generate(
+      range.lastHour - range.firstHour + 1,
+      (i) => i + range.firstHour,
+    ).any((h) => matches(h, 0) && (h == 24 ? matches(0, 3) : validMinute));
+    if (!possible && inserted.isNotEmpty) return reject();
+    replaceFromStart = false;
+    final display = characters.join();
+    onEdit(
+      display.contains(blank)
+          ? null
+          : int.parse(display.substring(0, 2)) * 60 +
+                int.parse(display.substring(3)),
+      rejected: false,
+    );
+    return TextEditingValue(
+      text: display,
+      selection: TextSelection.collapsed(
+        offset: index == 4 ? 5 : _positions[index],
+      ),
+    );
+  }
+}
+
 /// Numeric segments keep their typed digits independently of their display
 /// padding. The same mapping works with a single field or a colon separator.
 class DigitalInput extends TextInputFormatter {

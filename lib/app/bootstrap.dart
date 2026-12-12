@@ -69,7 +69,25 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
   }
 
   late final tasks = TaskRepository(db);
-  late final trackers = TrackerRepository(db);
+  late final trackers = TrackerRepository(
+    db,
+    deviceTick: Platform.isAndroid ? _androidStopwatchTick : null,
+  );
+
+  Future<({String id, int milliseconds})?> _androidStopwatchTick() async {
+    try {
+      final tick = await const MethodChannel('odin/stopwatch')
+          .invokeListMethod<int>('read');
+      return tick == null
+          ? null
+          : (id: 'android:${tick[0]}', milliseconds: tick[1]);
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   DateTime today = DateTime.now();
   Timer? dayClock;
 

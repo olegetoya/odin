@@ -119,23 +119,21 @@ void main() {
       );
       Finder inside(TrackerKind kind, Finder widget) =>
           find.descendant(of: card(kind), matching: widget);
-      final duration = inside(TrackerKind.duration, find.byType(Slider));
       final rating = inside(TrackerKind.rating, find.byType(Slider));
-      for (final slider in [duration, rating]) {
-        expect(
-          SliderTheme.of(tester.element(slider)).inactiveTrackColor,
-          progressTrack,
-        );
-        expect(tester.getSize(slider).width, greaterThan(250));
-      }
-      final durationField = inside(
-        TrackerKind.duration,
-        find.byType(TextField),
-      );
-      expect(tester.widget<TextField>(durationField).controller!.text, '02:05');
       expect(
-        tester.getRect(durationField).bottom,
-        lessThan(tester.getRect(duration).top),
+        SliderTheme.of(tester.element(rating)).inactiveTrackColor,
+        progressTrack,
+      );
+      expect(tester.getSize(rating).width, greaterThan(250));
+      expect(inside(TrackerKind.duration, find.byType(Slider)), findsNothing);
+      expect(
+        inside(TrackerKind.duration, find.byType(TextField)),
+        findsNothing,
+      );
+      expect(inside(TrackerKind.duration, find.text('2h 5m')), findsOneWidget);
+      expect(
+        inside(TrackerKind.duration, find.byTooltip('Start stopwatch')),
+        findsOneWidget,
       );
       final weeklyBar = inside(
         TrackerKind.weekly,
@@ -148,11 +146,7 @@ void main() {
       );
 
       await tap(tester, find.widgetWithText(ListTile, 'Trackers'));
-      for (final kind in [
-        TrackerKind.counter,
-        TrackerKind.duration,
-        TrackerKind.limit,
-      ]) {
+      for (final kind in [TrackerKind.counter, TrackerKind.limit]) {
         final field = tester.widget<TextField>(
           inside(kind, find.byType(TextField)),
         );

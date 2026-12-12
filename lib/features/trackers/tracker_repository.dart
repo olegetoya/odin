@@ -31,11 +31,20 @@ class _Change {
 }
 
 class TrackerRepository {
-  TrackerRepository(this.db, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  TrackerRepository(this.db, {DateTime Function()? clock, this.deviceTick})
+    : _clock = clock ?? DateTime.now,
+      _useProcessClock = clock == null;
 
   final OdinDatabase db;
   final DateTime Function() _clock;
+  final Future<({String id, int milliseconds})?> Function()? deviceTick;
+  final bool _useProcessClock;
+  final _processClock = Stopwatch()..start();
+  final _processId = newRecordId();
+  final _anchors = <String, ({int elapsed, int tick})>{};
+  static const _maxSessionMs = 31 * 86400000;
+  static const _minuteMs = 60000;
+  static const _dayMs = 1440 * _minuteMs;
 
   Stream<TrackerSnapshot> watch() => db.watchLocal('trackers', read);
 
@@ -78,8 +87,16 @@ class TrackerRepository {
     );
     final entries = <String, Map<DateTime, TrackerEntry>>{};
     final goals = <String, List<TrackerGoal>>{};
-    for (final row in await _rows(_Entity.entry)) {
+    final carry = <String>{};
+    for (final row in await _rows(
+      _Entity.entry,
+      db.schemaVersion >= 17
+          ? 'deleted = 0 OR duration_carry_ms > 0'
+          : 'deleted = 0',
+    )) {
       final trackerId = row['tracker_id'] as String;
+      if ((row['duration_carry_ms'] as int? ?? 0) > 0) carry.add(trackerId);
+      if (row['deleted'] != 0) continue;
       entries.putIfAbsent(trackerId, () => {})[_date(
         row,
         'day',
@@ -102,10 +119,21 @@ class TrackerRepository {
             ),
           );
     }
+    final sessions = db.schemaVersion < 17
+        ? <QueryRow>[]
+        : await db.customSelect('SELECT * FROM duration_sessions').get();
+    final running = <String, DurationSession>{};
+    for (final row in sessions) {
+      final session = _session(row.data);
+      if (!_anchors.containsKey(session.id)) await _anchor(row.data);
+      running[row.read<String>('tracker_id')] = session;
+    }
     return TrackerSnapshot(
       trackers: trackers.map(_tracker).toList(growable: false),
       entries: entries,
       goals: goals,
+      durationSessions: running,
+      durationCarry: carry,
       legacyProtection: {
         if (db.schemaVersion >= 9)
           for (final row
@@ -202,59 +230,100 @@ class TrackerRepository {
   Future<_Row?> _trackerRow(String id) =>
       _one(_Entity.tracker, 'id = ? AND deleted = 0', [Variable(id)]);
 
-  Future<String?> edit(String id, TrackerDraft draft) =>
-      _commit('edit', (today) async {
-        _validate(draft);
-        final row = await _trackerRow(id);
-        if (row == null || row['archived_day'] != null) return [];
-        final tracker = _tracker(row);
-        if (draft.kind != tracker.kind ||
-            draft.unit != tracker.unit ||
-            localDay(draft.start) != tracker.start) {
-          throw ArgumentError('Tracker type, unit and start date are fixed');
-        }
-        final changes = <_Change>[
-          if (tracker.title != draft.title.trim() || tracker.icon != draft.icon)
-            _Change(_Entity.tracker, row, {
-              ...row,
-              'title': draft.title.trim(),
-              'icon': draft.icon.name,
-            }),
-        ];
-        if (!tracker.kind.habit && tracker.kind != TrackerKind.limit) {
-          return changes;
-        }
-        final monday = localDay(weekStart(today), 7);
-        final effective = dayKey(
-          tracker.start.isAfter(monday) ? tracker.start : monday,
-        );
-        final prior = await _one(
-          _Entity.goal,
-          'tracker_id = ? AND effective_day = ?',
-          [Variable(id), Variable(effective)],
-        );
-        final active = await _one(
-          _Entity.goal,
-          'tracker_id = ? AND effective_day <= ? AND deleted = 0 ORDER BY effective_day DESC LIMIT 1',
-          [Variable(id), Variable(effective)],
-        );
-        final values = _goalValues(draft);
-        if (values.entries.any((entry) => active?[entry.key] != entry.value)) {
-          changes.add(
-            _Change(_Entity.goal, prior, {
-              'id': prior?['id'] ?? newRecordId(),
-              'tracker_id': id,
-              'effective_day': effective,
-              ...values,
-            }),
-          );
-        }
-        return changes;
-      });
+  Future<String?> edit(
+    String id,
+    TrackerDraft draft, {
+    ({num? value})? expectedLimit,
+  }) => _commit('edit', (today) async {
+    _validate(draft);
+    final row = await _trackerRow(id);
+    if (row == null || row['archived_day'] != null) return [];
+    final tracker = _tracker(row);
+    if (draft.kind != tracker.kind ||
+        draft.unit != tracker.unit ||
+        localDay(draft.start) != tracker.start) {
+      throw ArgumentError('Tracker type, unit and start date are fixed');
+    }
+    final changes = <_Change>[
+      if (tracker.title != draft.title.trim() || tracker.icon != draft.icon)
+        _Change(_Entity.tracker, row, {
+          ...row,
+          'title': draft.title.trim(),
+          'icon': draft.icon.name,
+        }),
+    ];
+    if (!tracker.kind.habit && tracker.kind != TrackerKind.limit) {
+      return changes;
+    }
+    final versions = await _rows(
+      _Entity.goal,
+      'tracker_id = ? ORDER BY effective_day',
+      [Variable(id)],
+    );
+    final active = versions.where((row) => row['deleted'] == 0).toList();
+    _Row? at(String day) => active.reversed
+        .where((row) => (row['effective_day'] as String).compareTo(day) <= 0)
+        .firstOrNull;
+    final currentDay = dayKey(trackerSettingsDay(tracker, today));
+    final current = at(currentDay);
+    if (expectedLimit != null &&
+        current?['limit_value'] != expectedLimit.value) {
+      throw StateError('The daily limit changed before saving.');
+    }
+    final values = _goalValues(draft);
+    final effectiveDays = {
+      for (final (setting, field) in switch (tracker.kind) {
+        TrackerKind.weekly => [
+          (TrackerSetting.target, 'target'),
+          (TrackerSetting.weeklyXp, 'weekly_xp'),
+          (TrackerSetting.completionXp, 'completion_xp'),
+        ],
+        TrackerKind.daily => [(TrackerSetting.completionXp, 'completion_xp')],
+        _ => [(TrackerSetting.limit, 'limit_value')],
+      })
+        if (draft.editedSettings?.contains(setting) ??
+            (values[field] != current?[field]))
+          field: field == 'target' || field == 'weekly_xp'
+              ? dayKey(trackerSettingsDay(tracker, today, weekly: true))
+              : currentDay,
+    };
+    if (effectiveDays.isEmpty) return changes;
+    final byDay = {for (final row in versions) row['effective_day']: row};
+    for (final day in {
+      ...effectiveDays.values,
+      for (final row in active) row['effective_day'] as String,
+    }) {
+      final updates = {
+        for (final entry in effectiveDays.entries)
+          if (day.compareTo(entry.value) >= 0) entry.key: values[entry.key],
+      };
+      if (updates.isEmpty) continue;
+      final prior = byDay[day];
+      final inherited = at(day);
+      if (updates.entries.every((e) => inherited?[e.key] == e.value)) {
+        continue;
+      }
+      changes.add(
+        _Change(_Entity.goal, prior, {
+          'id': prior?['id'] ?? newRecordId(),
+          'tracker_id': id,
+          'effective_day': day,
+          ...values,
+          if (inherited != null)
+            for (final key in values.keys) key: inherited[key],
+          ...updates,
+        }),
+      );
+    }
+    return changes;
+  });
 
   Future<String?> archive(String id) => _commit('archive', (today) async {
     final row = await _trackerRow(id);
     if (row == null || row['archived_day'] != null) return [];
+    if (await _running(id) != null) {
+      throw StateError('Stop the stopwatch first.');
+    }
     return [
       _Change(_Entity.tracker, row, {...row, 'archived_day': dayKey(today)}),
     ];
@@ -305,6 +374,7 @@ class TrackerRepository {
       if (row == null || (row['archived_day'] != null) != archived) {
         return false;
       }
+      if (await _running(id) != null) return false;
       if (!archived && (await read()).wasUsed(_tracker(row))) return false;
 
       final remove = <String>{};
@@ -410,6 +480,168 @@ class TrackerRepository {
   Future<String?> setValue(String id, DateTime day, Object? value) =>
       _updateEntry(id, day, (_) => value);
 
+  Future<_Row?> _running(String trackerId) async => db.schemaVersion < 17
+      ? null
+      : (await db
+                .customSelect(
+                  'SELECT * FROM duration_sessions WHERE tracker_id = ?',
+                  variables: [Variable(trackerId)],
+                )
+                .getSingleOrNull())
+            ?.data;
+
+  DurationSession _session(_Row row) => DurationSession(
+    row['id'] as String,
+    DateTime.fromMillisecondsSinceEpoch(
+      row['started_utc_ms'] as int,
+      isUtc: true,
+    ),
+  );
+
+  Future<({String id, int milliseconds})> _tick() async =>
+      await deviceTick?.call() ??
+      (
+        id: _processId,
+        milliseconds: _useProcessClock
+            ? _processClock.elapsedMilliseconds
+            : _clock().millisecondsSinceEpoch,
+      );
+
+  Future<int> _anchor(_Row row) async {
+    final tick = await _tick();
+    final session = _session(row);
+    final previous = _anchors[session.id];
+    final elapsed = tick.id == row['clock_id']
+        ? tick.milliseconds - (row['started_tick_ms'] as int)
+        : previous != null
+        ? previous.elapsed + _processClock.elapsedMilliseconds - previous.tick
+        : _clock().millisecondsSinceEpoch -
+              session.startedUtc.millisecondsSinceEpoch;
+    _anchors[session.id] = (
+      elapsed: elapsed,
+      tick: _processClock.elapsedMilliseconds,
+    );
+    return elapsed;
+  }
+
+  Duration elapsedDuration(DurationSession session) {
+    final anchor = _anchors[session.id];
+    final elapsed = anchor == null || (!_useProcessClock && deviceTick == null)
+        ? _clock().millisecondsSinceEpoch -
+              session.startedUtc.millisecondsSinceEpoch
+        : anchor.elapsed + _processClock.elapsedMilliseconds - anchor.tick;
+    return Duration(
+      milliseconds: elapsed < 0 || elapsed > _maxSessionMs ? 0 : elapsed,
+    );
+  }
+
+  Future<void> refreshDurationClock(String id, DurationSession session) async {
+    final row = await _running(id);
+    if (row?['id'] == session.id) await _anchor(row!);
+  }
+
+  Future<void> startDuration(String id, DateTime day) async {
+    final started = await db.transaction(() async {
+      final now = _clock();
+      final date = localDay(now);
+      if (localDay(day) != date || await _running(id) != null) return false;
+      final row = await _trackerRow(id);
+      if (row == null) return false;
+      final tracker = _tracker(row);
+      if (tracker.kind != TrackerKind.duration ||
+          tracker.archived != null ||
+          !tracker.covers(date)) {
+        return false;
+      }
+      final tick = await _tick();
+      await db.customStatement(
+        'INSERT INTO duration_sessions VALUES (?, ?, ?, ?, ?)',
+        [
+          id,
+          newRecordId(),
+          now.millisecondsSinceEpoch,
+          tick.id,
+          tick.milliseconds,
+        ],
+      );
+      return true;
+    });
+    if (started) db.notifyUpdates({const TableUpdate('trackers')});
+  }
+
+  Future<({String? operation, bool capped, bool clockAdjusted})> stopDuration(
+    String id,
+    DurationSession session,
+  ) async {
+    var stopped = false, capped = false, clockAdjusted = false;
+    final operation = await _commit('stopwatch', (_) async {
+      final row = await _running(id);
+      // A stale Stop must never stop a subsequent session.
+      if (row?['id'] != session.id) return [];
+      final tracker = _tracker((await _trackerRow(id))!);
+      final persisted = _session(row!);
+      final elapsed = await _anchor(row);
+      final today = this.today;
+      final changes = <_Change>[];
+      if (elapsed < 0 || elapsed > _maxSessionMs) {
+        clockAdjusted = true;
+      } else {
+        var cursor = persisted.startedUtc;
+        final end = cursor.add(Duration(milliseconds: elapsed));
+        while (cursor.isBefore(end)) {
+          final day = localDay(cursor.toLocal());
+          final midnight = localDay(day, 1).toUtc();
+          final through = midnight.isBefore(end) ? midnight : end;
+          if (day.isAfter(today)) {
+            clockAdjusted = true;
+          } else if (tracker.covers(day)) {
+            final prior = await _one(
+              _Entity.entry,
+              'tracker_id = ? AND day = ?',
+              [Variable(id), Variable(dayKey(day))],
+            );
+            final encoded = prior != null && prior['deleted'] == 0
+                ? prior['value_json'] as String?
+                : null;
+            final minutes = encoded == null ? null : jsonDecode(encoded) as int;
+            final carry = prior?['duration_carry_ms'] as int? ?? 0;
+            final total =
+                (minutes ?? 0) * _minuteMs +
+                carry +
+                through.difference(cursor).inMilliseconds;
+            capped |= total > _dayMs;
+            final bounded = total.clamp(0, _dayMs);
+            final remainder = bounded % _minuteMs;
+            final next = bounded >= _minuteMs ? bounded ~/ _minuteMs : minutes;
+            if (next != minutes || remainder != carry) {
+              changes.add(
+                _Change(_Entity.entry, prior, {
+                  'id': prior?['id'] ?? newRecordId(),
+                  'tracker_id': id,
+                  'day': dayKey(day),
+                  'value_json': next == null ? null : jsonEncode(next),
+                  'deleted': next == null ? 1 : 0,
+                  'duration_carry_ms': remainder,
+                }),
+              );
+            }
+          }
+          cursor = through;
+        }
+      }
+      await db.customStatement('DELETE FROM duration_sessions WHERE id = ?', [
+        session.id,
+      ]);
+      stopped = true;
+      return changes;
+    });
+    if (stopped) {
+      _anchors.remove(session.id);
+      if (operation == null) db.notifyUpdates({const TableUpdate('trackers')});
+    }
+    return (operation: operation, capped: capped, clockAdjusted: clockAdjusted);
+  }
+
   Future<String?> toggle(String id, DateTime day) => _updateEntry(
     id,
     day,
@@ -466,6 +698,9 @@ class TrackerRepository {
             tracker.kind != TrackerKind.limit)) {
       return [];
     }
+    if (tracker.kind == TrackerKind.duration && await _running(id) != null) {
+      throw StateError('Stop the stopwatch before setting the duration.');
+    }
     final prior = await _one(_Entity.entry, 'tracker_id = ? AND day = ?', [
       Variable(id),
       Variable(dayKey(date)),
@@ -486,7 +721,8 @@ class TrackerRepository {
       throw ArgumentError('Invalid tracker value');
     }
     final encoded = value == null ? null : jsonEncode(value);
-    if (value == old) return [];
+    final duration = tracker.kind == TrackerKind.duration;
+    if (value == old && (prior?['duration_carry_ms'] ?? 0) == 0) return [];
     return [
       _Change(_Entity.entry, prior, {
         'id': prior?['id'] ?? newRecordId(),
@@ -494,6 +730,7 @@ class TrackerRepository {
         'day': dayKey(date),
         'value_json': encoded,
         'deleted': encoded == null ? 1 : 0,
+        if (duration && db.schemaVersion >= 17) 'duration_carry_ms': 0,
       }),
     ];
   });
@@ -626,6 +863,7 @@ class TrackerRepository {
           if (entity == _Entity.illness) return [];
           final before = _decodeRow(event.data['before_json']);
           if (entity == _Entity.tracker && before == null) {
+            if (await _running(id) != null) return [];
             final entry = await _one(_Entity.entry, 'tracker_id = ? LIMIT 1', [
               Variable(id),
             ]);
@@ -637,7 +875,12 @@ class TrackerRepository {
             if (entry != null || laterGoal != null) return [];
           }
           changes.add(
-            _Change(entity, current, before ?? {...current, 'deleted': 1}),
+            _Change(entity, current, {
+              ...(before ?? {...current, 'deleted': 1}),
+              if (entity == _Entity.entry &&
+                  current.containsKey('duration_carry_ms'))
+                'duration_carry_ms': before?['duration_carry_ms'] ?? 0,
+            }),
           );
         }
         return changes;

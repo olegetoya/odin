@@ -28,7 +28,7 @@ Today defaults to Activity board, Today's tasks and Today’s trackers. Windows 
 
 Dedicated Tracker and Goal cards fill the workspace in a single column. Tracker cards use the existing 20 px accent icon, title and type, bounded controls and an actions menu. The habit checkbox and flame share the primary row. The weekly meter and optional Best and Total appear below. The Trackers page retains the 86-logical-pixel minimum card height and bounds progress controls on wide screens. Reorder controls appear during Customize. Show archived reveals the archive beneath the active cards. Hide archived collapses it.
 
-Today and Calendar show only Daily or Weekly below habit titles. Tracker value fields use inline placeholders and keep accessible labels. Duration uses one editable HH:MM field with an error-colored outline for rejected input, Rating shows its score in the main row, and both sliders sit below with visible track colors. The Weekly bar uses the same lower area and bottom inset. Limit shows the entered and configured values together and uses the warning color when exceeded.
+Today and Calendar show Daily or Weekly below habit titles. Time and Duration keep their type labels and use a common trailing holder for an unset value, a saved value or elapsed time. The holder has a 116 × 40 logical-pixel outline with a 48-pixel tap target. Duration places Play or Stop in the same square to the left. The title truncates first. Rating shows its score in the main row and its slider sits below. The Weekly bar uses the same lower area and bottom inset. Limit shows the entered and configured values together and uses the warning color when exceeded.
 
 Side-by-side Tasks and Trackers on Windows lay out their five-item baseline previews at the available widths. The taller baseline determines the collapsed row height. The shorter panel fits additional whole rows, including any Calendar date heading, into that height. When the remaining rows all fit, the disclosure disappears. A remaining disclosure shows the real count as N more and sits at the bottom of the panel. Manual expansion can grow the row. Android previews three items. Tasks and Trackers use the same header spacing and minimum height.
 
@@ -42,7 +42,7 @@ On the first Windows launch, center a normal window in the monitor work area. Th
 
 Today Counter keeps the title on one line and uses fixed-width step buttons beside the value. The management menu remains on Trackers. Limit centers the editable value, slash and denominator on one baseline and uses direct controls on both platforms. Clear a value from its field or use Reset in the Rating or Time editor.
 
-Offer Undo for five seconds after task deletion, stopping a series, creating a repeating series, archiving a tracker or explicitly clearing a tracker value. Routine saves use the component's own feedback. Saving errors still appear in a message.
+Offer Undo for five seconds after task deletion, stopping a series, creating a repeating series, archiving a tracker, stopping a stopwatch that changed the record, or explicitly clearing a tracker value. Routine saves use the component's own feedback. Saving errors still appear in a message.
 
 Appearance previews Classic, Round, Outline and Minimal using the current accent. The preference scopes the style to task and habit completion. The Freeze controls on Today and Calendar show the current global state. See the [Task & Tracker Polish reference](references/task-tracker-polish.png).
 
@@ -72,7 +72,11 @@ Linear indicators and tracker sliders use the 4 px progress track token. Active 
 
 ## Time entry
 
-The time dialog presents the editable hour and minute fields alongside the analog dial, side by side where Windows has room and stacked on Android. Keyboard entry updates the dial and dial selection updates the fields. AM/PM follows the time preference. The dialog scrolls above the keyboard and keeps its actions visible. Reset sets the draft to Time unset. Save confirms the draft and Cancel discards it.
+Set time uses the analogue dial on both platforms. On Android the electronic hours and minutes select the active dial without opening a keyboard. On Windows a single masked HH:MM editor shows the active digit and stays synchronized with the dial. Choosing an hour advances to minutes. AM/PM follows the time preference. Task scheduling keeps the existing picker with separate hour and minute fields.
+
+Set duration uses snapping hour and minute wheels on Android and the same masked editor on Windows. The hour wheel stops at 24 and the minute wheel locks to 00 there. Reset leaves an unset draft in either tracker dialog. Save commits the draft, and Cancel restores the original value. An incomplete masked edit identifies the last valid value that Save will keep.
+
+An existing Limit increase opens a nested confirmation using the same AlertDialog style as entity deletion. The current and proposed values sit together above the reason and effective date. Dismissing it restores the tracker editor with its draft intact.
 
 ## Expanded lists and feedback
 

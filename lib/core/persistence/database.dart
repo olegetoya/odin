@@ -296,6 +296,15 @@ class OdinDatabase extends GeneratedDatabase {
          WHERE name = 'pins' AND json_valid(value) AND json_type(value) = 'array'""",
     ],
     ["ALTER TABLE trackers ADD COLUMN archive_gaps TEXT NOT NULL DEFAULT '[]'"],
+    [
+      '''ALTER TABLE tracker_entries ADD COLUMN duration_carry_ms INTEGER
+         NOT NULL DEFAULT 0 CHECK (duration_carry_ms BETWEEN 0 AND 59999)''',
+      '''CREATE TABLE duration_sessions (
+         tracker_id TEXT PRIMARY KEY NOT NULL REFERENCES trackers(id),
+         id TEXT UNIQUE NOT NULL, started_utc_ms INTEGER NOT NULL,
+         clock_id TEXT NOT NULL, started_tick_ms INTEGER NOT NULL
+      )''',
+    ],
   ];
 
   @override

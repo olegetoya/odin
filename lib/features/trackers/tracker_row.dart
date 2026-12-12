@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../app/undo.dart';
+import '../../core/day.dart';
 import 'habit_line.dart';
 import 'tracker.dart';
 import 'tracker_card.dart';
 import 'tracker_repository.dart';
+import 'tracker_time_control.dart';
 import 'tracker_value_input.dart';
 
 typedef TrackerAction = ({String label, VoidCallback run});
@@ -91,6 +93,53 @@ class TrackerRow extends StatelessWidget {
         management: trailing,
         compact: compact || !showHabitStats,
         onTrackersPage: onTrackersPage,
+      );
+    }
+    if (tracker.kind == TrackerKind.time ||
+        tracker.kind == TrackerKind.duration) {
+      final duration = tracker.kind == TrackerKind.duration;
+      final session = data.durationSessions[tracker.id];
+      final primary = TrackerTimeControl(
+        duration: duration,
+        value: value as int?,
+        label: value == null
+            ? (duration ? 'Set duration' : 'Set time')
+            : displayValue,
+        onSave: editable && session == null ? save : null,
+        elapsed: session == null
+            ? null
+            : StopwatchLabel(tracker.id, session, repository),
+      );
+      final holder = day.isBefore(tracker.start) && session == null
+          ? Tooltip(
+              message:
+                  'Starts ${MaterialLocalizations.of(context).formatMediumDate(tracker.start)}',
+              child: primary,
+            )
+          : primary;
+      return TrackerCard(
+        tracker: tracker,
+        onTrackersPage: onTrackersPage,
+        actions: trailing,
+        control: duration
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  DurationQuickAction(
+                    trackerId: tracker.id,
+                    day: day,
+                    repository: repository,
+                    canStart:
+                        editable &&
+                        tracker.archived == null &&
+                        localDay(day) == localDay(today),
+                    session: session,
+                  ),
+                  holder,
+                ],
+              )
+            : holder,
       );
     }
     Widget input(TrackerSnapshot snapshot, {TrackerValueLayout? layout}) =>
@@ -177,9 +226,7 @@ class TrackerRow extends StatelessWidget {
         TrackerKind.numeric => 124.0,
         TrackerKind.counter => _counterWidth,
         TrackerKind.limit => _limitWidth,
-        TrackerKind.time => 103.0,
         TrackerKind.rating => 58.0,
-        TrackerKind.duration => 78.0,
         _ => 148.0,
       };
       // Reserve space for the title, icon and both possible trailing actions.
@@ -190,11 +237,10 @@ class TrackerRow extends StatelessWidget {
         _ => handle == null ? 154.0 : _inlineWithHandle,
       };
       final fits = availableWidth >= width + reserve;
-      final hasProgress =
-          kind == TrackerKind.rating || kind == TrackerKind.duration;
+      final hasProgress = kind == TrackerKind.rating;
       final modal =
           (kind == TrackerKind.counter && onToday && !fits) ||
-          (compact && !hasProgress && kind != TrackerKind.time && !fits);
+          (compact && !hasProgress && !fits);
       Widget openInput() => ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 105),
         child: TextButton(
@@ -251,11 +297,7 @@ class TrackerRow extends StatelessWidget {
           actions: trailing,
           detail: error,
           progress: progress,
-          stacked:
-              !hasProgress &&
-              !kind.checkable &&
-              kind != TrackerKind.time &&
-              !fits,
+          stacked: !hasProgress && !kind.checkable && !fits,
         ),
       );
     }

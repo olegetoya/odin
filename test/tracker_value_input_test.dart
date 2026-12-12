@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,10 +13,11 @@ import 'package:odin/features/trackers/habit_line.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 import 'package:odin/features/trackers/tracker_row.dart';
 import 'package:odin/features/trackers/tracker_value_input.dart';
+import 'package:odin/features/trackers/tracker_time_control.dart';
 
 void main() {
   testWidgets(
-    'Every tracker has quick input and autosaves across Today, Trackers and past Calendar dates',
+    'Every tracker has quick input across Today, Trackers and past Calendar dates',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 760);
@@ -89,7 +92,7 @@ void main() {
 
       expect(find.byType(TrackerValueInput), findsOneWidget);
       await tap(find.byKey(const ValueKey(('trackers', false))));
-      expect(find.byType(TrackerValueInput), findsNWidgets(6));
+      expect(find.byType(TrackerValueInput), findsNWidgets(4));
       final cards = tester.widgetList<TrackerCard>(find.byType(TrackerCard));
       expect(
         cards.map((card) => card.tracker.kind).toSet(),
@@ -156,38 +159,29 @@ void main() {
       await tap(find.byType(NavigationDestination).at(0));
       await tap(find.byKey(const ValueKey(('trackers', false))));
 
-      final duration = inside(TrackerKind.duration, find.byType(Slider));
-      await tap(duration);
-      final approximate = await value(TrackerKind.duration) as int;
-      expect(approximate, inInclusiveRange(600, 840));
+      Finder timeControl({required bool duration}) => find.byWidgetPredicate(
+        (w) => w is TrackerTimeControl && w.duration == duration,
+      );
+      final duration = timeControl(duration: true);
       expect(
-        inside(TrackerKind.duration, find.byType(TextField)),
-        findsOneWidget,
+        find.descendant(of: duration, matching: find.byType(Slider)),
+        findsNothing,
       );
-      await type(TrackerKind.duration, '2:05');
-      expect(await value(TrackerKind.duration), 125);
-      await type(TrackerKind.duration, '24:05');
-      expect(await value(TrackerKind.duration), 125);
-      final rejected = tester.widget<TextField>(
-        inside(TrackerKind.duration, find.byType(TextField)),
-      );
-      expect(rejected.controller!.text, '02:05');
-      expect(rejected.decoration!.focusedBorder, isA<OutlineInputBorder>());
-      await type(TrackerKind.duration, '23:59');
-      expect(await value(TrackerKind.duration), 1439);
-      await type(TrackerKind.duration, '24:00');
-      expect(await value(TrackerKind.duration), 1440);
-      await type(TrackerKind.duration, '24:01');
-      expect(await value(TrackerKind.duration), 1440);
-      expect(rejected.controller!.text, '24:00');
-      await type(TrackerKind.duration, '0:00');
+      await tap(duration);
+      expect(find.byType(TextField).hitTestable(), findsNothing);
+      await tap(find.text('Save'));
       expect(await value(TrackerKind.duration), 0);
-      await type(TrackerKind.duration, '');
+      await tap(duration);
+      await tap(find.text('Reset'));
+      expect(find.text('Duration unset'), findsOneWidget);
+      await tap(find.text('Cancel'));
+      expect(await value(TrackerKind.duration), 0);
+      await tap(duration);
+      await tap(find.text('Reset'));
+      await tap(find.text('Save'));
       expect(await value(TrackerKind.duration), isNull);
       await tap(find.text('Undo'));
       expect(await value(TrackerKind.duration), 0);
-      await type(TrackerKind.duration, '3:05');
-      expect(await value(TrackerKind.duration), 185);
 
       final rating = inside(TrackerKind.rating, find.byType(Slider));
       await tester.ensureVisible(rating);
@@ -204,7 +198,7 @@ void main() {
       await tap(find.text('Undo'));
       expect(await value(TrackerKind.rating), score);
 
-      final timeButton = inside(TrackerKind.time, find.byType(TextButton));
+      final timeButton = timeControl(duration: false);
       final current = (await repo.read()).trackers.singleWhere(
         (t) => t.kind == TrackerKind.time,
       );
@@ -221,61 +215,21 @@ void main() {
       await tap(find.text('Undo'));
       expect(await value(TrackerKind.time), 0);
       await tap(timeButton);
-      final hours = find.byKey(const ValueKey('time-hour-input'));
-      final minutes = find.byKey(const ValueKey('time-minute-input'));
       final dial = find.byKey(const ValueKey('time-clock-dial'));
       expect(dial, findsOneWidget);
-      expect(find.text('Choose time'), findsNothing);
-      await tester.enterText(hours, '1');
-      expect(tester.widget<TextField>(hours).focusNode!.hasFocus, isTrue);
-      expect(tester.widget<TextField>(hours).controller!.text, '01');
-      await tester.enterText(hours, '012');
-      expect(tester.widget<TextField>(hours).controller!.text, '12');
-      await tester.enterText(hours, '3');
-      await tester.enterText(hours, '030');
-      await tester.pump();
-      expect(tester.widget<TextField>(hours).controller!.text, '03');
-      expect(
-        find.textContaining('Hours must be between 00 and 23.'),
-        findsOneWidget,
-      );
-      await tester.enterText(minutes, '5');
-      expect(tester.widget<TextField>(minutes).controller!.text, '05');
-      await tester.enterText(minutes, '6');
-      await tester.enterText(minutes, '060');
-      await tester.pump();
-      expect(tester.widget<TextField>(minutes).controller!.text, '06');
-      expect(
-        find.textContaining('Minutes must be between 00 and 59.'),
-        findsOneWidget,
-      );
-      await tester.enterText(hours, '123');
-      expect(tester.widget<TextField>(hours).controller!.text, '03');
-      expect(await value(TrackerKind.time), 0);
-      await tester.enterText(hours, '23');
-      await tester.enterText(minutes, '59');
-      await tap(find.text('Save'));
-      expect(await value(TrackerKind.time), 1439);
-      await tap(timeButton);
-      expect(tester.widget<TextField>(hours).controller!.text, '23');
-      expect(tester.widget<TextField>(minutes).controller!.text, '59');
-      await tap(hours);
-      await tester.ensureVisible(dial);
+      expect(find.byType(TextField).hitTestable(), findsNothing);
       final radius = tester.getSize(dial).width / 2;
-      await tester.tapAt(tester.getCenter(dial) - Offset(0, radius * .51));
+      final center = tester.getCenter(dial);
+      await tester.tapAt(center + Offset(radius * .79, 0));
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(hours).controller!.text, '12');
-      await tester.tapAt(tester.getCenter(dial) + Offset(radius * .79, 0));
+      final angle = 2 * math.pi * 17 / 60;
+      await tester.tapAt(
+        center + Offset(math.sin(angle), -math.cos(angle)) * (radius * .79),
+      );
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(minutes).controller!.text, '15');
-      await tap(hours);
-      await tester.ensureVisible(dial);
-      await tester.tapAt(tester.getCenter(dial) + Offset(radius * .79, 0));
-      await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(hours).controller!.text, '03');
-      expect(tester.widget<TextField>(minutes).controller!.text, '15');
+      expect(await value(TrackerKind.time), 0);
       await tap(find.text('Save'));
-      expect(await value(TrackerKind.time), 195);
+      expect(await value(TrackerKind.time), 197);
 
       await type(TrackerKind.limit, '1.5');
       await tap(find.byTooltip('Increase limit'));
@@ -307,7 +261,7 @@ void main() {
         find.descendant(of: find.byType(Table), matching: find.text('7')),
       );
       await tap(find.byKey(const ValueKey(('trackers', false))));
-      expect(find.byType(TrackerValueInput), findsNWidgets(6));
+      expect(find.byType(TrackerValueInput), findsNWidgets(4));
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
         '',

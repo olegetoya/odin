@@ -76,11 +76,13 @@ void main() {
       expect((stats.current, stats.best, stats.total), (0, 2, 3));
     });
 
-    test('Weekly goal and XP revisions activate the following Monday across a new year', () async {
+    test('Weekly targets apply from Monday and completion XP from today across a new year', () async {
       final tracker = await create(draft(TrackerKind.weekly, target: 2));
-      now = day(4);
-      await repository.setValue(tracker.id, day(0), true);
-      await repository.setValue(tracker.id, day(2), true);
+      now = day(10);
+      for (final offset in [0, 2, 7, 9]) {
+        await repository.setValue(tracker.id, day(offset), true);
+      }
+      expect((await progress(tracker)).current, 2);
       await repository.edit(
         tracker.id,
         draft(TrackerKind.weekly, target: 3, xp: 20),
@@ -90,33 +92,18 @@ void main() {
         draft(TrackerKind.weekly, target: 4, xp: 30),
       );
       final snapshot = await repository.read();
-      expect(snapshot.goals[tracker.id], hasLength(2));
-      expect(
-        (
-          snapshot.goal(tracker, day(6))?.target,
-          snapshot.goal(tracker, day(6))?.completionXp,
-        ),
-        (2, 10),
-      );
-      expect(
-        (
-          snapshot.goal(tracker, day(7))?.target,
-          snapshot.goal(tracker, day(7))?.completionXp,
-        ),
-        (4, 30),
-      );
+      expect(snapshot.goals[tracker.id], hasLength(3));
+      expect(snapshot.goal(tracker, day(6))?.target, 2);
+      expect(snapshot.goal(tracker, day(7))?.target, 4);
+      expect(snapshot.goal(tracker, day(9))?.completionXp, 10);
+      expect(snapshot.goal(tracker, day(10))?.completionXp, 30);
+      expect((await progress(tracker)).current, 1);
       expect(await repository.undo(superseded!), isTrue);
-      now = day(8);
       await repository.setValue(tracker.id, now, true);
-      var stats = await progress(tracker);
-      expect((stats.current, stats.weekCount, stats.weekTarget), (1, 1, 3));
+      final stats = await progress(tracker);
+      expect((stats.current, stats.weekCount, stats.weekTarget), (2, 3, 3));
       now = day(14);
-      stats = await progress(tracker);
-      expect((stats.current, stats.best, stats.total), (0, 1, 3));
-      await repository.setValue(tracker.id, day(9), true);
-      await repository.setValue(tracker.id, day(10), true);
-      stats = await progress(tracker);
-      expect((stats.current, stats.best, stats.total), (2, 2, 5));
+      expect((await progress(tracker)).current, 2);
     });
 
     test('A partial first week cannot break a weekly streak on an impossible target', () async {
@@ -335,7 +322,8 @@ void main() {
       );
       await repository.edit(tracker.id, draft(TrackerKind.limit, limit: 3));
       final snapshot = await repository.read();
-      expect(snapshot.goal(tracker, now)?.limit, 2);
+      expect(snapshot.goal(tracker, localDay(now, -1))?.limit, 2);
+      expect(snapshot.goal(tracker, now)?.limit, 3);
       expect(snapshot.goal(tracker, localDay(weekStart(now), 7))?.limit, 3);
     });
   });
