@@ -91,7 +91,10 @@ void main() {
       expect(picked, DateTime(2026, 12, 14));
       await tap('Move');
       await tap('Enter date');
-      await tester.enterText(find.byType(TextFormField), '2027-01-03');
+      await tester.enterText(
+        find.byKey(const ValueKey('manual-date-input')),
+        '2027-01-03',
+      );
       await tap('OK');
       expect(picked, DateTime(2027, 1, 3));
     },

@@ -163,6 +163,7 @@ class PinnedStatistics extends StatefulWidget {
     required this.now,
     required this.editing,
     required this.openDay,
+    this.openTrackerDay,
     this.draft,
     this.onRearrange,
     super.key,
@@ -174,6 +175,7 @@ class PinnedStatistics extends StatefulWidget {
   final List<ChartPin>? draft;
   final void Function(List<ChartPin> next, Set<String> initialIds)? onRearrange;
   final ValueChanged<DateTime> openDay;
+  final ValueChanged<DateTime>? openTrackerDay;
 
   @override
   State<PinnedStatistics> createState() => _PinnedStatisticsState();
@@ -310,6 +312,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
         placementRange: pin.range,
         actions: actions,
         openDay: widget.openDay,
+        openTrackerDay: widget.openTrackerDay,
       );
     }
     final title =

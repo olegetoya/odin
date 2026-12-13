@@ -29,6 +29,7 @@ class TrackerRow extends StatelessWidget {
     this.onTrackersPage = false,
     this.onToday = false,
     this.cardWidth,
+    this.valueOnly = false,
     super.key,
   });
 
@@ -43,6 +44,7 @@ class TrackerRow extends StatelessWidget {
   final bool onTrackersPage;
   final bool onToday;
   final double? cardWidth;
+  final bool valueOnly;
 
   static const _counterWidth = 154.0;
   static const _limitWidth = 196.0;
@@ -84,6 +86,18 @@ class TrackerRow extends StatelessWidget {
             ],
           );
     if (tracker.kind.habit) {
+      if (valueOnly) {
+        final date = MaterialLocalizations.of(context).formatFullDate(day);
+        return habitCheckbox(
+          context,
+          tracker,
+          day,
+          today,
+          data,
+          repository,
+          semanticLabel: 'Complete ${tracker.title}, $date',
+        );
+      }
       return HabitLine(
         tracker: tracker,
         day: day,
@@ -98,18 +112,20 @@ class TrackerRow extends StatelessWidget {
     if (tracker.kind == TrackerKind.time ||
         tracker.kind == TrackerKind.duration) {
       final duration = tracker.kind == TrackerKind.duration;
-      final session = data.durationSessions[tracker.id];
+      final running = data.durationSessions[tracker.id];
+      final session = localDay(day) == localDay(today) ? running : null;
       final primary = TrackerTimeControl(
         duration: duration,
         value: value as int?,
         label: value == null
             ? (duration ? 'Set duration' : 'Set time')
             : displayValue,
-        onSave: editable && session == null ? save : null,
+        onSave: editable && running == null ? save : null,
         elapsed: session == null
             ? null
             : StopwatchLabel(tracker.id, session, repository),
       );
+      if (valueOnly) return primary;
       final holder = day.isBefore(tracker.start) && session == null
           ? Tooltip(
               message:
@@ -165,6 +181,58 @@ class TrackerRow extends StatelessWidget {
             () => repository.increment(tracker.id, day, delta),
           ),
         );
+    Widget openInput() => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 105),
+      child: TextButton(
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          foregroundColor: overLimit ? warningColor : null,
+        ),
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(tracker.title),
+            scrollable: true,
+            content: SizedBox(
+              width: 290,
+              child: StreamBuilder(
+                stream: repository.watch(),
+                initialData: data,
+                builder: (context, snapshot) => input(snapshot.data ?? data),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
+            ],
+          ),
+        ),
+        child: Text(
+          value == null && limit == null ? 'Set value' : displayValue,
+          semanticsLabel: overLimit ? '$displayValue, over limit' : null,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+    if (valueOnly) {
+      final minimum = switch (tracker.kind) {
+        TrackerKind.counter || TrackerKind.limit => minimumStepperWidth(
+          context,
+          tracker,
+          value as num?,
+          limit,
+        ),
+        TrackerKind.numeric => 124.0,
+        TrackerKind.rating => 120.0,
+        _ => 48.0,
+      };
+      return cardWidth != null && cardWidth! < minimum
+          ? openInput()
+          : input(data);
+    }
     if (!editable) {
       return TrackerCard(
         tracker: tracker,
@@ -251,42 +319,6 @@ class TrackerRow extends StatelessWidget {
       final modal =
           (kind == TrackerKind.counter && onToday && !fits) ||
           (compact && !hasProgress && !fits);
-      Widget openInput() => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 105),
-        child: TextButton(
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            foregroundColor: overLimit ? warningColor : null,
-          ),
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Text(tracker.title),
-              scrollable: true,
-              content: SizedBox(
-                width: 290,
-                child: StreamBuilder(
-                  stream: repository.watch(),
-                  initialData: data,
-                  builder: (context, snapshot) => input(snapshot.data ?? data),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Done'),
-                ),
-              ],
-            ),
-          ),
-          child: Text(
-            value == null && limit == null ? 'Set value' : displayValue,
-            semanticsLabel: overLimit ? '$displayValue, over limit' : null,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      );
       if (modal) {
         return TrackerCard(
           tracker: tracker,

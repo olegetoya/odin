@@ -166,23 +166,16 @@ void main() {
 
       await tap(tester, find.widgetWithText(ListTile, 'Calendar'));
       final month = find.byKey(const ValueKey('Calendar month'));
-      final day = find.byKey(const ValueKey('Calendar day summary'));
-      expect(tester.getRect(month).right, lessThan(tester.getRect(day).left));
-      expect(tester.getRect(month).top, tester.getRect(day).top);
-      expect(tester.getSize(month).height, tester.getSize(day).height);
+      expect(find.text('Day overview'), findsNothing);
+      expect(
+        tester.getRect(month).bottom,
+        lessThan(tester.getRect(find.text('Tasks')).top),
+      );
       final table = find.descendant(of: month, matching: find.byType(Table));
       expect(tester.getSize(table).width, 392);
-      await tap(tester, find.byKey(const ValueKey(('trackers', false))));
-      expect(find.text('Daily'), findsOneWidget);
-      expect(find.text('Measurement'), findsNothing);
       await tester.binding.setSurfaceSize(const Size(1600, 900));
       await tester.pumpAndSettle();
       expect(tester.getSize(table).width, 392);
-      expect(tester.getSize(day).width, 230);
-      await tester.binding.setSurfaceSize(const Size(2200, 900));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(table).width, 392);
-      expect(tester.getSize(day).width, 230);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),

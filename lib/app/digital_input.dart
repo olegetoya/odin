@@ -1,7 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show TextEditingController;
+import 'package:material_ui/material_ui.dart';
+
+const digitalInputStyle = TextStyle(
+  fontSize: 28,
+  fontFeatures: [FontFeature.tabularFigures()],
+  letterSpacing: 4,
+);
 
 String twoDigits(int value) => value.toString().padLeft(2, '0');
 
@@ -20,7 +26,7 @@ class HourMinuteInput extends TextInputFormatter {
 
   final HourMinuteRange range;
   final void Function(int? minutes, {required bool rejected}) onEdit;
-  static const blank = '–';
+  static const blank = FixedDigitInput.blank;
   static const empty = '––:––';
   static const _positions = [0, 1, 3, 4];
   static final _paste = RegExp(r'^\d\d:?\d\d$');
@@ -37,17 +43,7 @@ class HourMinuteInput extends TextInputFormatter {
     final text = next.text;
     if (text == oldText && old.selection == next.selection) return next;
     final selection = old.selection;
-    final caret = next.selection.extentOffset;
-    final edit =
-        DigitalInput._matches(
-          oldText,
-          text,
-          selection.start,
-          selection.end,
-          caret,
-        )
-        ? (start: selection.start, end: selection.end, insertEnd: caret)
-        : DigitalInput._difference(oldText, text, selection, caret);
+    final edit = FixedDigitInput.edit(old, next);
     final inserted = text.substring(edit.start, edit.insertEnd);
     TextEditingValue reject() {
       onEdit(null, rejected: true);
@@ -336,6 +332,150 @@ class DigitalInput extends TextInputFormatter {
       start: start,
       end: old.length - suffix,
       insertEnd: next.length - suffix,
+    );
+  }
+}
+
+class DigitHighlight extends TextEditingController {
+  DigitHighlight(this.isDigit);
+
+  final bool Function(int) isDigit;
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final offset = selection.extentOffset;
+    if (!selection.isCollapsed ||
+        offset < 0 ||
+        offset >= text.length ||
+        !isDigit(offset)) {
+      return TextSpan(text: text, style: style);
+    }
+    final accent = Theme.of(context).colorScheme.primary;
+    return TextSpan(
+      style: style,
+      children: [
+        TextSpan(text: text.substring(0, offset)),
+        TextSpan(
+          text: text[offset],
+          style: TextStyle(
+            color: accent,
+            decoration: TextDecoration.underline,
+            decorationColor: accent,
+          ),
+        ),
+        TextSpan(text: text.substring(offset + 1)),
+      ],
+    );
+  }
+}
+
+/// Fixed-width numeric input with separators that cannot be overwritten.
+class FixedDigitInput extends TextInputFormatter {
+  FixedDigitInput(this.mask, this.acceptsPaste)
+    : positions = [
+        for (var i = 0; i < mask.length; i++)
+          if (_slot.hasMatch(mask[i])) i,
+      ];
+
+  static const blank = '–';
+  static final _slot = RegExp(r'[A-Z]');
+  static final _digits = RegExp(r'^[0-9]+$');
+  final String mask;
+  final List<int> positions;
+  final bool Function(String) acceptsPaste;
+
+  static ({int start, int end, int insertEnd}) edit(
+    TextEditingValue old,
+    TextEditingValue next,
+  ) {
+    final selection = old.selection;
+    final caret = next.selection.extentOffset;
+    return DigitalInput._matches(
+          old.text,
+          next.text,
+          selection.start,
+          selection.end,
+          caret,
+        )
+        ? (start: selection.start, end: selection.end, insertEnd: caret)
+        : DigitalInput._difference(old.text, next.text, selection, caret);
+  }
+
+  String? _paste(String text) {
+    if (text.length == positions.length && _digits.hasMatch(text)) {
+      final result = mask.split('');
+      for (final (i, position) in positions.indexed) {
+        result[position] = text[i];
+      }
+      return result.join();
+    }
+    if (text.length == mask.length &&
+        Iterable<int>.generate(mask.length).every(
+          (i) => positions.contains(i)
+              ? _digits.hasMatch(text[i])
+              : text[i] == mask[i],
+        )) {
+      return text;
+    }
+    return null;
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue old,
+    TextEditingValue next,
+  ) {
+    if (!next.composing.isCollapsed) return old;
+    final change = edit(old, next);
+    final inserted = next.text.substring(change.start, change.insertEnd);
+    // Some input clients replace the field without reporting the selected range.
+    if (inserted.contains(RegExp(r'[^0-9]')) &&
+        next.text.length == mask.length) {
+      final pasted = _paste(next.text);
+      return pasted != null && acceptsPaste(pasted)
+          ? next.copyWith(composing: TextRange.empty)
+          : old;
+    }
+    if (inserted.length >= positions.length) {
+      final pasted = _paste(inserted);
+      if (pasted == null || !acceptsPaste(pasted)) return old;
+      return TextEditingValue(
+        text: pasted,
+        selection: TextSelection.collapsed(offset: mask.length),
+      );
+    }
+    if (inserted.isNotEmpty && !_digits.hasMatch(inserted)) return old;
+    final characters = old.text.split('');
+    var index = positions.where((position) => position < change.start).length;
+    if (index + inserted.length > positions.length) return old;
+    for (final position in positions) {
+      if (position >= change.start && position < change.end) {
+        characters[position] = blank;
+      }
+    }
+    if (inserted.isEmpty &&
+        old.selection.isCollapsed &&
+        change.start < change.end &&
+        !positions.contains(change.start)) {
+      final backspace = old.selection.extentOffset > change.start;
+      final target = backspace ? index - 1 : index;
+      if (target >= 0 && target < positions.length) {
+        characters[positions[target]] = blank;
+        index = target;
+      }
+    }
+    for (final digit in inserted.split('')) {
+      characters[positions[index++]] = digit;
+    }
+    return TextEditingValue(
+      text: characters.join(),
+      selection: TextSelection.collapsed(
+        offset: index == positions.length ? mask.length : positions[index],
+      ),
     );
   }
 }

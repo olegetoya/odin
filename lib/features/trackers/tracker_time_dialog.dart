@@ -25,7 +25,7 @@ class _TrackerTimeDialog extends StatefulWidget {
 }
 
 class _TrackerTimeDialogState extends State<_TrackerTimeDialog> {
-  final _editor = _DigitHighlight();
+  final _editor = DigitHighlight((offset) => offset != 2);
   final _focus = FocusNode();
   late final _local = MaterialLocalizations.of(context);
   late final _range = widget.duration
@@ -233,11 +233,7 @@ class _TrackerTimeDialogState extends State<_TrackerTimeDialog> {
           selectAllOnFocus: false,
           keyboardType: TextInputType.datetime,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 28,
-            fontFeatures: [FontFeature.tabularFigures()],
-            letterSpacing: 4,
-          ),
+          style: digitalInputStyle,
           decoration: InputDecoration(
             labelText: widget.duration ? 'Hours and minutes' : 'Time',
             errorMaxLines: 3,
@@ -388,39 +384,6 @@ class _TrackerTimeDialogState extends State<_TrackerTimeDialog> {
       ),
     ),
   );
-}
-
-class _DigitHighlight extends TextEditingController {
-  @override
-  TextSpan buildTextSpan({
-    required BuildContext context,
-    TextStyle? style,
-    required bool withComposing,
-  }) {
-    final offset = selection.extentOffset;
-    if (!selection.isCollapsed ||
-        offset < 0 ||
-        offset >= text.length ||
-        offset == 2) {
-      return TextSpan(text: text, style: style);
-    }
-    final accent = Theme.of(context).colorScheme.primary;
-    return TextSpan(
-      style: style,
-      children: [
-        TextSpan(text: text.substring(0, offset)),
-        TextSpan(
-          text: text[offset],
-          style: TextStyle(
-            color: accent,
-            decoration: TextDecoration.underline,
-            decorationColor: accent,
-          ),
-        ),
-        TextSpan(text: text.substring(offset + 1)),
-      ],
-    );
-  }
 }
 
 class _DurationWheels extends StatefulWidget {

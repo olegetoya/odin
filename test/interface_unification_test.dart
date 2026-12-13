@@ -123,11 +123,8 @@ void main() {
       await start();
       final size = tester.getSize(date);
       expect(find.byTooltip('Month actions'), findsNothing);
-      final series = find.byTooltip('Repeating tasks');
-      await tap(tester, series);
-      expect(find.text('Future series'), findsOneWidget);
-      expect(find.byTooltip('Manage Future series'), findsOneWidget);
-      await tap(tester, find.text('Close'));
+      expect(find.byTooltip('Repeating tasks'), findsNothing);
+      expect(find.byTooltip('Day actions'), findsOneWidget);
       await tap(tester, find.byTooltip('Customize Calendar'));
       await tap(tester, find.byTooltip('Customize Month'));
       await tap(tester, find.text('Hide panel'));
@@ -155,7 +152,7 @@ void main() {
       await tap(tester, find.text('Hide panel'));
       await tap(tester, find.text('Done'));
       await start();
-      expect(month, findsNothing);
+      expect(month, findsOneWidget);
       await tap(tester, find.byTooltip('Customize Calendar'));
       await tap(tester, find.text('Reset to default'));
       await tap(tester, find.text('Done'));

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/settings/settings_section.dart';
+import '../core/day.dart';
 
 enum OdinDateFormat {
   dots('DD.MM.YYYY', 'dd.MM.yyyy'),
@@ -91,4 +92,27 @@ class DateTimeSettings extends StatelessWidget {
       ),
     ),
   ]);
+}
+
+String formatDateSpan(MaterialLocalizations localization, DateSpan span) {
+  final (start, end) = (span.start, span.end);
+  final last = localization.formatCompactDate(end);
+  if (start == end) return last;
+  final first = localization.formatCompactDate(start);
+  if (start.year != end.year || localization is! OdinDateLocalizations) {
+    return '$first\u2013$last';
+  }
+  final sameMonth = start.month == end.month;
+  final (left, right) = switch (localization.format) {
+    OdinDateFormat.dots => (sameMonth ? 'dd' : 'dd.MM', 'dd.MM.yyyy'),
+    OdinDateFormat.dayFirst => (sameMonth ? 'dd' : 'dd/MM', 'dd/MM/yyyy'),
+    OdinDateFormat.monthFirst => (
+      'MM/dd',
+      sameMonth ? 'dd/yyyy' : 'MM/dd/yyyy',
+    ),
+    OdinDateFormat.iso => ('yyyy-MM-dd', sameMonth ? 'dd' : 'MM-dd'),
+    OdinDateFormat.monthName => (sameMonth ? 'dd' : 'dd MMM', 'dd MMM yyyy'),
+  };
+  return '${DateFormat(left, 'en_US').format(start)}\u2013'
+      '${DateFormat(right, 'en_US').format(end)}';
 }

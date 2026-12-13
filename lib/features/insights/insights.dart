@@ -48,11 +48,13 @@ class InsightsPage extends StatefulWidget {
     this.openDay,
     this.db, {
     this.frame,
+    this.openTrackerDay,
     super.key,
   });
   final ReviewFacts facts;
   final DateTime today;
   final ValueChanged<DateTime> openDay;
+  final ValueChanged<DateTime>? openTrackerDay;
   final OdinDatabase db;
   final PageFrame? frame;
 
@@ -1141,6 +1143,7 @@ class _InsightsPageState extends State<InsightsPage> {
             followsPage: placement.followPage,
             actions: menu,
             openDay: widget.openDay,
+            openTrackerDay: widget.openTrackerDay,
           );
     return (
       child: card,
@@ -1529,7 +1532,9 @@ class _InsightsPageState extends State<InsightsPage> {
         PagedActivityBoard(
           stats,
           boardSpan,
-          widget.openDay,
+          selected == _Heat.tracker
+              ? widget.openTrackerDay ?? widget.openDay
+              : widget.openDay,
           (date) => _cell(selected, date, maxCount, boardSpan),
           '· Future   — No plan   ◦ No data   F Frozen\n'
           '$scale · Hold a cell for details',

@@ -30,6 +30,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
     this.placementRange,
     this.followsPage = false,
     this.openDay,
+    this.openTrackerDay,
     super.key,
   });
 
@@ -42,7 +43,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
   final bool followsPage;
   final Widget? actions;
   final Color? previewOutline;
-  final ValueChanged<DateTime>? openDay;
+  final ValueChanged<DateTime>? openDay, openTrackerDay;
 
   @override
   Widget build(BuildContext context) => definition.view.trend
@@ -174,7 +175,12 @@ class AnalyticsWidgetCard extends StatelessWidget {
             ? format
             : null,
       ),
-      WidgetView.board => WidgetHeatmap(stats, source, range, openDay: openDay),
+      WidgetView.board => WidgetHeatmap(
+        stats,
+        source,
+        range,
+        openDay: source.tracker == null ? openDay : openTrackerDay ?? openDay,
+      ),
       WidgetView.distribution => _distribution(
         stats.tracker(source.tracker!, range),
         source.tracker!.unit.label,

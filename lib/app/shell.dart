@@ -75,7 +75,8 @@ class OdinApp extends StatefulWidget {
 class _OdinAppState extends State<OdinApp> {
   int page = 0;
   int settingsReturnPage = 0;
-  late DateTime selected = localDay(widget.today);
+  final calendarSelection = CalendarSelection();
+  DateTime? trackerDay;
   late OdinAppearance appearance = OdinAppearance.fromPreferences(
     widget.preferences,
   );
@@ -205,22 +206,30 @@ class _OdinAppState extends State<OdinApp> {
       settingsReturnPage = page;
     }
     if (page != destination) dismissPageUndo(messages.currentState);
-    if (day != null) {
-      selected = localDay(day);
-    } else if (page != destination && (page == 1 || destination == 1)) {
-      selected = localDay(widget.today);
+    if (destination == 1 && day != null) calendarSelection.openDay(day);
+    if (destination == 2) {
+      if (day != null) {
+        final date = localDay(day);
+        trackerDay = date.isBefore(localDay(widget.today)) ? date : null;
+      } else if (page != 2 &&
+          !(page == _settingsPage && settingsReturnPage == 2)) {
+        trackerDay = null;
+      }
     }
     page = destination;
   });
 
   void openDay(DateTime day) => navigate(1, day: day);
 
+  void openTrackerDay(DateTime day) =>
+      navigate(day.isAfter(localDay(widget.today)) ? 1 : 2, day: day);
+
   @override
   void didUpdateWidget(OdinApp oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (localDay(widget.today) != localDay(oldWidget.today)) {
       reviewData = workspace.observe(widget.today);
-      if (page != 1) selected = localDay(widget.today);
+      calendarSelection.dayChanged(localDay(oldWidget.today));
     }
   }
 
@@ -517,14 +526,14 @@ class _OdinAppState extends State<OdinApp> {
           workspace,
           actions,
           openDay,
+          openTrackerDay: openTrackerDay,
           frame: frame,
         );
       case 1:
         return CalendarPage(
-          selected,
+          calendarSelection,
           widget.today,
           facts,
-          openDay,
           actions,
           workspace,
           frame: frame,
@@ -534,7 +543,8 @@ class _OdinAppState extends State<OdinApp> {
           today,
           trackerData,
           widget.trackers,
-          openDay,
+          selectedDay: trackerDay,
+          onDayChanged: (day) => setState(() => trackerDay = day),
           frame: frame,
         );
       case _statisticsPage:
@@ -543,6 +553,7 @@ class _OdinAppState extends State<OdinApp> {
           widget.today,
           openDay,
           widget.tasks.db,
+          openTrackerDay: openTrackerDay,
           frame: frame,
         );
       default:

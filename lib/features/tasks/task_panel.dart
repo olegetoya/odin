@@ -1,6 +1,8 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/completion_checkbox.dart';
+import '../../app/date_time.dart';
 
 import '../../app/layout.dart';
 import '../../app/panel_preview.dart';
@@ -40,17 +42,15 @@ class TaskPanel extends StatefulWidget {
     this.preview = false,
     this.title = 'Tasks',
     this.plan,
-    this.range,
+    this.agenda,
     this.openDay,
-    this.manageRepeatingTasks = false,
     super.key,
   });
 
   final bool preview;
-  final bool manageRepeatingTasks;
   final String title;
   final TaskPlan? plan;
-  final DateSpan? range;
+  final DateSpan? agenda;
   final ValueChanged<DateTime>? openDay;
 
   final DateTime day;
@@ -63,7 +63,8 @@ class TaskPanel extends StatefulWidget {
 
 class _TaskPanelState extends State<TaskPanel> {
   bool expanded = false;
-  int pageSize = 50;
+  static const _daysPerPage = 7;
+  int visibleDays = _daysPerPage;
 
   TaskRepository get repo => widget.actions.repository;
   DateTime get day => widget.day;
@@ -73,42 +74,19 @@ class _TaskPanelState extends State<TaskPanel> {
     repo,
     day,
     task: task,
-    range: task == null ? widget.range : null,
+    range: task == null && widget.agenda?.start != widget.agenda?.end
+        ? widget.agenda
+        : null,
   );
 
   @override
   Widget build(BuildContext context) {
-    final grouped = <DateTime, List<Task>>{};
-    final range = widget.range;
-    if (range != null) {
-      for (final task in widget.items) {
-        (grouped[task.day] ??= []).add(task);
-      }
-    }
-    final dates = grouped.keys.toList()..sort();
-    final items = range == null
-        ? displayTasks(widget.items)
-        : [for (final date in dates) ...displayTasks(grouped[date]!)];
+    if (widget.agenda case final span?) return _agenda(span);
+    final items = displayTasks(widget.items);
     final complete = items.where((task) => task.done).length;
     final limit = OdinLayout.todayLimit;
     if (items.length <= limit) expanded = false;
-    final rows = [
-      for (final (index, task) in items.indexed)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (range != null &&
-                (index == 0 || items[index - 1].day != task.day))
-              TextButton(
-                onPressed: () => widget.openDay?.call(task.day),
-                child: Text(
-                  MaterialLocalizations.of(context).formatFullDate(task.day),
-                ),
-              ),
-            _row(task),
-          ],
-        ),
-    ];
+    final rows = [for (final task in items) _row(task)];
     const empty = Text('No tasks planned.');
     return Panel(
       widget.title,
@@ -126,38 +104,131 @@ class _TaskPanelState extends State<TaskPanel> {
               rows: rows,
               empty: empty,
               expanded: expanded,
-              expandedRows: range == null ? null : pageSize,
-              toggle: () => setState(() {
-                expanded = !expanded;
-                pageSize = 50;
-              }),
-              morePage: DisclosureButton(
-                'Show more tasks',
-                false,
-                () => setState(() => pageSize += 50),
-              ),
+              toggle: () => setState(() => expanded = !expanded),
             ),
-      detail: range != null && range.start.isAfter(repo.today)
-          ? '${items.length} planned'
-          : '$complete / ${items.length}',
+      detail: '$complete / ${items.length}',
       inlineDetail: true,
       minimumHeaderHeight: 48,
       trailingTitleAction: true,
-      titleAction:
-          widget.manageRepeatingTasks &&
-              (widget.plan?.series.isNotEmpty ?? false)
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Repeating tasks',
-                  onPressed: () => showRepeatingTasks(context, repo),
-                  icon: const Icon(Icons.repeat),
+      titleAction: AddTaskButton(saveTask),
+    );
+  }
+
+  Widget _agenda(DateSpan span) {
+    final l = MaterialLocalizations.of(context);
+    final format = l.formatCompactDate;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final weekday = DateFormat.E(locale);
+    final fullWeekday = DateFormat.EEEE(locale);
+    final long = span.end.isAfter(localDay(span.start, _daysPerPage - 1));
+    final groups = widget.plan!.agenda(span).take(visibleDays + 1).toList();
+    final more = long && groups.length > visibleDays;
+    if (!more && groups.length < visibleDays) {
+      visibleDays =
+          ((groups.length + _daysPerPage - 1) ~/ _daysPerPage).clamp(
+            1,
+            visibleDays ~/ _daysPerPage,
+          ) *
+          _daysPerPage;
+    }
+    final shown = groups.take(visibleDays);
+    final crossMonth =
+        span.start.year != span.end.year || span.start.month != span.end.month;
+    final rows = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (groups.isEmpty) const Text('No tasks planned.'),
+        for (final (index, group) in shown.indexed) ...[
+          if (index != 0) const Divider(height: 1),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: crossMonth ? 94 : 56,
+                child: Tooltip(
+                  message: l.formatFullDate(group.day),
+                  excludeFromSemantics: true,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 4,
+                      ),
+                      minimumSize: const Size(44, 44),
+                    ),
+                    onPressed: () => widget.openDay?.call(group.day),
+                    child: Semantics(
+                      label:
+                          '${fullWeekday.format(group.day)}, ${l.formatFullDate(group.day)}',
+                      excludeSemantics: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            crossMonth
+                                ? format(group.day)
+                                : l.formatDecimal(group.day.day),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: crossMonth ? null : 20,
+                              fontWeight: FontWeight.w700,
+                              color: group.day == repo.today
+                                  ? null
+                                  : context.odin.text,
+                            ),
+                          ),
+                          Text(
+                            group.day == repo.today
+                                ? 'Today'
+                                : weekday.format(group.day),
+                            style: TextStyle(color: context.odin.secondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                AddTaskButton(saveTask),
-              ],
-            )
-          : AddTaskButton(saveTask),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final task in displayTasks(group.tasks)) _row(task),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+    final canCollapse = visibleDays > _daysPerPage;
+    return Panel(
+      widget.title,
+      !more && !canCollapse
+          ? rows
+          : StickyDisclosure(
+              body: rows,
+              collapse: () => setState(() => visibleDays = _daysPerPage),
+              footer: (collapse) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (more)
+                    DisclosureButton(
+                      'Show more',
+                      false,
+                      () => setState(() => visibleDays += _daysPerPage),
+                    ),
+                  if (canCollapse)
+                    DisclosureButton('Show less', true, collapse),
+                ],
+              ),
+            ),
+      detail: formatDateSpan(l, span),
+      inlineDetail: true,
+      minimumHeaderHeight: 48,
+      trailingTitleAction: true,
+      titleAction: AddTaskButton(saveTask),
     );
   }
 
@@ -191,27 +262,7 @@ class _TaskPanelState extends State<TaskPanel> {
       }
       return;
     }
-    final scope = await showDialog<DateTime>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: Text(deleting ? 'Delete repeating task' : 'Edit repeating task'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, DateTime(0)),
-            child: const Text('This task only'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, task.day),
-            child: const Text('This and following tasks'),
-          ),
-          if (repo.today != task.day)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, repo.today),
-              child: const Text('All upcoming tasks in the series'),
-            ),
-        ],
-      ),
-    );
+    final scope = await _pickScope(task.day, deleting: deleting);
     if (!mounted || scope == null) return;
     if (scope.year == 0) {
       if (deleting) {
@@ -236,6 +287,66 @@ class _TaskPanelState extends State<TaskPanel> {
     }
   }
 
+  Future<DateTime?> _pickScope(DateTime occurrence, {required bool deleting}) {
+    final today = repo.today;
+    final isToday = occurrence == today;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final date =
+        (occurrence.year == today.year
+                ? DateFormat.MMMd(locale)
+                : DateFormat.yMMMd(locale))
+            .format(occurrence);
+    final options = [
+      ('This task only', isToday ? 'Only today' : 'Only on $date', DateTime(0)),
+      (
+        'This and following tasks',
+        isToday ? 'From today onwards' : 'From $date onwards',
+        occurrence,
+      ),
+      if (!isToday) ('All upcoming tasks', 'From today onwards', today),
+    ];
+    return showDialog<DateTime>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: odinEditorShape,
+        insetPadding: odinEditorInsets,
+        scrollable: true,
+        title: Text(deleting ? 'Delete repeating task' : 'Edit repeating task'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (i, (title, subtitle, effective))
+                  in options.indexed) ...[
+                if (i != 0) const Divider(height: 1),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  minVerticalPadding: 12,
+                  title: Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    subtitle,
+                    style: TextStyle(color: context.odin.secondary),
+                  ),
+                  onTap: () => Navigator.pop(context, effective),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<ScheduleConflict> _conflicts(Task task) {
     final plan = widget.plan;
     if (plan == null || task.startMinute == null || task.legacyTransferred) {
@@ -254,6 +365,7 @@ class _TaskPanelState extends State<TaskPanel> {
       key: ValueKey(task.id),
       contentPadding: EdgeInsets.zero,
       minLeadingWidth: 0,
+      minTileHeight: widget.agenda != null ? 48 : null,
       horizontalTitleGap: 4,
       leading: CompletionCheckbox(
         semanticLabel: 'Complete ${task.title}',

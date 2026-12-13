@@ -30,6 +30,7 @@ class TodayPage extends StatefulWidget {
     this.actions,
     this.openDay, {
     this.frame,
+    this.openTrackerDay,
     super.key,
   });
   final DateTime now;
@@ -37,6 +38,7 @@ class TodayPage extends StatefulWidget {
   final ReviewWorkspace workspace;
   final TaskActions actions;
   final ValueChanged<DateTime> openDay;
+  final ValueChanged<DateTime>? openTrackerDay;
 
   final PageFrame? frame;
 
@@ -312,6 +314,7 @@ class _TodayPageState extends State<TodayPage> {
             initialPinIds ??= ids;
           }),
           openDay: openDay,
+          openTrackerDay: widget.openTrackerDay,
         ),
       ],
     );

@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/date_time.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
-import 'package:odin/features/calendar/calendar_overview.dart';
 import 'package:odin/features/insights/statistics.dart';
 import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/reviews/review_workspace.dart';
@@ -31,19 +30,19 @@ void main() {
         final starts = [dec(1), DateTime(2026, 11), DateTime(2025, 12, 31)];
         expect([
           for (final start in starts)
-            formatCalendarRange(localization, (start: start, end: dec(7))),
+            formatDateSpan(localization, (start: start, end: dec(7))),
         ], expected[format.index]);
         expect(
-          formatCalendarRange(localization, (start: dec(7), end: dec(7))),
+          formatDateSpan(localization, (start: dec(7), end: dec(7))),
           localization.formatCompactDate(dec(7)),
         );
       }
     },
   );
 
-  testWidgets(
-    'Period uses weighted task totals and elapsed daily obligations',
-    (tester) async {
+  test(
+    'Statistics retains weighted task totals and elapsed daily obligations',
+    () async {
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       var now = dec(5);
@@ -85,46 +84,11 @@ void main() {
         }
       }
       final stats = Statistics(await workspace.read(), now);
-      Future<void> period(int start, int end) => tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: const [OdinDateDelegate(OdinDateFormat.dots)],
-          home: Scaffold(
-            body: CalendarPeriodOverview(
-              stats,
-              (start: dec(start), end: dec(end)),
-              onClear: () {},
-              compact: true,
-            ),
-          ),
-        ),
-      );
-
-      await period(5, 6);
-      expect(find.text('0 perfect days'), findsOneWidget);
-      expect(find.text('83%'), findsOneWidget);
-      expect(find.text('10 / 12 tasks completed'), findsOneWidget);
-      expect(find.text('2 / 3'), findsOneWidget);
-      expect(
-        tester
-            .widgetList<LinearProgressIndicator>(
-              find.byType(LinearProgressIndicator),
-            )
-            .map((bar) => bar.value),
-        [10 / 12, 2 / 3],
-      );
-      await period(5, 9);
-      expect(find.text('3 of 5 days elapsed'), findsOneWidget);
-      expect(find.text('10 / 12 tasks completed'), findsOneWidget);
-      expect(find.text('2 / 5'), findsOneWidget);
-      await period(8, 9);
-      expect(find.text('Upcoming period'), findsOneWidget);
-      expect(find.text('5 tasks planned'), findsOneWidget);
-      expect(find.text('N/A'), findsNWidgets(2));
-      expect(find.byType(LinearProgressIndicator), findsNothing);
-      await period(1, 2);
-      expect(find.text('0 / 0 tasks completed'), findsOneWidget);
-      expect(find.text('N/A'), findsNWidgets(2));
-      expect(tester.takeException(), isNull);
+      final totals = stats.totals((start: dec(5), end: dec(9)));
+      expect(totals.tasks, (completed: 10, planned: 12));
+      expect((totals.dailyDone, totals.dailyDue), (2, 5));
+      final short = stats.totals((start: dec(5), end: dec(6)));
+      expect((short.dailyDone, short.dailyDue), (2, 3));
     },
   );
 
@@ -173,32 +137,17 @@ void main() {
       expect(icon(11, Icons.ac_unit), findsNothing);
       expect(icon(11, Icons.circle), findsOneWidget);
       await select(11);
-      expect(find.text('Upcoming'), findsOneWidget);
-      final freeze = find.byTooltip('End Streak Freeze');
-      expect(find.text('Frozen'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('Calendar month')),
-          matching: freeze,
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(ValueKey(('Calendar trackers', dec(11)))),
-          matching: freeze,
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Future task'), findsOneWidget);
+      expect(find.byTooltip('End Streak Freeze'), findsNothing);
       await tester.tap(find.byTooltip('Day actions'));
       await tester.pumpAndSettle();
+      expect(find.text('Weekly planning'), findsOneWidget);
       await tester.tap(find.text('Select range'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Apply range'));
       await tester.pumpAndSettle();
-      expect(find.text('Frozen'), findsOneWidget);
-      expect(find.text('Period overview'), findsOneWidget);
-      await tester.tap(find.byTooltip('Clear date range'));
+      expect(find.text('Period overview'), findsNothing);
+      await tester.tap(find.text('Today + 6 days'));
       await tester.pumpAndSettle();
 
       await trackers.endFreeze();

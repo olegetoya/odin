@@ -52,9 +52,7 @@ class _HabitLineState extends State<HabitLine> {
       :compact,
       :management,
     ) = widget;
-    final checked = data.value(tracker, day) == true;
     final weekly = tracker.kind == TrackerKind.weekly;
-    final editable = tracker.covers(day) && !day.isAfter(today);
     final progress = !day.isBefore(tracker.start)
         ? HabitProgress.calculate(
             tracker,
@@ -87,17 +85,14 @@ class _HabitLineState extends State<HabitLine> {
             ],
           )
         : null;
-    final checkbox = CompletionCheckbox(
-      semanticLabel: 'Complete ${tracker.title}',
-      value: checked,
-      onChanged: !editable
-          ? null
-          : repository == null
-          ? (_) {}
-          : (_) => runChange(
-              context,
-              () => repository.toggleHabit(tracker.id, day, _completedToday),
-            ),
+    final checkbox = habitCheckbox(
+      context,
+      tracker,
+      day,
+      today,
+      data,
+      repository,
+      completed: _completedToday,
     );
     return TrackerCard(
       tracker: tracker,
@@ -138,3 +133,25 @@ class _HabitLineState extends State<HabitLine> {
     }
   }
 }
+
+CompletionCheckbox habitCheckbox(
+  BuildContext context,
+  Tracker tracker,
+  DateTime day,
+  DateTime today,
+  TrackerSnapshot data,
+  TrackerRepository? repository, {
+  VoidCallback? completed,
+  String? semanticLabel,
+}) => CompletionCheckbox(
+  semanticLabel: semanticLabel ?? 'Complete ${tracker.title}',
+  value: data.value(tracker, day) == true,
+  onChanged: !tracker.covers(day) || day.isAfter(today)
+      ? null
+      : repository == null
+      ? (_) {}
+      : (_) => runChange(
+          context,
+          () => repository.toggleHabit(tracker.id, day, completed ?? () {}),
+        ),
+);

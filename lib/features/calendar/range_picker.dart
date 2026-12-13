@@ -64,7 +64,7 @@ Future<DateSpan?> pickPlannerRange(BuildContext context, DateSpan initial) {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, orderedDays(start, end)),
+              onPressed: () => Navigator.pop(context, (start: start, end: end)),
               child: const Text('Apply range'),
             ),
           ],

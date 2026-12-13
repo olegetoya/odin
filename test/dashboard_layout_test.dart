@@ -306,10 +306,9 @@ void main() {
       expect(find.text('Quick add'), findsNothing);
       await tap(tester, find.text('Cancel'));
       await tap(tester, find.widgetWithText(ListTile, 'Calendar'));
-      expect(find.text('Open item 5'), findsNothing);
       expect(find.byTooltip('Add task'), findsOneWidget);
-      await tap(tester, find.byKey(const ValueKey(('tasks', false))));
       expect(find.text('Open item 5'), findsOneWidget);
+      expect(find.byKey(const ValueKey(('tasks', false))), findsNothing);
       expect(find.byTooltip('Select tasks'), findsNothing);
     },
   );

@@ -150,6 +150,32 @@ class TaskPlan {
     return result;
   }
 
+  /// Nonempty agenda days, materialized only as the caller requests them.
+  Iterable<({DateTime day, List<Task> tasks})> agenda(DateSpan span) sync* {
+    final stored =
+        days.keys
+            .where((day) => !day.isBefore(span.start) && !day.isAfter(span.end))
+            .toList()
+          ..sort();
+    final next = [for (final version in series) version.next(span.start)];
+    var index = 0;
+    while (true) {
+      var day = index < stored.length ? stored[index] : null;
+      for (final candidate in next) {
+        if (candidate != null && (day == null || candidate.isBefore(day))) {
+          day = candidate;
+        }
+      }
+      if (day == null || day.isAfter(span.end)) return;
+      if (index < stored.length && stored[index] == day) index++;
+      for (var i = 0; i < next.length; i++) {
+        if (next[i] == day) next[i] = series[i].next(localDay(day, 1));
+      }
+      final tasks = on(day);
+      if (tasks.isNotEmpty) yield (day: day, tasks: tasks);
+    }
+  }
+
   double? completionOn(DateTime day) => _completion(on(day));
 
   double? completion(DateTime start, DateTime end) =>

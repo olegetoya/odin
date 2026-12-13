@@ -5,6 +5,7 @@
 | Foundation | Общий Flutter-клиент, навигация, Obsidian, изоляция профилей и начальная схема Drift. Проверки зафиксированы в PROGRESS.md. |
 | Calendar & Tasks — готово | Today и месячный календарь работают с SQLite. Редактор, порядок, история и Undo. Миграция v2 и атомарная запись локального outbox проверены. |
 | Trackers & Habits — готово | Типизированные трекеры, архив и история, ввод в Today и Calendar, недельные цели, стрики и защита истории привычек. Drift v3 и сохранение фактов с outbox. |
+| Calendar / Trackers, decision 12 | Month and task agenda, historical tracker entry and editable History, shared date mask and repeating-task scopes. [Revision 2](odin-spec/calendar-trackers/PROMPT.md). |
 | Daily Review & Weekly Planning — готово | Daily Review и Quick check-in, сохранение черновиков, статусы и consistency из истории, Welcome back, недельная сводка и планировщик обычных дневных задач. Предпочтения и временные окна готовы для будущей доставки. |
 | UX Refinement I — готово | Общий выбор даты, форматы дат и времени, Unicode, отметки и ввод трекеров, миграция v5, недельный прогресс, Undo и прокрутка. |
 | UX Refinement II — готово | Нативный минимум и восстановление окна Windows, компактный Today и сохраняемая адаптивная сетка. |

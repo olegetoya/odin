@@ -1,4 +1,11 @@
+import 'dart:math' as math;
+
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../app/day_picker.dart';
+import '../../app/date_time.dart';
+import '../../core/day.dart';
 
 import '../../app/page_controls.dart';
 import '../../app/entity_dialogs.dart';
@@ -11,21 +18,22 @@ import 'tracker_editor.dart';
 import 'tracker_icon_picker.dart';
 import 'tracker_repository.dart';
 import 'tracker_row.dart';
-import 'tracker_value_input.dart';
 
 class TrackersPage extends StatefulWidget {
   const TrackersPage(
     this.today,
     this.data,
-    this.repository,
-    this.openDay, {
+    this.repository, {
+    this.selectedDay,
+    this.onDayChanged,
     this.frame,
     super.key,
   });
   final DateTime today;
   final TrackerSnapshot data;
   final TrackerRepository repository;
-  final ValueChanged<DateTime> openDay;
+  final DateTime? selectedDay;
+  final ValueChanged<DateTime?>? onDayChanged;
 
   final PageFrame? frame;
 
@@ -38,6 +46,29 @@ class _TrackersPageState extends State<TrackersPage> {
   List<String>? draft;
   bool saving = false;
   TrackerRepository get repository => widget.repository;
+
+  DateTime? _localSelection;
+  DateTime get day => widget.selectedDay ?? _localSelection ?? widget.today;
+
+  void _select(DateTime date) {
+    final selection = date == widget.today ? null : date;
+    if (widget.onDayChanged case final change?) {
+      change(selection);
+    } else {
+      setState(() => _localSelection = selection);
+    }
+  }
+
+  Future<void> _jump() async {
+    final result = await pickDay(
+      context,
+      day,
+      'Go to date',
+      latest: widget.today,
+      todayShortcut: widget.today,
+    );
+    if (mounted && result != null) _select(result);
+  }
 
   Future<void> _edit([Tracker? tracker]) async {
     final draft = await editTracker(
@@ -75,9 +106,9 @@ class _TrackersPageState extends State<TrackersPage> {
   }
 
   Widget _row(Tracker tracker) => TrackerRow(
-    key: ValueKey(tracker.id),
+    key: ValueKey((tracker.id, day)),
     tracker: tracker,
-    day: widget.today,
+    day: day,
     today: widget.today,
     data: widget.data,
     repository: repository,
@@ -85,7 +116,13 @@ class _TrackersPageState extends State<TrackersPage> {
     actions: [
       (label: 'Edit tracker', run: () => _edit(tracker)),
       (label: 'History', run: () => _history(tracker)),
-      if (widget.data.durationSessions.containsKey(tracker.id))
+      if (tracker.archived != null) ...[
+        (
+          label: 'Restore',
+          run: () => runChange(context, () => repository.restore(tracker.id)),
+        ),
+        (label: 'Delete permanently', run: () => _delete(tracker)),
+      ] else if (widget.data.durationSessions.containsKey(tracker.id))
         (
           label: 'Stop the stopwatch before archiving or deleting',
           run: () => ScaffoldMessenger.of(context).showSnackBar(
@@ -147,6 +184,15 @@ class _TrackersPageState extends State<TrackersPage> {
     final archived = widget.data.trackers
         .where((tracker) => tracker.archived != null)
         .toList();
+    final visible = day == widget.today
+        ? active.values
+        : widget.data.trackers.where((tracker) => tracker.covers(day));
+    final date = MaterialLocalizations.of(context).formatFullDate(day);
+    final scheme = Theme.of(context).colorScheme;
+    final past = day.isBefore(widget.today);
+    final dateInk = contrast(scheme.primary, context.odin.surface) >= 4.5
+        ? scheme.primary
+        : scheme.onSurface;
     return PageControls(
       frame: widget.frame,
       leading: AddPageItem('Add tracker', arranging ? null : _edit),
@@ -165,10 +211,34 @@ class _TrackersPageState extends State<TrackersPage> {
               cancel: saving ? null : _cancel,
               done: saving ? null : _save,
             ),
-          if (active.isEmpty)
-            const Text('No active trackers.')
+          if (!arranging)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: context.odin.surface,
+                border: Border.all(color: context.odin.border),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: _DateNavigation(
+                previousLabel: 'Previous day',
+                nextLabel: 'Next day',
+                label: date,
+                semanticsLabel: past ? 'Past date, $date' : null,
+                color: past ? dateInk : null,
+                previous: day == DateTime(1)
+                    ? null
+                    : () => _select(localDay(day, -1)),
+                next: past ? () => _select(localDay(day, 1)) : null,
+                jump: _jump,
+              ),
+            ),
+          if (arranging ? active.isEmpty : visible.isEmpty)
+            Text(
+              arranging || !past
+                  ? 'No active trackers.'
+                  : 'No trackers for this date.',
+            )
           else if (arranged == null)
-            for (final tracker in active.values) _row(tracker)
+            for (final tracker in visible) _row(tracker)
           else
             ReorderableListView(
               shrinkWrap: true,
@@ -254,48 +324,246 @@ class _TrackersPageState extends State<TrackersPage> {
     );
   }
 
-  Future<void> _history(Tracker tracker) async {
-    final entries =
-        (widget.data.entries[tracker.id] ?? const <DateTime, TrackerEntry>{})
-            .entries
-            .toList()
-          ..sort((a, b) => b.key.compareTo(a.key));
-    final day = await showDialog<DateTime>(
-      context: context,
-      builder: (context) {
-        final l = MaterialLocalizations.of(context);
-        return AlertDialog(
-          title: Text(tracker.title),
-          content: SizedBox(
-            width: 360,
-            height: 300,
-            child: entries.isEmpty
-                ? const Text('No entries recorded.')
-                : ListView.builder(
-                    itemCount: entries.length,
-                    itemBuilder: (context, index) {
-                      final entry = entries[index];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(l.formatMediumDate(entry.key)),
-                        subtitle: Text(
-                          trackerValue(context, tracker, entry.value.value),
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.pop(context, entry.key),
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
-    );
-    if (mounted && day != null) widget.openDay(day);
+  Future<void> _history(Tracker tracker) => showDialog<void>(
+    context: context,
+    builder: (_) => ScaffoldMessenger(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        resizeToAvoidBottomInset: false,
+        body: _TrackerHistory(
+          tracker: tracker,
+          repository: repository,
+          initialData: widget.data,
+          today: widget.today,
+          selected: day,
+        ),
+      ),
+    ),
+  );
+}
+
+class _DateNavigation extends StatelessWidget {
+  const _DateNavigation({
+    required this.previousLabel,
+    required this.nextLabel,
+    required this.label,
+    required this.previous,
+    required this.next,
+    required this.jump,
+    this.color,
+    this.semanticsLabel,
+  });
+
+  final String previousLabel, nextLabel, label;
+  final VoidCallback? previous, next, jump;
+  final Color? color;
+  final String? semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      IconButton(
+        tooltip: previousLabel,
+        onPressed: previous,
+        icon: const Icon(Icons.chevron_left),
+      ),
+      Expanded(
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          semanticsLabel: semanticsLabel,
+          style: TextStyle(fontWeight: FontWeight.w600, color: color),
+        ),
+      ),
+      IconButton(
+        tooltip: nextLabel,
+        onPressed: next,
+        icon: const Icon(Icons.chevron_right),
+      ),
+      IconButton(
+        tooltip: 'Go to date',
+        onPressed: jump,
+        color: Theme.of(context).textButtonTheme.style?.foregroundColor
+            ?.resolve({}),
+        icon: const Icon(Icons.calendar_today_outlined),
+      ),
+    ],
+  );
+}
+
+class _TrackerHistory extends StatefulWidget {
+  const _TrackerHistory({
+    required this.tracker,
+    required this.repository,
+    required this.initialData,
+    required this.today,
+    required this.selected,
+  });
+
+  final Tracker tracker;
+  final TrackerRepository repository;
+  final TrackerSnapshot initialData;
+  final DateTime today, selected;
+
+  @override
+  State<_TrackerHistory> createState() => _TrackerHistoryState();
+}
+
+class _TrackerHistoryState extends State<_TrackerHistory> {
+  late final _updates = widget.repository.watch();
+  late DateTime _end = _initialEnd();
+
+  DateTime _last(Tracker tracker) {
+    final archived = tracker.archived;
+    return archived != null && archived.isBefore(widget.today)
+        ? archived
+        : widget.today;
   }
+
+  DateTime _initialEnd() {
+    final tracker = widget.tracker;
+    final last = _last(tracker);
+    if (tracker.start.isAfter(last)) return last;
+    final selected = widget.selected;
+    final end = selected.isAfter(last)
+        ? last
+        : selected.isBefore(tracker.start)
+        ? tracker.start
+        : selected;
+    for (final gap in tracker.archiveGaps) {
+      if (end.isAfter(gap.archived) && end.isBefore(gap.restored)) {
+        return gap.archived;
+      }
+    }
+    return end;
+  }
+
+  Future<void> _jump(Tracker tracker, DateTime end, DateTime last) async {
+    final date = await pickDay(
+      context,
+      end,
+      'Go to date',
+      earliest: tracker.start,
+      latest: last,
+      selectable: tracker.covers,
+      todayShortcut: widget.today,
+    );
+    if (mounted && date != null) setState(() => _end = date);
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<TrackerSnapshot>(
+    stream: _updates,
+    initialData: widget.initialData,
+    builder: (context, snapshot) {
+      final data = snapshot.data ?? widget.initialData;
+      final tracker = data.trackers
+          .where((item) => item.id == widget.tracker.id)
+          .firstOrNull;
+      final last = tracker == null ? widget.today : _last(tracker);
+      final end = _end.isAfter(last) ? last : _end;
+      final pageStart = localDay(_end, -6);
+      final first = tracker == null || pageStart.isAfter(end)
+          ? end
+          : pageStart.isBefore(tracker.start) && !tracker.start.isAfter(end)
+          ? tracker.start
+          : pageStart;
+      final eligible = tracker != null && !tracker.start.isAfter(last);
+      final dates = [
+        if (eligible)
+          for (var offset = 0; offset < 7; offset++)
+            if (localDay(_end, -offset) case final day
+                when !day.isAfter(last) && tracker.covers(day))
+              day,
+      ];
+      final l = MaterialLocalizations.of(context);
+      final weekday = DateFormat.EEEE(
+        Localizations.localeOf(context).toLanguageTag(),
+      );
+      final format = l.formatCompactDate;
+      final contentWidth = math.min(
+        360.0,
+        MediaQuery.sizeOf(context).width - odinEditorInsets.horizontal - 48,
+      );
+      final controlWidth = math.max(0.0, contentWidth * .53);
+      return AlertDialog(
+        shape: odinEditorShape,
+        insetPadding: odinEditorInsets,
+        scrollable: true,
+        title: Text(tracker?.title ?? widget.tracker.title),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _DateNavigation(
+                previousLabel: 'Previous seven days',
+                nextLabel: 'Next seven days',
+                label: formatDateSpan(l, (start: first, end: end)),
+                previous: eligible && first.isAfter(tracker.start)
+                    ? () => setState(() => _end = localDay(_end, -7))
+                    : null,
+                next: eligible && end.isBefore(last)
+                    ? () => setState(() => _end = localDay(_end, 7))
+                    : null,
+                jump: eligible ? () => _jump(tracker, end, last) : null,
+              ),
+              if (dates.isEmpty) const Text('No applicable dates.'),
+              for (final (index, date) in dates.indexed) ...[
+                if (index != 0) const Divider(height: 1),
+                Padding(
+                  key: ValueKey(date),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              date == widget.today
+                                  ? 'Today'
+                                  : weekday.format(date),
+                            ),
+                            Text(
+                              format(date),
+                              style: TextStyle(color: context.odin.secondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        width: controlWidth,
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TrackerRow(
+                            key: ValueKey((tracker!.id, date)),
+                            tracker: tracker,
+                            day: date,
+                            today: widget.today,
+                            data: data,
+                            repository: widget.repository,
+                            valueOnly: true,
+                            cardWidth: controlWidth,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    },
+  );
 }

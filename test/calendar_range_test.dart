@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
+import 'package:odin/features/calendar/calendar.dart';
 import 'package:odin/features/calendar/range_picker.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/schedule_conflicts.dart';
@@ -41,37 +42,24 @@ Future<TaskRepository> launch(WidgetTester tester, Size size) async {
   return repo;
 }
 
+CalendarSelection get selection =>
+    (find.byType(CalendarPage).evaluate().single.widget as CalendarPage)
+        .selection;
+
+void expectSpan(DateTime start, DateTime end) =>
+    expect(selection.span(date(9)), (start: start, end: end));
+
 void main() {
   testWidgets(
     'Windows range supports Shift, reverse dragging, month navigation and Escape',
     (tester) async {
       await launch(tester, const Size(1100, 900));
-      Rect overviewBounds(String mode) =>
-          tester.getRect(find.byKey(ValueKey('Calendar $mode summary')));
-      Rect overviewMetric(String label) => tester.getRect(find.text(label));
-      final dayOverview = overviewBounds('day');
-      final taskMetric = overviewMetric('Task completion');
-      final habitMetric = overviewMetric('Daily habits');
       final initialRect = tester.getRect(cell(12));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tap(tester, cell(12));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      expect(find.textContaining('4 days selected'), findsOneWidget);
+      expectSpan(date(9), date(12));
       expect(tester.getRect(cell(12)), initialRect);
-      expect(overviewBounds('period'), dayOverview);
-      final rangeTasks = overviewMetric('Task completion');
-      final rangeHabits = overviewMetric('Daily habits');
-      expect(rangeTasks.left, taskMetric.left);
-      expect(rangeTasks.size, taskMetric.size);
-      expect(rangeHabits.left, habitMetric.left);
-      expect(
-        rangeHabits.top - rangeTasks.top,
-        habitMetric.top - taskMetric.top,
-      );
-      expect(find.text('1 of 4 days elapsed'), findsOneWidget);
-      for (final label in ['View details', 'Results so far', 'Upcoming plan']) {
-        expect(find.text(label), findsNothing);
-      }
       final mouse = await tester.startGesture(
         tester.getCenter(cell(18)),
         kind: PointerDeviceKind.mouse,
@@ -83,22 +71,20 @@ void main() {
       await tester.pump();
       await mouse.up();
       await tester.pumpAndSettle();
-      expect(find.textContaining('4 days selected'), findsOneWidget);
-      expect(find.text('Results so far'), findsNothing);
-      expect(find.text('Upcoming period'), findsOneWidget);
-      expect(find.text('0 tasks planned'), findsOneWidget);
+      expectSpan(date(15), date(18));
+      expect(selection.anchor(date(9)), date(18));
       expect(tester.getRect(cell(12)), initialRect);
-      await tap(tester, find.byTooltip('Clear date range'));
+      await tap(tester, find.text('Today + 6 days'));
       expect(tester.getRect(cell(12)), initialRect);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tap(tester, cell(12));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tap(tester, find.byTooltip('Next month'));
       expect(find.text('January 2027'), findsOneWidget);
-      expect(find.textContaining('4 days selected'), findsOneWidget);
+      expectSpan(date(9), date(12));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('Day overview'), findsOneWidget);
+      expectSpan(date(9), date(15));
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
@@ -119,7 +105,7 @@ void main() {
       await tester.tap(cell(14));
       await tester.pumpAndSettle();
       expect(tester.getRect(cell(12)), bounds);
-      expect(find.textContaining('3 days selected'), findsOneWidget);
+      expectSpan(date(12), date(14));
       await tap(tester, find.byTooltip('Add task'));
       expect(find.text('Date range'), findsOneWidget);
       expect(find.text('Date'), findsOneWidget);
@@ -137,20 +123,17 @@ void main() {
         planned.every((task) => task.seriesId != null && !task.done),
         isTrue,
       );
-      expect(
-        find.byKey(const ValueKey('Calendar period summary')),
-        findsOneWidget,
-      );
+      expectSpan(date(12), date(14));
       await tap(tester, find.text('Undo'));
       expect((await repo.read()).between(date(12), date(14)), isEmpty);
-      expect(find.textContaining('3 days selected'), findsOneWidget);
+      expectSpan(date(12), date(14));
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(
-    'Calendar retains a range through resizing and resets through navigation',
+    'Calendar retains a range through resizing and ordinary navigation, with explicit link override',
     (tester) async {
       await launch(tester, const Size(1100, 900));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -158,20 +141,16 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.binding.setSurfaceSize(const Size(700, 900));
       await tester.pumpAndSettle();
-      expect(find.textContaining('4 days selected'), findsOneWidget);
+      expectSpan(date(9), date(12));
       await tap(tester, find.byTooltip('Next month'));
       expect(find.text('January 2027'), findsOneWidget);
-      await tap(tester, find.text('Today').hitTestable().last);
-      await tap(tester, find.byKey(ValueKey(date(7))));
-      expect(
-        find.byKey(const ValueKey('Calendar day summary')),
-        findsOneWidget,
-      );
-      expect(find.text('Monday'), findsOneWidget);
       await tap(tester, find.text('Trackers').hitTestable().first);
       await tap(tester, find.text('Calendar').hitTestable().last);
-      expect(find.text('Wednesday'), findsOneWidget);
-      expect(find.textContaining('days selected'), findsNothing);
+      expectSpan(date(9), date(12));
+      expect(find.text('January 2027'), findsOneWidget);
+      await tap(tester, find.text('Today').hitTestable().last);
+      await tap(tester, find.byKey(ValueKey(date(9))));
+      expectSpan(date(9), date(9));
       expect(find.text('December 2026'), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
@@ -201,7 +180,7 @@ void main() {
       await mouse.moveTo(tester.getCenter(february));
       await mouse.up();
       await tester.pumpAndSettle();
-      expect(find.text('39 days selected'), findsOneWidget);
+      expectSpan(date(28), DateTime(2027, 2, 4));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('February 2027'), findsOneWidget);
     },
@@ -223,7 +202,7 @@ void main() {
     await finger.cancel();
     await tester.pumpAndSettle();
     expect(find.text('December 2026'), findsOneWidget);
-    expect(find.text('Day overview'), findsOneWidget);
+    expectSpan(date(9), date(15));
 
     final start = await tester.startGesture(tester.getCenter(cell(31)));
     await tester.pump(const Duration(milliseconds: 600));
@@ -234,7 +213,7 @@ void main() {
       tester,
       find.byKey(ValueKey(('Calendar date', DateTime(2027, 1, 2)))),
     );
-    expect(find.text('3 days selected'), findsOneWidget);
+    expectSpan(date(31), DateTime(2027, 1, 2));
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 

@@ -133,12 +133,18 @@ void main() {
         tester,
         find.descendant(of: find.byType(Table), matching: find.text('7')),
       );
-      expect(find.text('Perfect day'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'07\.12\.2026.*Perfect day')),
+        findsOneWidget,
+      );
       await tap(tester, find.byTooltip('Day actions'));
       await tap(tester, find.text('Edit daily review'));
       await tap(tester, checkbox);
       await tap(tester, find.byTooltip('Back'));
-      expect(find.text('Partially completed'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'07\.12\.2026.*Partially completed')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

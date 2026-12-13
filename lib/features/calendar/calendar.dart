@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:intl/intl.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,25 +18,18 @@ import '../reviews/review_workspace.dart';
 import '../reviews/weekly_review.dart';
 import '../tasks/task.dart';
 import '../tasks/task_panel.dart';
-import '../today/dashboard.dart';
 import '../trackers/day_menu.dart';
-import '../trackers/day_conditions.dart';
+import '../today/dashboard.dart' show percent;
 import '../today/dashboard_grid.dart';
 import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 
-import '../today/today_trackers.dart';
-import '../insights/statistics.dart';
 import 'calendar_day_status.dart';
-import 'calendar_overview.dart';
-import 'calendar_period.dart';
 import 'range_picker.dart';
 
 enum _CalendarPanel {
   month('Month'),
-  overview('Day / Period overview'),
-  tasks('Tasks'),
-  trackers('Trackers');
+  tasks('Tasks');
 
   const _CalendarPanel(this.label);
   final String label;
@@ -45,21 +37,62 @@ enum _CalendarPanel {
 
 typedef _CalendarTile = ({_CalendarPanel panel, PanelWidth width});
 
+/// Temporary planner selection and independently browsed month.
+class CalendarSelection {
+  DateSpan? _manual;
+  DateTime? _anchor, monthCursor;
+  bool awaitEnd = false;
+  int revision = 0;
+
+  bool get automatic => _manual == null;
+  DateTime anchor(DateTime today) => _anchor ?? today;
+  DateSpan span(DateTime today) =>
+      _manual ?? (start: today, end: localDay(today, 6));
+
+  void select(DateTime first, DateTime last, {bool pending = false}) {
+    _manual = orderedDays(first, last);
+    _anchor = first;
+    awaitEnd = pending;
+    revision++;
+  }
+
+  void openDay(DateTime day) {
+    final date = localDay(day);
+    select(date, date);
+    monthCursor = null;
+  }
+
+  void reset() {
+    _manual = null;
+    _anchor = monthCursor = null;
+    awaitEnd = false;
+    revision++;
+  }
+
+  void dayChanged(DateTime previous) {
+    final cursor = monthCursor;
+    if (automatic &&
+        cursor != null &&
+        cursor.year == previous.year &&
+        cursor.month == previous.month) {
+      monthCursor = null;
+    }
+  }
+}
+
 class CalendarPage extends StatefulWidget {
   const CalendarPage(
-    this.selected,
+    this.selection,
     this.now,
     this.facts,
-    this.select,
     this.actions,
     this.workspace, {
     this.frame,
     super.key,
   });
-  final DateTime selected;
+  final CalendarSelection selection;
   final DateTime now;
   final ReviewFacts facts;
-  final ValueChanged<DateTime> select;
   final TaskActions actions;
   final ReviewWorkspace workspace;
 
@@ -70,13 +103,15 @@ class CalendarPage extends StatefulWidget {
 }
 
 class _CalendarPageState extends State<CalendarPage> {
-  DateSpan? range;
   ({DateTime first, DateTime last, bool pending})? dragSelection;
-  DateTime? monthCursor, anchor, dragMonth;
-  bool awaitEnd = false;
+  DateTime? dragMonth;
+  int? _builtRevision;
   final cells = <DateTime, GlobalKey>{};
 
-  DateTime get selected => widget.selected;
+  CalendarSelection get selection => widget.selection;
+  DateTime get selected => selection.anchor(today);
+  DateSpan get range => selection.span(today);
+  DateTime get displayMonth => dragMonth ?? selection.monthCursor ?? selected;
   DateTime get now => widget.now;
   DateTime get today => localDay(now);
   ReviewFacts get facts => widget.facts;
@@ -124,7 +159,7 @@ class _CalendarPageState extends State<CalendarPage> {
                   PanelWidth.single,
             ),
       ];
-      return tiles;
+      return tiles.isEmpty ? null : tiles;
     } on FormatException {
       return null;
     }
@@ -132,7 +167,7 @@ class _CalendarPageState extends State<CalendarPage> {
 
   Future<void> _saveLayout() async {
     final tiles = [..._draft!];
-    final standard = _standardDraft;
+    final standard = _standardDraft || tiles.isEmpty;
     setState(() => _saving = true);
     try {
       await workspace.tasks.db.customStatement(
@@ -316,44 +351,16 @@ class _CalendarPageState extends State<CalendarPage> {
     );
   }
 
-  @override
-  void didUpdateWidget(CalendarPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.selected != oldWidget.selected) {
-      range = null;
-      dragSelection = null;
-      monthCursor = dragMonth = null;
-      anchor = null;
-      awaitEnd = false;
-    }
-  }
+  void _clear() => setState(selection.reset);
 
-  void _clear() {
-    setState(() {
-      range = null;
-      dragSelection = null;
-      anchor = null;
-      awaitEnd = false;
-    });
-  }
+  void _singleDay(DateTime day) => setState(() => selection.openDay(day));
 
-  void _singleDay(DateTime day) {
-    if (range != null) _clear();
-    if (monthCursor != null) setState(() => monthCursor = null);
-    widget.select(day);
-  }
-
-  void _monthChange(DateTime day) {
-    if (range == null && !awaitEnd) {
-      widget.select(day);
-    } else {
-      setState(() => monthCursor = day);
-    }
-  }
+  void _monthChange(DateTime day) =>
+      setState(() => selection.monthCursor = day);
 
   void _chooseDay(DateTime day) {
-    if (HardwareKeyboard.instance.isShiftPressed || awaitEnd) {
-      _chooseRange(anchor ?? selected, day);
+    if (HardwareKeyboard.instance.isShiftPressed || selection.awaitEnd) {
+      _chooseRange(selected, day);
     } else {
       _singleDay(day);
     }
@@ -361,27 +368,31 @@ class _CalendarPageState extends State<CalendarPage> {
 
   void _chooseRange(DateTime start, DateTime end, {bool pending = false}) {
     setState(() {
-      monthCursor ??= selected;
-      range = orderedDays(start, end);
-      anchor = start;
-      awaitEnd = pending;
+      selection.monthCursor ??= selected;
+      selection.select(start, end, pending: pending);
     });
   }
 
   Future<void> _selectRange() async {
-    final result = await pickPlannerRange(
-      context,
-      range ?? (start: selected, end: selected),
-    );
+    final span = range;
+    final result = await pickPlannerRange(context, (
+      start: selected,
+      end: selected == span.start ? span.end : span.start,
+    ));
     if (!mounted || result == null) return;
     _chooseRange(result.start, result.end);
-    setState(() => monthCursor = result.start);
+    setState(() => selection.monthCursor = result.start);
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _loading,
     builder: (context, snapshot) {
+      if (_builtRevision != selection.revision) {
+        _builtRevision = selection.revision;
+        dragSelection = null;
+        dragMonth = null;
+      }
       final saved = _saved ?? snapshot.data ?? _defaults();
       final draft = _draft;
       return PageControls(
@@ -396,139 +407,53 @@ class _CalendarPageState extends State<CalendarPage> {
             : null,
         cancel: draft != null
             ? (_saving ? null : _cancelLayout)
-            : (range == null ? null : _clear),
+            : (!selection.automatic || selection.monthCursor != null
+                  ? _clear
+                  : null),
         body: _calendar(draft ?? saved),
       );
     },
   );
 
   Widget _calendar(List<_CalendarTile> tiles) {
-    final stats = Statistics.cached(facts, now);
     final activeRange = range;
-    final freezeAvailable = freezeEnabled(facts.history.preferences);
     final editing = _draft != null;
-    Widget panel(_CalendarPanel id, double width, {bool compact = true}) =>
-        switch (id) {
-          _CalendarPanel.month => _month(context, width),
-          _CalendarPanel.overview =>
-            activeRange == null
-                ? _overview(context, stats, compact: compact)
-                : CalendarPeriodOverview(
-                    stats,
-                    activeRange,
-                    onClear: _clear,
-                    compact: compact,
-                  ),
-          _CalendarPanel.tasks => TaskPanel(
-            selected,
-            activeRange == null
-                ? plan.on(selected)
-                : plan
-                      .between(activeRange.start, activeRange.end)
-                      .values
-                      .expand((tasks) => tasks)
-                      .toList(),
-            actions,
-            preview: true,
-            range: activeRange,
-            openDay: _singleDay,
-            plan: facts.tasks,
-            manageRepeatingTasks: true,
-            key: ValueKey(('Calendar tasks', selected, activeRange)),
-          ),
-          _CalendarPanel.trackers =>
-            activeRange != null
-                ? CalendarPeriodTrackers(
-                    stats,
-                    activeRange,
-                    _singleDay,
-                    freezeAction: freezeAvailable
-                        ? StreakFreezeButton(
-                            trackerData,
-                            workspace.trackers,
-                            day: today,
-                            compact: !OdinLayout.windows,
-                          )
-                        : null,
-                    key: ValueKey(activeRange),
-                  )
-                : TodayTrackers(
-                    selected,
-                    trackerData,
-                    workspace.trackers,
-                    calendarToday: today,
-                    freezeAvailable: freezeAvailable,
-                    panelWidth: width,
-                    key: ValueKey(('Calendar trackers', selected)),
-                  ),
-        };
+    Widget panel(_CalendarPanel id, double width) => switch (id) {
+      _CalendarPanel.month => _month(context, width),
+      _CalendarPanel.tasks => TaskPanel(
+        selected,
+        const [],
+        actions,
+        agenda: activeRange,
+        openDay: _singleDay,
+        plan: plan,
+        key: ValueKey((selection.revision, activeRange)),
+      ),
+    };
     return LayoutBuilder(
       builder: (context, box) {
-        final width = box.maxWidth;
-        final split = OdinLayout.windows && width >= OdinLayout.pairBreakpoint;
-        if (_usingDefault(tiles) && !editing && split) {
-          final monthWidth = width - 230 - OdinLayout.gap;
-          final half = (width - OdinLayout.gap) / 2;
-          return Column(
-            spacing: OdinLayout.gap,
-            children: [
-              EqualHeightPanels(
-                first: panel(_CalendarPanel.month, monthWidth),
-                second: panel(_CalendarPanel.overview, 230, compact: false),
-                secondWidth: 230,
-                firstDefinesHeight: true,
-              ),
-              EqualHeightPanels(
-                first: panel(_CalendarPanel.tasks, half),
-                second: panel(_CalendarPanel.trackers, half),
-                secondWidth: half,
-              ),
-            ],
-          );
-        }
+        final split =
+            OdinLayout.windows &&
+            box.maxWidth >= OdinLayout.pairBreakpoint &&
+            !_usingDefault(tiles);
         return Column(
           spacing: OdinLayout.gap,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (editing) _editor(tiles),
-            DashboardGrid(
-              [
-                for (final tile in tiles)
-                  (
-                    id: ValueKey(tile.panel),
-                    width: split ? tile.width : PanelWidth.full,
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        final child = panel(tile.panel, box.maxWidth);
-                        return editing ? _editablePanel(tile, child) : child;
-                      },
-                    ),
-                  ),
-              ],
-              buildPair: editing
-                  ? null
-                  : (first, second, firstWidth, secondWidth) {
-                      final a = (first as ValueKey<_CalendarPanel>).value;
-                      final b = (second as ValueKey<_CalendarPanel>).value;
-                      final panels = {a, b};
-                      final previews = panels.containsAll([
-                        _CalendarPanel.tasks,
-                        _CalendarPanel.trackers,
-                      ]);
-                      final calendar = panels.containsAll([
-                        _CalendarPanel.month,
-                        _CalendarPanel.overview,
-                      ]);
-                      if (!previews && !calendar) return null;
-                      return EqualHeightPanels(
-                        first: panel(a, firstWidth),
-                        second: panel(b, secondWidth),
-                        secondWidth: secondWidth,
-                        firstDefinesHeight:
-                            calendar && a == _CalendarPanel.month,
-                      );
+            DashboardGrid([
+              for (final tile in tiles)
+                (
+                  id: ValueKey(tile.panel),
+                  width: split ? tile.width : PanelWidth.full,
+                  child: LayoutBuilder(
+                    builder: (_, box) {
+                      final child = panel(tile.panel, box.maxWidth);
+                      return editing ? _editablePanel(tile, child) : child;
                     },
-            ),
+                  ),
+                ),
+            ]),
           ],
         );
       },
@@ -536,7 +461,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Widget _month(BuildContext context, double panelWidth) {
-    final display = dragMonth ?? monthCursor ?? selected;
+    final display = displayMonth;
     final first = DateTime(display.year, display.month);
     final days = DateTime(first.year, first.month + 1, 0).day;
     final l = MaterialLocalizations.of(context);
@@ -589,7 +514,7 @@ class _CalendarPageState extends State<CalendarPage> {
               RangeGestureRegion(
                 cells: cells,
                 advanceMonth: (direction) {
-                  final current = dragMonth ?? monthCursor ?? selected;
+                  final current = displayMonth;
                   final next = DateTime(
                     current.year,
                     current.month + direction,
@@ -608,7 +533,9 @@ class _CalendarPageState extends State<CalendarPage> {
                   final drag = dragSelection;
                   if (drag == null) return;
                   setState(() {
-                    if (!cancelled) monthCursor = dragMonth ?? monthCursor;
+                    if (!cancelled && dragMonth != null) {
+                      selection.monthCursor = dragMonth;
+                    }
                     dragMonth = null;
                     dragSelection = null;
                   });
@@ -657,8 +584,8 @@ class _CalendarPageState extends State<CalendarPage> {
                 alignment: WrapAlignment.center,
                 children: [
                   TextButton(
-                    onPressed: () => _singleDay(today),
-                    child: const Text('Go to today'),
+                    onPressed: _clear,
+                    child: const Text('Today + 6 days'),
                   ),
                   TextButton(
                     onPressed: () async {
@@ -677,20 +604,16 @@ class _CalendarPageState extends State<CalendarPage> {
           ),
         ),
       ),
+      trailingTitleAction: true,
+      titleAction: _dayActions(context),
       headerGap: OdinLayout.windows ? 14 : 6,
       key: const ValueKey('Calendar month'),
     );
   }
 
-  Widget _overview(
-    BuildContext context,
-    Statistics stats, {
-    required bool compact,
-  }) {
-    final l = MaterialLocalizations.of(context);
-    final summary = stats.day(selected);
+  Widget _dayActions(BuildContext context) {
+    final summary = facts.on(selected);
     final future = selected.isAfter(today);
-    final status = calendarDayStatus(summary, today, facts.history.firstUse);
     final week = weekStart(selected);
     final daily = facts.history.enabled(ReviewKind.daily, selected);
     final lastReview = latestWeeklyReview(now);
@@ -705,62 +628,46 @@ class _CalendarPageState extends State<CalendarPage> {
         : weekly
         ? reviewWeek
         : weeklyHistory.lastOrNull;
-    final tasks = stats.taskCounts((start: selected, end: selected));
-    final habits = summary.requiredHabits;
-    final completeHabits = habits
-        .where((tracker) => trackerData.value(tracker, selected) == true)
-        .length;
-    return CalendarOverview(
-      title: 'Day overview',
-      dates: l.formatCompactDate(selected),
-      caption: DateFormat.EEEE('en_US').format(selected),
-      status: status.label,
-      compact: compact,
-      tasks: tasks,
-      habits: (done: completeHabits, total: habits.length),
-      futurePlannedTasks: future ? summary.tasks.length : null,
-      key: const ValueKey('Calendar day summary'),
-      titleAction: DayMenu(
-        day: selected,
-        today: today,
-        repository: workspace.trackers,
-        extraActions: [
-          (label: 'Select range', run: _selectRange),
-          if (!future && (daily || summary.record != null))
-            (
-              label: summary.completed
-                  ? 'Edit daily review'
-                  : 'View daily review',
-              run: () => openDailyReview(context, workspace, selected, now),
-            ),
-          if (!future && daily && !summary.completed)
-            (
-              label: 'Quick check-in',
-              run: () => openQuickCheckIn(context, workspace, selected),
-            ),
+    return DayMenu(
+      day: selected,
+      today: today,
+      repository: workspace.trackers,
+      extraActions: [
+        (label: 'Select range', run: _selectRange),
+        if (!future && (daily || summary.record != null))
           (
-            label: 'Weekly planning',
+            label: summary.completed
+                ? 'Edit daily review'
+                : 'View daily review',
+            run: () => openDailyReview(context, workspace, selected, now),
+          ),
+        if (!future && daily && !summary.completed)
+          (
+            label: 'Quick check-in',
+            run: () => openQuickCheckIn(context, workspace, selected),
+          ),
+        (
+          label: 'Weekly planning',
+          run: () => openWeekly(
+            context,
+            workspace,
+            now,
+            planning: true,
+            firstWeek: week,
+          ),
+        ),
+        if (weeklyDate != null)
+          (
+            label: weekly ? 'Weekly review' : 'Weekly review history',
             run: () => openWeekly(
               context,
               workspace,
               now,
-              planning: true,
-              firstWeek: week,
+              planning: false,
+              firstWeek: weeklyDate,
             ),
           ),
-          if (weeklyDate != null)
-            (
-              label: weekly ? 'Weekly review' : 'Weekly review history',
-              run: () => openWeekly(
-                context,
-                workspace,
-                now,
-                planning: false,
-                firstWeek: weeklyDate,
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -778,10 +685,10 @@ class _CalendarPageState extends State<CalendarPage> {
     final frozen = !day.isAfter(today) && trackerData.conditions(day).frozen;
     final drag = dragSelection;
     final span = drag == null ? range : orderedDays(drag.first, drag.last);
-    final inRange =
-        span != null && !day.isBefore(span.start) && !day.isAfter(span.end);
-    final endpoint = span != null && (day == span.start || day == span.end);
-    final highlighted = span == null ? day == selected : inRange;
+    final inRange = !day.isBefore(span.start) && !day.isAfter(span.end);
+    final single =
+        span.start == span.end && drag == null && !selection.awaitEnd;
+    final endpoint = !single && (day == span.start || day == span.end);
     final ink = Theme.of(context).colorScheme.onPrimary;
     final summary = facts.on(day);
     final status = calendarDayStatus(summary, today, facts.history.firstUse);
@@ -801,7 +708,7 @@ class _CalendarPageState extends State<CalendarPage> {
       triggerMode: TooltipTriggerMode.manual,
       excludeFromSemantics: true,
       child: Semantics(
-        selected: highlighted,
+        selected: inRange,
         label: label,
         button: true,
         onTap: () => _chooseDay(day),
@@ -817,11 +724,11 @@ class _CalendarPageState extends State<CalendarPage> {
                   decoration: BoxDecoration(
                     color: endpoint
                         ? accent
-                        : highlighted
+                        : inRange
                         ? accent.withValues(alpha: .2)
                         : null,
                     border: Border.all(
-                      color: (span == null && highlighted) || day == today
+                      color: day == today || (single && inRange)
                           ? accent
                           : Colors.transparent,
                     ),

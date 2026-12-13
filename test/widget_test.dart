@@ -54,7 +54,7 @@ void main() {
         await tester.tap(find.text('Calendar').last);
         await tester.pumpAndSettle();
         expect(find.text('December 2026'), findsOneWidget);
-        expect(find.text('1 / 1 tasks completed'), findsOneWidget);
+        expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
         expect(tester.takeException(), isNull);
       },
     );
@@ -115,9 +115,14 @@ void main() {
       await tap(find.text('View daily review'));
       expect(find.text('Move unfinished tasks'), findsNothing);
       await tap(find.byTooltip('Back'));
-      expect(find.text('1 / 2'), findsOneWidget);
-
-      expect(find.text('1 / 2 tasks completed'), findsOneWidget);
+      expect(
+        tester
+            .widget<Checkbox>(
+              find.descendant(of: check, matching: find.byType(Checkbox)),
+            )
+            .value,
+        isTrue,
+      );
       expect(find.text('Task history'), findsNothing);
       expect(find.text('Review pending'), findsNothing);
       expect(
@@ -126,14 +131,14 @@ void main() {
       );
       await tap(find.byTooltip('Next month'));
       expect(find.text('January 2027'), findsOneWidget);
-      await tap(find.text('Go to today'));
-      expect(find.text('1 / 2 tasks completed'), findsOneWidget);
+      await tap(find.text('Today + 6 days'));
+      expect(find.text('Second'), findsOneWidget);
 
       await tap(find.byTooltip('Actions for Second'));
       await tap(find.text('Delete'));
-      expect(find.text('0 / 1 tasks completed'), findsOneWidget);
+      expect(find.text('Second'), findsNothing);
       await tap(find.text('Undo'));
-      expect(find.text('1 / 2 tasks completed'), findsOneWidget);
+      expect(find.text('Second'), findsOneWidget);
     },
   );
 

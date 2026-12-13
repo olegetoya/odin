@@ -54,16 +54,20 @@ void main() {
       expect(tester.widget<Checkbox>(check()).value, isTrue);
       expect(find.bySemanticsLabel(RegExp(r'Streak 1 days')), findsOneWidget);
       await tap(find.text('Calendar'));
+      expect(check(), findsNothing);
+      await tap(find.text('Trackers'));
       expect(tester.widget<Checkbox>(check()).value, isTrue);
       await tap(check());
       expect(tester.widget<Checkbox>(check()).value, isFalse);
       expect(find.text('Undo'), findsNothing);
       await tap(check());
 
+      await tap(find.text('Calendar'));
       await tap(find.byTooltip('Day actions'));
       expect(find.text('Set rest day'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
+      await tap(find.byType(NavigationDestination).at(0));
       await tap(find.byTooltip('Start Streak Freeze'));
       await tester.enterText(find.byType(TextField), '休息 · Отдых');
       await tap(find.text('Start freeze'));
@@ -81,9 +85,14 @@ void main() {
       expect(find.text('Undo'), findsOneWidget);
       await tap(find.text('Show archived'));
       await tap(find.byTooltip('History'));
-      expect(find.text('Done'), findsOneWidget);
-      await tap(find.text('Done'));
-      expect(tester.widget<Checkbox>(check()).value, isTrue);
+      final historyCheck = find.byWidgetPredicate(
+        (widget) =>
+            widget is Checkbox &&
+            (widget.semanticLabel?.startsWith('Complete Read,') ?? false),
+      );
+      expect(tester.widget<Checkbox>(historyCheck).value, isTrue);
+      await tap(find.text('Close'));
+      expect(find.text('No active trackers.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

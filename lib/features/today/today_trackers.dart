@@ -16,7 +16,6 @@ class TodayTrackers extends StatefulWidget {
     this.data,
     this.repository, {
     this.panelWidth,
-    this.calendarToday,
     this.freezeAvailable = false,
     super.key,
   });
@@ -24,7 +23,6 @@ class TodayTrackers extends StatefulWidget {
   final TrackerSnapshot data;
   final TrackerRepository repository;
   final double? panelWidth;
-  final DateTime? calendarToday;
   final bool freezeAvailable;
 
   @override
@@ -37,9 +35,7 @@ class _TodayTrackersState extends State<TodayTrackers> {
 
   @override
   Widget build(BuildContext context) {
-    final TodayTrackers(:day, :data, :repository, :panelWidth, :calendarToday) =
-        widget;
-    final onToday = calendarToday == null;
+    final TodayTrackers(:day, :data, :repository, :panelWidth) = widget;
     final cardWidth = panelWidth == null
         ? null
         : math.min(
@@ -47,23 +43,18 @@ class _TodayTrackersState extends State<TodayTrackers> {
             panelWidth - 2 * (Panel.inset + Panel.outline),
           );
     final listed = data.trackers
-        .where(
-          (tracker) =>
-              (!onToday || tracker.archived == null) && tracker.covers(day),
-        )
+        .where((tracker) => tracker.archived == null && tracker.covers(day))
         .toList();
     final limit = OdinLayout.todayLimit;
     if (listed.length <= limit) expanded = false;
     return Panel(
-      onToday ? 'Today’s trackers' : 'Trackers',
+      'Today’s trackers',
       const SizedBox.shrink(),
       minimumHeaderHeight: 48,
       buildPreview: (header) => PanelPreview(
         header: header,
         label: 'trackers',
-        empty: Text(
-          onToday ? 'No active trackers.' : 'No trackers for this date.',
-        ),
+        empty: Text('No active trackers.'),
         expanded: expanded,
         toggle: () => setState(() => expanded = !expanded),
         rows: [
@@ -74,11 +65,11 @@ class _TodayTrackersState extends State<TodayTrackers> {
               child: TrackerRow(
                 tracker: tracker,
                 day: day,
-                today: calendarToday ?? day,
+                today: day,
                 data: data,
                 repository: repository,
-                compact: onToday && !expanded,
-                onToday: onToday,
+                compact: !expanded,
+                onToday: true,
                 showHabitStats: false,
                 cardWidth: cardWidth,
               ),
@@ -90,7 +81,7 @@ class _TodayTrackersState extends State<TodayTrackers> {
           ? StreakFreezeButton(
               data,
               repository,
-              day: calendarToday ?? day,
+              day: day,
               compact: !OdinLayout.windows,
             )
           : null,

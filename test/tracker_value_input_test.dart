@@ -17,7 +17,7 @@ import 'package:odin/features/trackers/tracker_time_control.dart';
 
 void main() {
   testWidgets(
-    'Every tracker has quick input across Today, Trackers and past Calendar dates',
+    'Every tracker has quick input across Today, Trackers and historical dates',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 760);
@@ -256,11 +256,8 @@ void main() {
         '-1.25',
       );
 
-      await tap(find.byType(NavigationDestination).at(1));
-      await tap(
-        find.descendant(of: find.byType(Table), matching: find.text('7')),
-      );
-      await tap(find.byKey(const ValueKey(('trackers', false))));
+      await tap(find.byType(NavigationDestination).at(2));
+      await tap(find.byTooltip('Previous day'));
       expect(find.byType(TrackerValueInput), findsNWidgets(4));
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
@@ -334,7 +331,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      for (final section in ['Today', 'Calendar', 'Trackers']) {
+      for (final section in ['Today', 'Trackers']) {
         if (section != 'Today') {
           await tap(
             find.descendant(
