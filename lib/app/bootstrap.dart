@@ -10,6 +10,7 @@ import '../core/persistence/database.dart';
 import '../features/tasks/task_repository.dart';
 import '../features/trackers/tracker_repository.dart';
 import 'obsidian.dart';
+import 'platform_identity.dart';
 import 'odin_blink.dart';
 import 'layout.dart';
 import 'shell.dart';
@@ -39,13 +40,15 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
       ? widget.environment
       : Environment.values.byName(appFlavor!);
   late final db = OdinDatabase.open(environment);
-  late Future<Map<String, int>> loading = _load();
+  late Future<Map<String, int>> loading;
 
   PictureInfo? _launchLogo;
   bool _workspaceReady = false;
 
   Future<Map<String, int>> _load() async {
     final (preferences, svg) = await (db.preferences(), OrbitLogo.loaded).wait;
+    final appearance = OdinAppearance.fromPreferences(preferences);
+    unawaited(updatePlatformIdentity(appearance, environment));
     final reduced =
         preferences['reduced_motion'] == 1 ||
         WidgetsBinding
@@ -54,9 +57,10 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
             .accessibilityFeatures
             .disableAnimations;
     if (!reduced) {
-      final accent = Color(preferences['accent'] ?? accents['Emerald']!);
       final logo = await vg.loadPicture(
-        SvgStringLoader(OrbitLogo.tinted(svg, accent)),
+        SvgStringLoader(
+          OrbitLogo.tinted(svg, appearance.accent, appearance.palette),
+        ),
         null,
       );
       if (mounted) {
@@ -94,7 +98,14 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    final binding = WidgetsBinding.instance;
+    binding.deferFirstFrame();
+    loading = _load().whenComplete(() {
+      // Let FutureBuilder render the loaded appearance before revealing the view.
+      binding.addPostFrameCallback((_) => binding.allowFirstFrame());
+      binding.scheduleFrame();
+    });
+    binding.addObserver(this);
     dayClock = Timer.periodic(
       const Duration(seconds: 1),
       (_) => _refreshClock(),
@@ -131,6 +142,7 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
     future: loading,
     builder: (context, result) {
       if (result.data case final preferences?) {
+        final appearance = OdinAppearance.fromPreferences(preferences);
         return Stack(
           textDirection: TextDirection.ltr,
           fit: StackFit.expand,
@@ -147,17 +159,23 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
                   : () => setState(() => _workspaceReady = true),
             ),
             if (_launchLogo case final logo?)
-              OdinBlink(logo: logo, ready: _workspaceReady),
+              OdinBlink(
+                logo: logo,
+                ready: _workspaceReady,
+                appearance: appearance,
+              ),
           ],
         );
       }
-      if (!result.hasError) return const ColoredBox(color: Colors.black);
+      if (!result.hasError) {
+        return ColoredBox(color: OdinPalette.dark.background);
+      }
       return MaterialApp(
         scrollBehavior: const OdinScrollBehavior(),
         debugShowCheckedModeBanner: false,
         theme: obsidian(Color(accents['Emerald']!), false),
         home: Scaffold(
-          backgroundColor: Colors.black,
+          backgroundColor: OdinPalette.dark.background,
           body: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,

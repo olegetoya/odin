@@ -27,10 +27,11 @@ class PanelPreview extends StatelessWidget {
   final int? expandedRows;
   final Widget? morePage;
 
-  Widget footer(int count, {VoidCallback? onPressed}) => TextButton(
+  Widget footer(int count, {VoidCallback? onPressed}) => DisclosureButton(
+    expanded ? 'Show less' : '$count more',
+    expanded,
+    onPressed ?? toggle,
     key: ValueKey((label, expanded)),
-    onPressed: onPressed ?? toggle,
-    child: Text(expanded ? 'Show less' : '$count more'),
   );
 
   Widget content(int count) => Column(
@@ -46,11 +47,7 @@ class PanelPreview extends StatelessWidget {
   Widget place(Widget body, Widget? disclosure) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-      body,
-      if (disclosure != null)
-        if (OdinLayout.windows) Center(child: disclosure) else disclosure,
-    ],
+    children: [body, ?disclosure],
   );
 
   @override
@@ -63,12 +60,8 @@ class PanelPreview extends StatelessWidget {
         return StickyDisclosure(
           body: body,
           collapse: toggle,
-          footer: (collapse) => Align(
-            alignment: OdinLayout.windows
-                ? Alignment.center
-                : AlignmentDirectional.centerStart,
-            child: footer(rows.length - count, onPressed: collapse),
-          ),
+          footer: (collapse) =>
+              footer(rows.length - count, onPressed: collapse),
         );
       }
       return place(
@@ -168,14 +161,16 @@ class _RenderPreview extends RenderBox
       bodyHeight += measure(row);
       count++;
     }
-    final height = constraints.constrainHeight(bodyHeight + footerHeight);
+    final collapsedHeight = bodyHeight + footerHeight;
+    final height = constraints.constrainHeight(collapsedHeight);
     var visibleCount = count;
     while (count < total) {
       row = childAfter(row)!;
       bodyHeight += measure(row);
       if (bodyHeight > height) break;
       count++;
-      if (count == total || bodyHeight + footerHeight <= height) {
+      if (bodyHeight + footerHeight <= height ||
+          (count == total && height > collapsedHeight)) {
         visibleCount = count;
       }
     }

@@ -131,10 +131,10 @@ class CalendarOverview extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(dates, style: compact ? theme.titleLarge : theme.titleMedium),
-          Text(caption, style: const TextStyle(color: secondary)),
+          Text(caption, style: TextStyle(color: context.odin.secondary)),
           Text(status),
           if (compact) ...[
-            const Divider(color: border, height: 8),
+            Divider(color: context.odin.border, height: 8),
             Row(
               spacing: 12,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -177,7 +177,7 @@ class _OverviewMetric extends StatelessWidget {
       spacing: compact ? 5 : 2,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(label, style: const TextStyle(color: secondary)),
+        Text(label, style: TextStyle(color: context.odin.secondary)),
         Text(
           value,
           style:
@@ -187,12 +187,15 @@ class _OverviewMetric extends StatelessWidget {
                   ?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: progress == null
-                        ? secondary
+                        ? context.odin.secondary
                         : theme.colorScheme.primary,
                   ),
         ),
         if (progress == null)
-          const SizedBox(height: 4, child: ColoredBox(color: progressTrack))
+          SizedBox(
+            height: 4,
+            child: ColoredBox(color: context.odin.progressTrack),
+          )
         else
           LinearProgressIndicator(
             value: progress,
@@ -200,7 +203,10 @@ class _OverviewMetric extends StatelessWidget {
             semanticsLabel: label,
           ),
         if (detail != null)
-          Text(detail!, style: const TextStyle(color: secondary, fontSize: 12)),
+          Text(
+            detail!,
+            style: TextStyle(color: context.odin.secondary, fontSize: 12),
+          ),
       ],
     );
   }

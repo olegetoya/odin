@@ -30,7 +30,7 @@ class Summary extends StatelessWidget {
         spacing: 4,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(color: secondary)),
+          Text(title, style: TextStyle(color: context.odin.secondary)),
           Text(
             percent(completion),
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -39,10 +39,10 @@ class Summary extends StatelessWidget {
             ),
           ),
           if (completion == null)
-            const SizedBox(
+            SizedBox(
               height: 4,
               width: double.infinity,
-              child: ColoredBox(color: progressTrack),
+              child: ColoredBox(color: context.odin.progressTrack),
             )
           else
             LinearProgressIndicator(
@@ -52,7 +52,7 @@ class Summary extends StatelessWidget {
             ),
           Text(
             '${counts.completed} / ${counts.planned} tasks',
-            style: const TextStyle(color: secondary, fontSize: 12),
+            style: TextStyle(color: context.odin.secondary, fontSize: 12),
           ),
         ],
       );
@@ -69,7 +69,7 @@ class Summary extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 week,
-                const Divider(color: border, height: 8),
+                Divider(color: context.odin.border, height: 8),
                 month,
               ],
             )
@@ -153,9 +153,9 @@ class ActivityBoard extends StatelessWidget {
           );
       final label = '${dates.formatMediumDate(date)} · ${datum.status}';
       final color = datum.intensity == null
-          ? (future ? background : raised)
+          ? (future ? context.odin.background : context.odin.raised)
           : Color.lerp(
-              raised,
+              context.odin.raised,
               theme.colorScheme.primary,
               .18 + .82 * datum.intensity!.clamp(0, 1),
             )!;
@@ -173,7 +173,7 @@ class ActivityBoard extends StatelessWidget {
               child: Ink(
                 decoration: BoxDecoration(
                   color: color,
-                  border: Border.all(color: border),
+                  border: Border.all(color: context.odin.border),
                   borderRadius: BorderRadius.circular(2),
                 ),
                 child: datum.marker.isNotEmpty
@@ -181,8 +181,8 @@ class ActivityBoard extends StatelessWidget {
                         child: ExcludeSemantics(
                           child: Text(
                             datum.marker,
-                            style: const TextStyle(
-                              color: secondary,
+                            style: TextStyle(
+                              color: context.odin.secondary,
                               fontSize: 10,
                               height: 1,
                             ),
@@ -223,8 +223,8 @@ class ActivityBoard extends StatelessWidget {
                         child: Center(
                           child: Text(
                             name,
-                            style: const TextStyle(
-                              color: secondary,
+                            style: TextStyle(
+                              color: context.odin.secondary,
                               fontSize: 11,
                             ),
                           ),
@@ -266,7 +266,7 @@ class ActivityBoard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               legend,
-              style: const TextStyle(fontSize: 11, color: secondary),
+              style: TextStyle(fontSize: 11, color: context.odin.secondary),
             ),
           ],
         ),

@@ -3,6 +3,45 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'obsidian.dart';
+
+class DisclosureButton extends StatelessWidget {
+  const DisclosureButton(
+    this.label,
+    this.expanded,
+    this.onPressed, {
+    super.key,
+  });
+
+  final String label;
+  final bool expanded;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Semantics(
+      expanded: expanded,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: context.odin.secondary,
+          minimumSize: const Size(48, 48),
+          visualDensity: VisualDensity.standard,
+        ),
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          children: [
+            Text(label, textAlign: TextAlign.center),
+            Icon(expanded ? Icons.expand_less : Icons.expand_more, size: 18),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Keeps the natural footer in the same scrollable and reserves its visible
 /// strip by clipping the list's paint, hit testing and semantics above it.
 class StickyDisclosure extends StatefulWidget {

@@ -117,29 +117,37 @@ class TrackerRow extends StatelessWidget {
               child: primary,
             )
           : primary;
-      return TrackerCard(
+      final control = duration
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                DurationQuickAction(
+                  trackerId: tracker.id,
+                  day: day,
+                  repository: repository,
+                  canStart:
+                      editable &&
+                      tracker.archived == null &&
+                      localDay(day) == localDay(today),
+                  session: session,
+                ),
+                holder,
+              ],
+            )
+          : holder;
+      Widget timeCard({bool actionsBelow = false}) => TrackerCard(
         tracker: tracker,
         onTrackersPage: onTrackersPage,
         actions: trailing,
-        control: duration
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  DurationQuickAction(
-                    trackerId: tracker.id,
-                    day: day,
-                    repository: repository,
-                    canStart:
-                        editable &&
-                        tracker.archived == null &&
-                        localDay(day) == localDay(today),
-                    session: session,
-                  ),
-                  holder,
-                ],
-              )
-            : holder,
+        actionsBelow: actionsBelow,
+        control: control,
+      );
+      if (!duration || trailing == null || OdinLayout.windows) {
+        return timeCard();
+      }
+      return LayoutBuilder(
+        builder: (_, box) => timeCard(actionsBelow: box.maxWidth < 300),
       );
     }
     Widget input(TrackerSnapshot snapshot, {TrackerValueLayout? layout}) =>
@@ -167,7 +175,9 @@ class TrackerRow extends StatelessWidget {
               ? 'Starts ${MaterialLocalizations.of(context).formatMediumDate(tracker.start)}'
               : displayValue,
           semanticsLabel: overLimit ? '$displayValue, over limit' : null,
-          style: TextStyle(color: overLimit ? warningColor : secondary),
+          style: TextStyle(
+            color: overLimit ? warningColor : context.odin.secondary,
+          ),
         ),
       );
     }

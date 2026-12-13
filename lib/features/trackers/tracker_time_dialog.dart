@@ -197,7 +197,7 @@ class _TrackerTimeDialogState extends State<_TrackerTimeDialog> {
               side: BorderSide(
                 color: minute == _minuteMode
                     ? Theme.of(context).colorScheme.primary
-                    : border,
+                    : context.odin.border,
               ),
               foregroundColor: minute == _minuteMode
                   ? Theme.of(context).colorScheme.primary
@@ -547,7 +547,9 @@ class _DurationWheelsState extends State<_DurationWheels> {
                     color: colors.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(
-                      color: widget.value == null ? border : colors.primary,
+                      color: widget.value == null
+                          ? context.odin.border
+                          : colors.primary,
                     ),
                   ),
                 ),

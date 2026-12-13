@@ -4,6 +4,7 @@ import '../../app/completion_checkbox.dart';
 
 import '../../app/layout.dart';
 import '../../app/panel_preview.dart';
+import '../../app/sticky_disclosure.dart';
 
 import '../../app/obsidian.dart';
 import '../../app/undo.dart';
@@ -130,9 +131,10 @@ class _TaskPanelState extends State<TaskPanel> {
                 expanded = !expanded;
                 pageSize = 50;
               }),
-              morePage: TextButton(
-                onPressed: () => setState(() => pageSize += 50),
-                child: const Text('Show more tasks'),
+              morePage: DisclosureButton(
+                'Show more tasks',
+                false,
+                () => setState(() => pageSize += 50),
               ),
             ),
       detail: range != null && range.start.isAfter(repo.today)
@@ -265,7 +267,7 @@ class _TaskPanelState extends State<TaskPanel> {
         overflow: widget.preview ? TextOverflow.ellipsis : null,
         style: TextStyle(
           decoration: task.done ? TextDecoration.lineThrough : null,
-          color: task.done ? secondary : null,
+          color: task.done ? context.odin.secondary : null,
         ),
       ),
       subtitle: start == null && task.seriesId == null

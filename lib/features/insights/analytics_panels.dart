@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
+import '../../app/sticky_disclosure.dart';
 import '../../core/day.dart';
 import '../tasks/task_dialogs.dart';
 import '../today/dashboard.dart';
@@ -456,9 +457,10 @@ class _EntryHistoryState extends State<_EntryHistory> {
         const Divider(),
         for (final entry in entries.take(shown)) Text(entry),
         if (shown < count)
-          TextButton(
-            onPressed: () => setState(() => shown += 30),
-            child: const Text('Show older entries'),
+          DisclosureButton(
+            'Show older entries',
+            false,
+            () => setState(() => shown += 30),
           ),
       ],
     );

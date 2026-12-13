@@ -882,14 +882,15 @@ void main() {
       }
 
       expect(find.text('Explore'), findsNothing);
-      expect(find.text('Add widget'), findsOneWidget);
-      await tap(find.text('Add widget'));
+      expect(find.text('Add'), findsOneWidget);
+      await tap(find.text('Add'));
+      await tap(find.text('Statistic'));
       expect(
         find.widgetWithText(OutlinedButton, 'Create from scratch'),
         findsOneWidget,
       );
       await tap(find.text('Create from scratch'));
-      expect(find.text('New widget'), findsOneWidget);
+      expect(find.text('New statistic'), findsOneWidget);
       await tap(find.widgetWithText(InkWell, 'What to track'));
       expect(find.text('Search trackers'), findsOneWidget);
       expect(find.text('Your trackers'), findsNothing);
@@ -926,7 +927,7 @@ void main() {
       await tap(find.widgetWithText(FilledButton, 'Create'));
       expect(await config.pins(), hasLength(1));
       expect(find.byTooltip('Close widget gallery'), findsNothing);
-      expect(find.text('Widget created'), findsOneWidget);
+      expect(find.text('1 statistic added'), findsOneWidget);
       await tap(find.byTooltip('My tasks options'));
       expect(find.text('Unpin from Today'), findsOneWidget);
       await tap(find.text('Edit widget'));
@@ -1016,7 +1017,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.text('Add widget'));
+      await tap(find.text('Add'));
+      await tap(find.text('Statistic'));
       expect(find.text('Use a template'), findsOneWidget);
       expect(find.text('General'), findsNothing);
       expect(find.text('My widgets'), findsNothing);
@@ -1138,7 +1140,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add widget'));
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Statistic'));
       await tester.pumpAndSettle();
       expect(find.text('Use a template'), findsOneWidget);
       expect(find.text('More active trackers'), findsNothing);
@@ -1195,21 +1199,10 @@ void main() {
         find.byWidgetPredicate((w) => w is Tooltip && w.message == label);
 
     Future<void> openTrackerTemplates() async {
-      await tap(find.text('Add widget'));
+      await tap(find.text('Add'));
+      await tap(find.text('Statistic'));
       await tap(find.text(tracker.title));
     }
-
-    await tap(find.byTooltip('Customize Statistics'));
-    expect(find.text('Add widget'), findsOneWidget);
-    await openTrackerTemplates();
-    await tap(action('Add Total duration'));
-    expect(find.byTooltip('Close widget gallery'), findsNothing);
-    await openTrackerTemplates();
-    await tap(action('Add Duration over time'));
-    expect(find.byTooltip('Close widget gallery'), findsNothing);
-    expect(await config.definitions(), isEmpty);
-    await tap(find.text('Cancel'));
-    expect(await config.placements(false), isEmpty);
 
     await db.customStatement("""
       CREATE TRIGGER reject_widget_placement
@@ -1223,32 +1216,26 @@ void main() {
       find.text('Could not save your changes. Try again.'),
       findsOneWidget,
     );
-    expect(action('Remove from Statistics'), findsNothing);
     expect(await config.definitions(), isEmpty);
     await db.customStatement('DROP TRIGGER reject_widget_placement');
+
     await tap(action('Add Total duration'));
-    expect(find.byTooltip('Close widget gallery'), findsNothing);
-    final firstPreset = (await config.definitions()).single;
-    await openTrackerTemplates();
-    await tap(action('Remove from Statistics'));
-    expect(await config.placements(false), isEmpty);
-    expect(await config.definitions(), isEmpty);
-    await tap(find.text('Undo'));
-    expect((await config.placements(false)).single.hidden, isFalse);
-    expect((await config.definitions()).single.id, firstPreset.id);
-    await tap(find.byTooltip('Customize Statistics'));
-    await openTrackerTemplates();
     await tap(action('Add Duration over time'));
-    expect(find.byTooltip('Close widget gallery'), findsNothing);
-    await tap(find.text('Done'));
     expect(await config.definitions(), hasLength(2));
-    expect(await config.placements(false), hasLength(2));
-    final saved = (await config.definitions()).first;
-    final placements = await config.placements(false);
-    await config.savePlacements(false, [
-      placements.first.copyWith(hidden: true),
-      placements.last,
-    ]);
+    expect(find.text('Undo'), findsNothing);
+    await tap(action('Remove from this session').first);
+    expect(await config.definitions(), hasLength(1));
+    await tap(find.text('Done'));
+    expect(find.text('1 statistic added'), findsOneWidget);
+    await tap(find.text('Undo'));
+    expect(await config.definitions(), isEmpty);
+
+    await openTrackerTemplates();
+    await tap(action('Add Total duration'));
+    await tap(find.text('Done'));
+    final saved = (await config.definitions()).single;
+    final placement = (await config.placements(false)).single;
+    await config.savePlacements(false, [placement.copyWith(hidden: true)]);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
       MaterialApp(
@@ -1262,12 +1249,27 @@ void main() {
     await tester.pumpAndSettle();
     await openTrackerTemplates();
     await tap(action('Add Total duration'));
-    expect((await config.placements(false)).first.id, saved.id);
-    expect((await config.placements(false)).first.hidden, isFalse);
+    await tap(action('Add Duration over time'));
     expect(await config.definitions(), hasLength(2));
+    await tap(find.text('Done'));
+    expect(find.text('2 statistics added'), findsOneWidget);
     await tap(find.text('Undo'));
-    expect((await config.placements(false)).first.hidden, isTrue);
+    expect((await config.placements(false)).single.hidden, isTrue);
+    expect((await config.definitions()).single.id, saved.id);
+
+    await openTrackerTemplates();
+    await tap(action('Add Total duration'));
+    await tap(action('Add Duration over time'));
+    final later = (await config.definitions()).first;
+    await config.putDefinition(
+      AnalyticsWidgetDefinition.parse(
+        later.toJson()..['title'] = 'Changed after creation',
+      )!,
+    );
+    await tap(find.text('Done'));
+    await tap(find.text('Undo'));
     expect(await config.definitions(), hasLength(2));
+    expect((await config.placements(false)).first.hidden, isFalse);
     expect(tester.takeException(), isNull);
   });
 

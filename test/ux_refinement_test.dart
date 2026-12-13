@@ -295,7 +295,7 @@ void main() {
         int rgba(Color color) => ((color.toARGB32() & 0xffffff) << 8) | 0xff;
         expect(samples, [
           for (var quarter = 0; quarter < 4; quarter++)
-            rgba(quarter < count ? accent : progressTrack),
+            rgba(quarter < count ? accent : OdinPalette.dark.progressTrack),
         ]);
       }
     },

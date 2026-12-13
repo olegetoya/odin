@@ -68,6 +68,8 @@ class Win32Window {
   // setup. Subclasses should return false if setup fails.
   virtual bool OnCreate();
 
+  void SetAppearance(bool light);
+
   void ConfigurePlacement(const std::wstring& profile, int client_width,
                           int window_height);
 
@@ -91,7 +93,7 @@ class Win32Window {
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
   // Update the window frame's theme to match the system theme.
-  static void UpdateTheme(HWND const window);
+  void UpdateTheme(HWND window);
 
   void SavePlacement(HWND window);
   void CenterInitialWindow();
@@ -100,6 +102,7 @@ class Win32Window {
   int initial_client_width_ = 0;
   int initial_window_height_ = 0;
   bool quit_on_close_ = false;
+  bool light_ = false;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;

@@ -3,64 +3,94 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'layout.dart';
+import 'appearance_preferences.dart';
 
-const background = Color(0xff090b0d),
-    surface = Color(0xff111417),
-    raised = Color(0xff161b22),
-    border = Color(0xff252b30),
-    secondary = Color(0xff8b949e),
-    progressTrack = Color(0xff3d464f);
+export 'appearance_preferences.dart';
+
 const progressThickness = 4.0;
-const successColor = Color(0xff3fb950);
-const accents = {
-  'Emerald': 0xff3fb950,
-  'Sapphire': 0xff599df5,
-  'Amethyst': 0xffb392f0,
-  'Crimson': 0xffed646e,
-  'Amber': 0xffe6ad49,
-  'Arctic': 0xff68ced9,
-  'Rose': 0xffef99bd,
-  'Silver': 0xffb9c1ca,
-};
-Color readableAccent(Color c) {
-  while ((c.computeLuminance() + .05) / (raised.computeLuminance() + .05) <
-      4.5) {
-    c = Color.lerp(c, Colors.white, .12)!;
-  }
-  return c;
-}
 
-ThemeData obsidian(Color accent, bool comfortable) {
-  final primary = readableAccent(accent);
-  final scheme = ColorScheme.dark(
+ThemeData obsidian(
+  Color primary,
+  bool comfortable, {
+  OdinPalette palette = OdinPalette.dark,
+}) {
+  final base = palette.isLight
+      ? const ColorScheme.light()
+      : const ColorScheme.dark();
+  final scheme = base.copyWith(
     primary: primary,
-    onPrimary: Colors.black,
-    surface: surface,
-    onSurface: const Color(0xffe6edf3),
-    outline: border,
+    onPrimary: accentForeground(primary),
+    surface: palette.surface,
+    surfaceContainerLow: palette.surface,
+    surfaceContainer: palette.raised,
+    surfaceContainerHigh: palette.raised,
+    surfaceContainerHighest: palette.progressTrack,
+    onSurface: palette.text,
+    onSurfaceVariant: palette.secondary,
+    outline: palette.border,
+    outlineVariant: palette.border,
     secondary: primary,
-    error: const Color(0xffff8585),
+    onSecondary: accentForeground(primary),
+    secondaryContainer: Color.alphaBlend(
+      primary.withValues(alpha: .14),
+      palette.surface,
+    ),
+    onSecondaryContainer: palette.text,
+    error: palette.error,
   );
+  final safeInk = contrast(primary, palette.surface) >= 4.5
+      ? primary
+      : palette.text;
+  final bars = palette.isLight ? Brightness.dark : Brightness.light;
   return ThemeData(
     colorScheme: scheme,
-    scaffoldBackgroundColor: background,
+    scaffoldBackgroundColor: palette.background,
     visualDensity: comfortable ? VisualDensity.standard : VisualDensity.compact,
-    dividerColor: border,
+    dividerColor: palette.border,
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: palette.text,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      textStyle: TextStyle(color: palette.surface),
+    ),
     sliderTheme: const SliderThemeData(
       trackHeight: progressThickness,
       trackShape: OdinSliderTrackShape(),
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
+    progressIndicatorTheme: ProgressIndicatorThemeData(
       linearMinHeight: progressThickness,
-      linearTrackColor: progressTrack,
+      linearTrackColor: palette.progressTrack,
     ),
-    focusColor: primary.withValues(alpha: .25),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: background,
+    focusColor: safeInk.withValues(alpha: .25),
+    appBarTheme: AppBarTheme(
+      backgroundColor: palette.background,
       surfaceTintColor: Colors.transparent,
+      systemOverlayStyle: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: bars,
+        statusBarBrightness: scheme.brightness,
+        systemNavigationBarColor: palette.background,
+        systemNavigationBarIconBrightness: bars,
+      ),
     ),
-    inputDecorationTheme: const InputDecorationTheme(
-      border: OutlineInputBorder(),
+    dialogTheme: DialogThemeData(
+      backgroundColor: palette.surface,
+      titleTextStyle: ThemeData.from(colorScheme: scheme)
+          .textTheme
+          .headlineSmall,
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: safeInk),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(foregroundColor: safeInk),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      border: const OutlineInputBorder(),
+      focusedBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: safeInk, width: 2),
+      ),
     ),
   );
 }
@@ -105,10 +135,16 @@ class OrbitLogo extends StatelessWidget {
   );
   static Future<String> get loaded => _asset;
 
-  static String tinted(String svg, Color color) => svg.replaceAll(
-    '#3fb950',
-    '#${color.toARGB32().toRadixString(16).substring(2)}',
-  );
+  static String tinted(String svg, Color color, OdinPalette palette) => svg
+      .replaceAll(
+        '#101316',
+        colorHex(palette.isLight ? palette.surface : const Color(0xff101316)),
+      )
+      .replaceAll(
+        '#25292d',
+        colorHex(palette.isLight ? palette.border : const Color(0xff25292d)),
+      )
+      .replaceAll('#3fb950', colorHex(color));
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
@@ -117,7 +153,7 @@ class OrbitLogo extends StatelessWidget {
       future: _asset,
       builder: (context, snapshot) => snapshot.hasData
           ? SvgPicture.string(
-              tinted(snapshot.data!, color),
+              tinted(snapshot.data!, color, context.odin),
               semanticsLabel: 'ODIN orbit',
             )
           : const SizedBox.shrink(),
@@ -141,12 +177,12 @@ class Panel extends StatelessWidget {
     this.titleStyle,
     this.minimumHeaderHeight = 0,
     this.buildPreview,
-    this.borderColor = border,
+    this.borderColor,
     super.key,
   });
   final String title;
   final String? detail;
-  final Color borderColor;
+  final Color? borderColor;
   final Widget child;
   final Widget? titleAction, footer;
   final bool inlineDetail;
@@ -165,7 +201,10 @@ class Panel extends StatelessWidget {
     );
     final count = detail == null
         ? null
-        : Text(detail!, style: const TextStyle(color: secondary, fontSize: 12));
+        : Text(
+            detail!,
+            style: TextStyle(color: context.odin.secondary, fontSize: 12),
+          );
     final heading = inlineDetail && count != null
         ? Wrap(
             spacing: 10,
@@ -219,8 +258,11 @@ class Panel extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(inset),
       decoration: BoxDecoration(
-        color: surface,
-        border: Border.all(color: borderColor, width: outline),
+        color: context.odin.surface,
+        border: Border.all(
+          color: borderColor ?? context.odin.border,
+          width: outline,
+        ),
         borderRadius: BorderRadius.circular(4),
       ),
       child: buildPreview != null

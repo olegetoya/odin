@@ -168,28 +168,51 @@ class GoalRepository {
     return deleted;
   }
 
-  Future<bool> undoCreation(Goal created) async {
-    String settings(Goal goal) => jsonEncode(
-      goal.toJson()
-        ..remove('achievedAt')
-        ..remove('archivedAt')
-        ..remove('result'),
-    );
-    final undone = await db.transaction(() async {
+  Future<Future<bool> Function()> create(
+    Goal goal, {
+    required bool windows,
+    required bool todayPin,
+    ChartPin? todayPlacement,
+  }) async {
+    Future<String> footprint() async => jsonEncode([
+      for (final platform in [windows, !windows])
+        [
+          for (final item in await placements(platform))
+            if (item.id == goal.id) item.toJson(),
+        ],
+      [
+        for (final pin in await _config.pins())
+          if (pin.definitionId == goal.id) pin.toJson(),
+      ],
+    ]);
+
+    final created = await db.transaction(() async {
+      if ((await read()).any((item) => item.id == goal.id)) {
+        throw StateError('Goal already exists');
+      }
+      await _store(
+        goal,
+        windows: windows,
+        place: !goal.archived,
+        todayPin: todayPin,
+        todayPlacement: todayPlacement,
+      );
+      return footprint();
+    });
+    changes.value++;
+
+    return () => db.transaction(() async {
       final current = (await read())
-          .where((goal) => goal.id == created.id)
+          .where((item) => item.id == goal.id)
           .firstOrNull;
-      if (current == null || settings(current) != settings(created)) {
+      if (current == null ||
+          jsonEncode(current.toJson()) != jsonEncode(goal.toJson()) ||
+          await footprint() != created) {
         return false;
       }
-      await _delete(created.id);
+      await _delete(goal.id);
       return true;
     });
-    if (undone) {
-      changes.value++;
-      _config.notifyPinsChanged();
-    }
-    return undone;
   }
 
   /// Called within the transaction that removes a tracker.

@@ -50,8 +50,8 @@ class TrackerCard extends StatelessWidget {
       vertical: 6,
     ),
     decoration: BoxDecoration(
-      color: surface,
-      border: Border.all(color: border),
+      color: context.odin.surface,
+      border: Border.all(color: context.odin.border),
       borderRadius: BorderRadius.circular(4),
     ),
     child: Material(
@@ -104,8 +104,8 @@ class TrackerCard extends StatelessWidget {
                                 child: Text(
                                   subtitle,
                                   maxLines: 1,
-                                  style: const TextStyle(
-                                    color: secondary,
+                                  style: TextStyle(
+                                    color: context.odin.secondary,
                                     fontSize: 11,
                                   ),
                                 ),
@@ -114,8 +114,8 @@ class TrackerCard extends StatelessWidget {
                                 subtitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: secondary,
+                                style: TextStyle(
+                                  color: context.odin.secondary,
                                   fontSize: 11,
                                 ),
                               ),

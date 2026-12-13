@@ -129,7 +129,7 @@ class _TodayPageState extends State<TodayPage> {
           frame: widget.frame,
           leading: Text(
             MaterialLocalizations.of(context).formatFullDate(today),
-            style: const TextStyle(color: secondary),
+            style: TextStyle(color: context.odin.secondary),
           ),
           customizeLabel: 'Customize dashboard',
           customize: current == null || draft != null || saving
@@ -370,7 +370,7 @@ class _TodayPageState extends State<TodayPage> {
     return Material(
       color: target
           ? Theme.of(context).colorScheme.primary.withValues(alpha: .18)
-          : raised,
+          : context.odin.raised,
       borderRadius: BorderRadius.circular(8),
       child: Row(
         children: [
@@ -378,7 +378,7 @@ class _TodayPageState extends State<TodayPage> {
             Draggable<DashboardPanel>(
               data: tile.panel,
               feedback: Material(
-                color: raised,
+                color: context.odin.raised,
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
@@ -387,9 +387,13 @@ class _TodayPageState extends State<TodayPage> {
               ),
               child: Tooltip(
                 message: 'Drag ${tile.panel.label} to reorder',
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-                  child: Icon(Icons.drag_indicator, color: secondary, size: 18),
+                  child: Icon(
+                    Icons.drag_indicator,
+                    color: context.odin.secondary,
+                    size: 18,
+                  ),
                 ),
               ),
             )

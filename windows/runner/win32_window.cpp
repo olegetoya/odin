@@ -33,9 +33,6 @@ constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 ///
 /// A value of 0 indicates apps should use dark mode. A non-zero or missing
 /// value indicates apps should use light mode.
-constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
-  L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
-constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme";
 
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
@@ -373,26 +370,22 @@ void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
 }
 
+void Win32Window::SetAppearance(bool light) {
+  light_ = light;
+  UpdateTheme(GetHandle());
+}
+
 void Win32Window::UpdateTheme(HWND const window) {
   const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_DONOTROUND;
-  const COLORREF caption = RGB(9, 11, 13);  // Matches Flutter's Obsidian background.
-  const COLORREF text = RGB(230, 237, 243);
+  const COLORREF caption = light_ ? RGB(240, 242, 245) : RGB(9, 11, 13);
+  const COLORREF text = light_ ? RGB(32, 38, 46) : RGB(230, 237, 243);
   const COLORREF border = DWMWA_COLOR_NONE;
   DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
   DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
   DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text, sizeof(text));
   DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
 
-  DWORD light_mode;
-  DWORD light_mode_size = sizeof(light_mode);
-  LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
-                               kGetPreferredBrightnessRegValue,
-                               RRF_RT_REG_DWORD, nullptr, &light_mode,
-                               &light_mode_size);
-
-  if (result == ERROR_SUCCESS) {
-    BOOL enable_dark_mode = light_mode == 0;
-    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                          &enable_dark_mode, sizeof(enable_dark_mode));
-  }
+  const BOOL enable_dark_mode = !light_;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                        &enable_dark_mode, sizeof(enable_dark_mode));
 }

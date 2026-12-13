@@ -133,7 +133,10 @@ class _CalendarPeriodTrackersState extends State<CalendarPeriodTrackers> {
     ];
     return TrackerCard(
       tracker: tracker,
-      detail: Text(lines.join('\n'), style: const TextStyle(color: secondary)),
+      detail: Text(
+        lines.join('\n'),
+        style: TextStyle(color: context.odin.secondary),
+      ),
       actions: IconButton(
         tooltip: 'History for ${tracker.title}',
         icon: const Icon(Icons.chevron_right, size: 18),

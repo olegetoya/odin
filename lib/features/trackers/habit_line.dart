@@ -72,7 +72,7 @@ class _HabitLineState extends State<HabitLine> {
             children: [
               Text(
                 '${progress.weekCount} / ${progress.weekTarget}${progress.weekFrozen ? ' · Frozen' : ''}',
-                style: const TextStyle(fontSize: 11, color: secondary),
+                style: TextStyle(fontSize: 11, color: context.odin.secondary),
                 maxLines: compact ? 1 : null,
               ),
               Padding(
@@ -108,13 +108,13 @@ class _HabitLineState extends State<HabitLine> {
       detail: progress == null
           ? Text(
               'Starts ${MaterialLocalizations.of(context).formatMediumDate(tracker.start)}',
-              style: const TextStyle(color: secondary),
+              style: TextStyle(color: context.odin.secondary),
             )
           : compact
           ? null
           : Text(
               'Best: ${progress.best} ${weekly ? 'weeks' : 'days'} · Total: ${progress.total}',
-              style: const TextStyle(color: secondary, fontSize: 12),
+              style: TextStyle(color: context.odin.secondary, fontSize: 12),
             ),
       progress: meter,
     );

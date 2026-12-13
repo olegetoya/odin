@@ -189,9 +189,9 @@ class _RepeatEditorState extends State<_RepeatEditor> {
                   ),
                 ],
               ),
-              const Text(
+              Text(
                 'This task is absent on days off.',
-                style: TextStyle(color: secondary),
+                style: TextStyle(color: context.odin.secondary),
               ),
             ],
             ListTile(
@@ -309,7 +309,10 @@ class _PreviewMonth extends StatelessWidget {
           children: [
             for (final name in weekdayNames)
               Center(
-                child: Text(name[0], style: const TextStyle(color: secondary)),
+                child: Text(
+                  name[0],
+                  style: TextStyle(color: context.odin.secondary),
+                ),
               ),
           ],
         ),

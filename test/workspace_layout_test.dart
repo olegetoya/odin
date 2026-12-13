@@ -7,6 +7,7 @@ import 'package:odin/app/layout.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task_repository.dart';
+import 'package:odin/features/goals/goals_page.dart';
 import 'package:odin/features/today/dashboard.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
@@ -71,7 +72,6 @@ void main() {
         'Calendar',
         'Trackers',
         'Statistics',
-        'Goals',
         'Settings',
         'Today',
       ]) {
@@ -96,6 +96,8 @@ void main() {
           );
         }
         if (name == 'Statistics') {
+          expect(find.widgetWithText(ListTile, 'Goals'), findsNothing);
+          expect(find.byType(GoalsSection), findsOneWidget);
           final period = find.byKey(const ValueKey('Statistics period'));
           expect(tester.getSize(period).width, OdinLayout.workspaceMaxWidth);
           final headerTop = tester.getTopLeft(header);

@@ -192,13 +192,10 @@ class ArchiveDisclosure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget button(VoidCallback press) => Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: TextButton.icon(
-        onPressed: press,
-        icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-        label: Text(expanded ? 'Hide archived' : 'Show archived'),
-      ),
+    Widget button(VoidCallback press) => DisclosureButton(
+      expanded ? 'Hide archived' : 'Show archived',
+      expanded,
+      press,
     );
     return expanded
         ? StickyDisclosure(body: content, footer: button, collapse: toggle)

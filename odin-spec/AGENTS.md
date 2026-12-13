@@ -12,7 +12,7 @@ Read `UX_REFINEMENT.md`, `SPECIFICATION.md`, `ARCHITECTURE.md`, and `DESIGN.md` 
 
 Goal progress derives from existing facts and local dates. Keep one goal identity across Goals and Today. Retain archived snapshots. Maintain the repaired inline Android Counter and Limit controls when changing analytics or goal UI. Use [Statistics & Goals](ODIN-Statistics-and-Goals.md) for matrix, lifecycle and migration requirements.
 
-Honor the shared main-page header and the 1200 px workspace. Keep Trackers and Goals single-column, even with many cards. Trackers reorder only in Customize, and both lists use the top archive switch. Keep Streak Freeze on Today and Calendar. Today defaults exclude Task completion but allow it in Customize. Weekly planning stays available from Calendar. Add galleries show per-tracker templates and custom creation. Keep General in Customize and preserve draft Save/Cancel behavior and linked data. See [Interface Unification & Simplification](ODIN-Interface-Unification-and-Simplification.md).
+Honor the shared main-page header and the 1200 px workspace. Keep Trackers and Goals single-column, even with many cards. Trackers and Goals reorder active cards only in Customize. Both lists disclose archives below the active cards. Keep Streak Freeze on Today and Calendar. Today defaults exclude Task completion but allow it in Customize. Weekly planning stays available from Calendar. Add galleries show per-tracker templates and custom creation. Keep Add standard panel in Customize where supported and preserve draft Save/Cancel behavior and linked data. See [Interface Unification & Simplification](ODIN-Interface-Unification-and-Simplification.md).
 
 ## Workflow
 

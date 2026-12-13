@@ -122,7 +122,7 @@ void main() {
       final rating = inside(TrackerKind.rating, find.byType(Slider));
       expect(
         SliderTheme.of(tester.element(rating)).inactiveTrackColor,
-        progressTrack,
+        OdinPalette.dark.progressTrack,
       );
       expect(tester.getSize(rating).width, greaterThan(250));
       expect(inside(TrackerKind.duration, find.byType(Slider)), findsNothing);

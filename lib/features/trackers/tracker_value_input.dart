@@ -354,13 +354,16 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
     final goalWidth = _stepTextWidth(context, denominator) + 1;
     final goal = Text(
       denominator,
-      style: style.copyWith(color: secondary),
+      style: style.copyWith(color: context.odin.secondary),
       maxLines: 1,
       overflow: OdinLayout.windows
           ? TextOverflow.ellipsis
           : TextOverflow.visible,
     );
-    final separator = Text('/', style: style.copyWith(color: secondary));
+    final separator = Text(
+      '/',
+      style: style.copyWith(color: context.odin.secondary),
+    );
     return InputDecorator(
       isFocused: _focused,
       decoration: InputDecoration(
@@ -443,7 +446,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         trackShape: const OdinSliderTrackShape(),
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
         tickMarkShape: SliderTickMarkShape.noTickMark,
-        inactiveTrackColor: progressTrack,
+        inactiveTrackColor: context.odin.progressTrack,
         activeTrackColor: theme.colorScheme.primary,
       ),
       child: Semantics(
@@ -501,7 +504,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
                         trailing,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: secondary),
+                        style: TextStyle(color: context.odin.secondary),
                       ),
                     ),
                   ),

@@ -43,7 +43,7 @@ class TrackerTimeControl extends StatelessWidget {
         (states) => BorderSide(
           color: states.contains(WidgetState.focused)
               ? theme.colorScheme.primary
-              : border,
+              : context.odin.border,
         ),
       ),
     );

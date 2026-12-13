@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
+import '../../app/sticky_disclosure.dart';
 
 class SettingsSection extends StatefulWidget {
   const SettingsSection(
@@ -27,29 +28,15 @@ class _SettingsSectionState extends State<SettingsSection> {
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(height: 1, color: border),
+        Divider(height: 1, color: context.odin.border),
         ...widget.rows,
         if (widget.more.isNotEmpty) ...[
           if (expanded) ...widget.more,
-          const Divider(height: 1, color: border),
-          Semantics(
-            expanded: expanded,
-            child: TextButton(
-              onPressed: () => setState(() => expanded = !expanded),
-              style: TextButton.styleFrom(foregroundColor: secondary),
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6,
-                children: [
-                  Text(expanded ? 'Show less' : 'More settings'),
-                  Icon(
-                    expanded ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
-                  ),
-                ],
-              ),
-            ),
+          Divider(height: 1, color: context.odin.border),
+          DisclosureButton(
+            expanded ? 'Show less' : 'More settings',
+            expanded,
+            () => setState(() => expanded = !expanded),
           ),
         ],
       ],
@@ -76,7 +63,7 @@ class SettingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Text(
       label,
-      style: TextStyle(color: enabled ? null : secondary),
+      style: TextStyle(color: enabled ? null : context.odin.secondary),
     );
     return Semantics(
       enabled: enabled,
@@ -117,7 +104,7 @@ class SettingRow extends StatelessWidget {
             if (help != null)
               Text(
                 help!,
-                style: const TextStyle(color: secondary, fontSize: 12),
+                style: TextStyle(color: context.odin.secondary, fontSize: 12),
               ),
           ],
         ),
@@ -147,11 +134,13 @@ class SettingSwitch extends StatelessWidget {
     minTileHeight: OdinLayout.windows ? null : 48,
     title: Text(
       label,
-      style: onChanged == null ? const TextStyle(color: secondary) : null,
+      style: onChanged == null
+          ? TextStyle(color: context.odin.secondary)
+          : null,
     ),
     subtitle: help == null
         ? null
-        : Text(help!, style: const TextStyle(color: secondary)),
+        : Text(help!, style: TextStyle(color: context.odin.secondary)),
     value: onChanged != null && value,
     onChanged: onChanged,
   );
@@ -169,9 +158,9 @@ class SettingChoice<T> extends StatelessWidget {
     constraints: const BoxConstraints(maxWidth: 200),
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: raised,
+        color: context.odin.raised,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: border),
+        border: Border.all(color: context.odin.border),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10),

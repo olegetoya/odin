@@ -429,12 +429,12 @@ class _TaskEditorState extends State<_TaskEditor> {
                   'Series starts ${MaterialLocalizations.of(context).formatCompactDate(rule.start)}'
                   '${rule.last == null ? ' with no end date' : ' through ${MaterialLocalizations.of(context).formatCompactDate(rule.last!)}'}'
                   '${rule.total == null ? '' : ' \u00b7 ${rule.total} scheduled occurrences'}',
-                  style: const TextStyle(color: secondary),
+                  style: TextStyle(color: context.odin.secondary),
                 ),
                 if (!rule.bounded)
                   Text(
                     'Conflicts checked through ${MaterialLocalizations.of(context).formatCompactDate(localDay(rule.start.isAfter(widget.repository.today) ? rule.start : widget.repository.today, 29))}.',
-                    style: const TextStyle(color: secondary),
+                    style: TextStyle(color: context.odin.secondary),
                   ),
               ],
               if (saving && examined > 0) Text('Checked $examined dates'),
@@ -493,7 +493,7 @@ Future<_BatchDecision?> _confirmBatchConflicts(
               for (final entry in dates.entries.take(25)) ...[
                 Text(
                   localization.formatMediumDate(entry.key),
-                  style: const TextStyle(color: secondary),
+                  style: TextStyle(color: context.odin.secondary),
                 ),
                 for (final match in entry.value.take(5))
                   Text(
@@ -564,7 +564,7 @@ class AddTaskButton extends StatelessWidget {
         foregroundColor: accent,
         backgroundColor: Color.alphaBlend(
           accent.withValues(alpha: .10),
-          surface,
+          context.odin.surface,
         ),
         side: BorderSide(color: accent),
         shape: const CircleBorder(),

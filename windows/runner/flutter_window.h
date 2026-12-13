@@ -23,6 +23,13 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  bool SetIdentityIcon(const std::wstring& path);
+  void UpdateTrayIcon();
+  void ReleaseIdentityIcons(HWND window);
+  HICON large_icon_ = nullptr;
+  HICON small_icon_ = nullptr;
+  UINT taskbar_created_ = 0;
+
   // The project to run.
   flutter::DartProject project_;
 

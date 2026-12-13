@@ -79,7 +79,7 @@ class _StreakDisplayState extends State<StreakDisplay>
     final theme = Theme.of(context);
     final classic = HabitPresentation.of(context)?.classic == true;
     final accent = theme.colorScheme.primary;
-    final color = progress.current == 0 ? secondary : accent;
+    final color = progress.current == 0 ? context.odin.secondary : accent;
     return Tooltip(
       message: label,
       excludeFromSemantics: true,
@@ -105,6 +105,7 @@ class _StreakDisplayState extends State<StreakDisplay>
                     streak: progress.current,
                     weekly: weekly,
                     motion: _motion,
+                    palette: context.odin,
                   ),
                 ),
               ),
@@ -120,7 +121,10 @@ class _StreakDisplayState extends State<StreakDisplay>
             ),
             if (widget.large)
               Flexible(
-                child: Text(unit, style: const TextStyle(color: secondary)),
+                child: Text(
+                  unit,
+                  style: TextStyle(color: context.odin.secondary),
+                ),
               ),
           ],
         ),
@@ -135,12 +139,14 @@ class StreakFlamePainter extends CustomPainter {
     required this.streak,
     required this.weekly,
     required this.motion,
+    this.palette = OdinPalette.dark,
   }) : super(repaint: motion);
 
   final Color color;
   final int streak;
   final bool weekly;
   final Animation<double> motion;
+  final OdinPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -177,11 +183,11 @@ class StreakFlamePainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.15
-          ..color = secondary.withValues(alpha: .52),
+          ..color = palette.secondary.withValues(alpha: .52),
       );
       canvas.drawOval(
         const Rect.fromLTWH(16, 38, 8, 2),
-        Paint()..color = secondary.withValues(alpha: .28),
+        Paint()..color = palette.secondary.withValues(alpha: .28),
       );
       if (envelope < .01) {
         canvas.restore();
@@ -193,7 +199,11 @@ class StreakFlamePainter extends CustomPainter {
       );
     }
     final light = Color.lerp(color, Colors.white, .62)!;
-    final edge = Color.lerp(color, const Color(0xff14151e), .24)!;
+    final edge = Color.lerp(
+      color,
+      palette.isLight ? palette.text : const Color(0xff14151e),
+      .24,
+    )!;
     final glowBounds = Rect.fromCenter(
       center: const Offset(20, 30),
       width: 40,
@@ -254,6 +264,7 @@ class StreakFlamePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(StreakFlamePainter oldDelegate) =>
+      palette != oldDelegate.palette ||
       color != oldDelegate.color ||
       streak != oldDelegate.streak ||
       weekly != oldDelegate.weekly ||

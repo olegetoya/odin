@@ -148,48 +148,142 @@ void main() {
     expect(find.text('No tasks planned.'), findsOneWidget);
     expect(find.text('Task completion'), findsNothing);
   });
-  testWidgets('Settings validates HEX and saves the chosen accent', (
-    tester,
-  ) async {
-    final saved = <String, int>{};
-    final db = OdinDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    await tester.pumpWidget(
-      OdinApp(
-        today: today,
-        environment: Environment.development,
-        tasks: TaskRepository(db),
-        trackers: TrackerRepository(db),
-        preferences: const {},
-        save: (name, value) async {
-          saved[name] = value;
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('More settings').first);
-    await tester.pumpAndSettle();
-    final field = find.byType(TextField);
-    await tester.enterText(field, 'oops');
-    await tester.tap(find.byTooltip('Apply color'));
-    await tester.pumpAndSettle();
-    expect(find.text('Enter six hexadecimal digits'), findsOneWidget);
-    expect(saved, isEmpty);
-    await tester.enterText(field, '#336699');
-    await tester.tap(find.byTooltip('Apply color'));
-    await tester.pumpAndSettle();
-    expect(saved['accent'], 0xff336699);
-    expect(find.text('Enter six hexadecimal digits'), findsNothing);
-  });
-  test('Every preset and black remain readable on raised surfaces', () {
-    for (final argb in [...accents.values, 0xff000000]) {
-      final color = readableAccent(Color(argb));
+  testWidgets(
+    'Appearance applies themes and commits custom colors only after confirmation',
+    (tester) async {
+      final saved = <String, int>{};
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      Future<void> start() async {
+        await tester.pumpWidget(
+          OdinApp(
+            key: UniqueKey(),
+            today: today,
+            environment: Environment.development,
+            tasks: TaskRepository(db),
+            trackers: TrackerRepository(db),
+            preferences: saved,
+            save: (name, value) async => saved[name] = value,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      OdinAppearance applied() => OdinAppearance.fromPreferences(saved);
+      await start();
+      await tap(find.byTooltip('Settings'));
+      await tap(find.text('Sapphire'));
+      await tap(find.text('Light'));
+      expect(applied().accent, const Color(0xff245eaa));
       expect(
-        (color.computeLuminance() + .05) / (raised.computeLuminance() + .05),
-        greaterThanOrEqualTo(4.5),
+        Theme.of(tester.element(find.text('Light'))).brightness,
+        Brightness.light,
       );
-    }
-  });
+
+      await tap(find.text('Custom'));
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'oops');
+      await tester.pumpAndSettle();
+      expect(find.text('Enter six hexadecimal digits'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Apply'))
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(field, '#FFFFFF');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Adjusted for readability:'), findsOneWidget);
+      await tap(find.text('Do not adjust'));
+      await tap(find.text('Apply'));
+      expect(find.text('Apply anyway?'), findsOneWidget);
+      await tap(find.text('Cancel').last);
+      expect(tester.widget<TextField>(field).controller!.text, '#FFFFFF');
+      expect(applied().preset, 1);
+      await tap(find.text('Apply'));
+      await tap(find.text('Apply').last);
+      expect(applied().isCustom, isTrue);
+      expect(applied().accent, Colors.white);
+      expect(applied().doNotAdjust, isTrue);
+
+      await tap(find.text('Emerald'));
+      await start();
+      await tap(find.byTooltip('Settings'));
+      await tap(find.text('Custom'));
+      expect(tester.widget<TextField>(field).controller!.text, '#FFFFFF');
+      await tester.enterText(field, '#336699');
+      await tap(find.text('Cancel'));
+      expect(applied().preset, 0);
+      expect(applied().custom, Colors.white);
+    },
+  );
+
+  test(
+    'Preset identity, custom extremes and legacy colors survive theme changes',
+    () {
+      const expectedDark = [
+        0xff3fb950,
+        0xff599df5,
+        0xffb392f0,
+        0xffed646e,
+        0xffe6ad49,
+        0xff68ced9,
+        0xffef99bd,
+        0xffb9c1ca,
+      ];
+      const expectedLight = [
+        0xff247a3b,
+        0xff245eaa,
+        0xff7148b1,
+        0xffb52e41,
+        0xff8b5a0a,
+        0xff006c78,
+        0xffa23c70,
+        0xff59636f,
+      ];
+      for (final (index, value) in expectedDark.indexed) {
+        final dark = OdinAppearance.fromPreferences({'accent': value});
+        expect(dark.preset, index);
+        expect(dark.accent.toARGB32(), value);
+        final light = dark.copyWith(palette: OdinPalette.light);
+        expect(light.accent.toARGB32(), expectedLight[index]);
+        expect(
+          OdinAppearance.fromPreferences({appearancePreference: light.encoded})
+              .preset,
+          index,
+        );
+      }
+      for (final palette in OdinPalette.values) {
+        for (final raw in [
+          Colors.black,
+          Colors.white,
+          const Color(0xffffff00),
+          palette.raised,
+        ]) {
+          final adjusted = correctedAccent(raw, palette);
+          expect(palette.minimumContrast(adjusted), greaterThanOrEqualTo(2));
+          if (palette.minimumContrast(raw) >= 2) expect(adjusted, raw);
+          final appearance = OdinAppearance.fromPreferences({
+            'accent': raw.toARGB32(),
+          }).copyWith(palette: palette, doNotAdjust: true);
+          expect(appearance.accent, raw);
+          expect(
+            palette.minimumContrast(appearance.externalAccent),
+            greaterThanOrEqualTo(4.5),
+          );
+          expect(
+            contrast(accentForeground(raw), raw),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+      }
+    },
+  );
 }

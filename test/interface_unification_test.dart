@@ -46,8 +46,7 @@ void main() {
         '10 Aug 2026',
         '',
         'Add tracker',
-        'Add widget',
-        'Add goal',
+        'Add',
       ].indexed) {
         final destination = find.byType(NavigationDestination).at(index);
         await tap(tester, destination);

@@ -4,6 +4,7 @@ import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../app/undo.dart';
 import '../../app/sticky_disclosure.dart';
+import '../../core/persistence/database.dart';
 import '../trackers/tracker.dart';
 import '../trackers/tracker_icon_picker.dart';
 
@@ -13,6 +14,7 @@ typedef GalleryEntry = ({
   IconData icon,
   String? Function()? value,
   bool added,
+  String? presetKey,
   Future<CreationUndo?> Function() toggle,
   Future<CreationUndo?> Function()? open,
 });
@@ -31,10 +33,56 @@ typedef GalleryTemplates = ({
   List<GallerySource> archived,
 });
 
+Future<void> showWidgetGallery(
+  BuildContext context,
+  OdinDatabase db, {
+  required GalleryTemplates Function() templates,
+  required Future<CreationUndo?> Function() create,
+  required Future<void> Function() refresh,
+  bool goals = false,
+}) async {
+  final session = <Object, CreationUndo>{};
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => WidgetGallery(
+      templates: templates,
+      createWidget: create,
+      session: session,
+      refresh: refresh,
+      goals: goals,
+    ),
+  );
+  if (!context.mounted || session.isEmpty) return;
+  final count = session.length;
+  final noun = goals
+      ? (count == 1 ? 'goal' : 'goals')
+      : (count == 1 ? 'statistic' : 'statistics');
+  await offerCreationUndo(context, '$count $noun added', () async {
+    try {
+      await db.transaction(() async {
+        for (final undo in session.values.toList().reversed) {
+          if (!await undo()) throw const _GalleryChanged();
+        }
+      });
+      await refresh();
+      return true;
+    } on _GalleryChanged {
+      return false;
+    }
+  });
+}
+
+class _GalleryChanged implements Exception {
+  const _GalleryChanged();
+}
+
 class WidgetGallery extends StatefulWidget {
   const WidgetGallery({
     required this.templates,
     required this.createWidget,
+    required this.session,
+    required this.refresh,
     this.goals = false,
     super.key,
   });
@@ -42,6 +90,8 @@ class WidgetGallery extends StatefulWidget {
   final GalleryTemplates Function() templates;
   final Future<CreationUndo?> Function() createWidget;
   final bool goals;
+  final Map<Object, CreationUndo> session;
+  final Future<void> Function() refresh;
 
   @override
   State<WidgetGallery> createState() => _WidgetGalleryState();
@@ -54,18 +104,29 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   bool showArchived = false;
   final expandedSources = <String>{};
 
-  Future<void> run(Future<CreationUndo?> Function() action) async {
+  Future<void> run(
+    Future<CreationUndo?> Function() action, {
+    String? presetKey,
+    bool closeAfter = false,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final undo = await action();
-      if (mounted &&
-          undo != null &&
-          ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.pop(context, undo);
+      final key = presetKey ?? Object();
+      if (widget.session[key] case final remove?) {
+        if (!await remove()) throw const _GalleryChanged();
+        widget.session.remove(key);
+      } else {
+        final undo = await action();
+        if (undo == null) return;
+        widget.session[key] = undo;
+      }
+      await widget.refresh();
+      if (mounted && closeAfter && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
       }
     } catch (_) {
       if (mounted) {
@@ -94,7 +155,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
               children: [
                 Expanded(
                   child: Text(
-                    widget.goals ? 'Add goal' : 'Add widget',
+                    widget.goals ? 'Add goal' : 'Add statistic',
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -103,7 +164,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                 IconButton(
                   tooltip: widget.goals
                       ? 'Close goal gallery'
-                      : 'Close widget gallery',
+                      : 'Close statistic gallery',
                   onPressed: busy ? null : () => Navigator.pop(context),
                   icon: const Icon(Icons.close),
                 ),
@@ -125,19 +186,28 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                     children: [
                       _heading('Use a template'),
                       ...rows,
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.symmetric(vertical: 12),
                         child: Row(
                           spacing: 10,
                           children: [
-                            Expanded(child: Divider(color: border)),
-                            Text('or', style: TextStyle(color: secondary)),
-                            Expanded(child: Divider(color: border)),
+                            Expanded(
+                              child: Divider(color: context.odin.border),
+                            ),
+                            Text(
+                              'or',
+                              style: TextStyle(color: context.odin.secondary),
+                            ),
+                            Expanded(
+                              child: Divider(color: context.odin.border),
+                            ),
                           ],
                         ),
                       ),
                       OutlinedButton.icon(
-                        onPressed: busy ? null : () => run(widget.createWidget),
+                        onPressed: busy
+                            ? null
+                            : () => run(widget.createWidget, closeAfter: true),
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size.fromHeight(48),
                           visualDensity: VisualDensity.standard,
@@ -154,6 +224,25 @@ class _WidgetGalleryState extends State<WidgetGallery> {
                 ],
               ),
             ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.session.isEmpty
+                        ? ''
+                        : '${widget.session.length} added',
+                    style: TextStyle(color: context.odin.secondary),
+                    semanticsLabel: widget.session.isEmpty
+                        ? null
+                        : '${widget.session.length} added in this session',
+                  ),
+                ),
+                FilledButton(
+                  onPressed: busy ? null : () => Navigator.pop(context),
+                  child: const Text('Done'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -164,7 +253,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
           ? Dialog(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(color: border),
+                side: BorderSide(color: context.odin.border),
               ),
               child: SizedBox(width: 720, child: content),
             )
@@ -176,22 +265,13 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     padding: const EdgeInsets.only(top: 12, bottom: 4),
     child: Text(
       name,
-      style: Theme.of(context).textTheme.labelLarge?.copyWith(color: secondary),
+      style: Theme.of(context).textTheme.labelLarge
+          ?.copyWith(color: context.odin.secondary),
     ),
   );
 
   Widget _disclosure(String name, bool expanded, VoidCallback onPressed) =>
-      Center(
-        child: TextButton.icon(
-          onPressed: busy ? null : onPressed,
-          iconAlignment: IconAlignment.end,
-          icon: Icon(
-            expanded ? Icons.expand_less : Icons.expand_more,
-            size: 18,
-          ),
-          label: Text(name),
-        ),
-      );
+      DisclosureButton(name, expanded, busy ? null : onPressed);
 
   List<Widget> _templateRows() {
     final templates = widget.templates();
@@ -268,12 +348,12 @@ class _WidgetGalleryState extends State<WidgetGallery> {
         title: Text(
           source.name,
           style: theme.textTheme.titleSmall?.copyWith(
-            color: source.archived ? secondary : null,
+            color: source.archived ? context.odin.secondary : null,
           ),
         ),
         subtitle: Text(
           source.description,
-          style: const TextStyle(color: secondary),
+          style: TextStyle(color: context.odin.secondary),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -281,7 +361,9 @@ class _WidgetGalleryState extends State<WidgetGallery> {
           children: [
             Text(
               '${variants.length} ${variants.length == 1 ? 'template' : 'templates'}',
-              style: theme.textTheme.bodySmall?.copyWith(color: secondary),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: context.odin.secondary,
+              ),
             ),
             Icon(expanded ? Icons.expand_less : Icons.expand_more),
           ],
@@ -295,7 +377,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
               }),
       ),
     );
-    yield const Divider(height: 1, color: border);
+    yield Divider(height: 1, color: context.odin.border);
     for (final entry in expanded ? variants : const <GalleryEntry>[]) {
       yield Padding(
         padding: const EdgeInsetsDirectional.only(start: 16),
@@ -308,7 +390,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
     width: 40,
     height: 40,
     decoration: BoxDecoration(
-      color: raised,
+      color: context.odin.raised,
       borderRadius: BorderRadius.circular(5),
     ),
     child: Center(child: child),
@@ -317,7 +399,8 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   Widget _entry(GalleryEntry entry) => GalleryEntryRow(
     entry,
     goalTemplate: widget.goals,
-    run: busy ? null : run,
+    sessionAdded: widget.session.containsKey(entry.presetKey),
+    run: busy ? null : (action) => run(action, presetKey: entry.presetKey),
   );
 }
 
@@ -325,12 +408,13 @@ class GalleryEntryRow extends StatelessWidget {
   const GalleryEntryRow(
     this.entry, {
     this.goalTemplate = false,
+    this.sessionAdded = false,
     this.run,
     super.key,
   });
 
   final GalleryEntry entry;
-  final bool goalTemplate;
+  final bool goalTemplate, sessionAdded;
   final void Function(Future<CreationUndo?> Function())? run;
 
   @override
@@ -338,8 +422,11 @@ class GalleryEntryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 580;
     final value = entry.value?.call();
-    final actionLabel = entry.added
-        ? 'Remove from Statistics'
+    final added = entry.added || sessionAdded;
+    final actionLabel = sessionAdded
+        ? 'Remove from this session'
+        : entry.added
+        ? 'Already added'
         : goalTemplate
         ? 'Set goal for ${entry.name}'
         : 'Add ${entry.name}';
@@ -351,7 +438,7 @@ class GalleryEntryRow extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: raised,
+              color: context.odin.raised,
               borderRadius: BorderRadius.circular(5),
             ),
             child: value == null
@@ -375,7 +462,7 @@ class GalleryEntryRow extends StatelessWidget {
           title: Text(entry.name, style: theme.textTheme.titleSmall),
           subtitle: Text(
             entry.description,
-            style: const TextStyle(color: secondary),
+            style: TextStyle(color: context.odin.secondary),
           ),
           onTap: run == null || entry.open == null
               ? null
@@ -386,28 +473,30 @@ class GalleryEntryRow extends StatelessWidget {
               message: actionLabel,
               excludeFromSemantics: true,
               child: OutlinedButton(
-                onPressed: run == null ? null : () => run!(entry.toggle),
+                onPressed: run == null || (entry.added && !sessionAdded)
+                    ? null
+                    : () => run!(entry.toggle),
                 style: OutlinedButton.styleFrom(
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(6),
                   ),
                   minimumSize: const Size(44, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 6),
-                  backgroundColor: entry.added ? raised : null,
+                  backgroundColor: added ? context.odin.raised : null,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 4,
                   children: [
                     Icon(
-                      entry.added ? Icons.check : Icons.add,
+                      added ? Icons.check : Icons.add,
                       size: 18,
                       semanticLabel: wide ? null : actionLabel,
                     ),
                     if (wide)
                       Flexible(
                         child: Text(
-                          entry.added
+                          added
                               ? 'Added'
                               : goalTemplate
                               ? 'Set goal'
@@ -420,7 +509,7 @@ class GalleryEntryRow extends StatelessWidget {
             ),
           ),
         ),
-        const Divider(height: 1, color: border),
+        Divider(height: 1, color: context.odin.border),
       ],
     );
   }

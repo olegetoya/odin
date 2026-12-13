@@ -3,10 +3,18 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_svg/flutter_svg.dart';
 
+import 'appearance_preferences.dart';
+
 class OdinBlink extends StatefulWidget {
-  const OdinBlink({required this.logo, required this.ready, super.key});
+  const OdinBlink({
+    required this.logo,
+    required this.ready,
+    required this.appearance,
+    super.key,
+  });
   final PictureInfo logo;
   final bool ready;
+  final OdinAppearance appearance;
 
   @override
   State<OdinBlink> createState() => _OdinBlinkState();
@@ -70,13 +78,33 @@ class _OdinBlinkState extends State<OdinBlink>
           child: Opacity(
             opacity: opacity,
             child: ColoredBox(
-              color: Colors.black,
+              color: widget.appearance.palette.background,
               child: Stack(
                 fit: StackFit.expand,
                 textDirection: TextDirection.ltr,
                 children: [
                   logo!,
-                  CustomPaint(painter: BlinkLids(aperture, _logoSize)),
+                  Center(
+                    child: Transform.translate(
+                      offset: const Offset(0, 74),
+                      child: Text(
+                        'ODIN',
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                          color: widget.appearance.accent,
+                          letterSpacing: 7,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ),
+                  CustomPaint(
+                    painter: BlinkLids(
+                      aperture,
+                      _logoSize,
+                      color: widget.appearance.palette.background,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -104,15 +132,16 @@ class _LaunchLogo extends CustomPainter {
 }
 
 class BlinkLids extends CustomPainter {
-  const BlinkLids(this.aperture, this.logoSize);
+  const BlinkLids(this.aperture, this.logoSize, {this.color = Colors.black});
   final double aperture;
   final double logoSize;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final black = Paint()..color = const Color(0xff000000);
+    final background = Paint()..color = color;
     if (aperture <= 0) {
-      canvas.drawRect(Offset.zero & size, black);
+      canvas.drawRect(Offset.zero & size, background);
       return;
     }
     if (aperture >= 1) return;
@@ -138,7 +167,7 @@ class BlinkLids extends CustomPainter {
         )
         ..lineTo(right, 0)
         ..close(),
-      black,
+      background,
     );
     canvas.drawPath(
       Path()
@@ -154,11 +183,13 @@ class BlinkLids extends CustomPainter {
         )
         ..lineTo(right, size.height)
         ..close(),
-      black,
+      background,
     );
   }
 
   @override
   bool shouldRepaint(BlinkLids oldDelegate) =>
-      aperture != oldDelegate.aperture || logoSize != oldDelegate.logoSize;
+      color != oldDelegate.color ||
+      aperture != oldDelegate.aperture ||
+      logoSize != oldDelegate.logoSize;
 }

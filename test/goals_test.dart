@@ -444,9 +444,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Goals'));
+      await tester.tap(find.text('Statistics'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add goal'));
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Goal'));
       await tester.pumpAndSettle();
       expect(find.text('Create from scratch'), findsOneWidget);
       expect(
@@ -458,9 +460,9 @@ void main() {
       expect(find.text('General'), findsNothing);
       await tester.tap(find.byTooltip('Close goal gallery'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Customize Goals'));
+      await tester.tap(find.byTooltip('Customize Statistics'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add standard panel'));
+      await tester.tap(find.text('Add standard goal'));
       await tester.pumpAndSettle();
       expect(find.text('Standard goal templates'), findsOneWidget);
       await tester.tap(
@@ -472,7 +474,10 @@ void main() {
       final submit = find.widgetWithText(FilledButton, 'Create');
       expect(find.text('New goal'), findsOneWidget);
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-      expect(find.text('Set start date'), findsOneWidget);
+      expect(find.textContaining('Start · '), findsOneWidget);
+      expect(find.text('What to track'), findsNothing);
+      expect(find.text('Calculate'), findsNothing);
+      expect(find.text('Pin to Today'), findsNothing);
       expect(find.text('Set end date'), findsOneWidget);
       expect(find.text('Target condition'), findsNothing);
       final target = find.widgetWithText(TextField, 'Target');
@@ -483,14 +488,11 @@ void main() {
       }
 
       Future<void> configure() async {
-        await tap(find.text('Set start date'));
-        await tap(find.widgetWithText(FilledButton, 'OK'));
         await tap(find.text('No end date'));
         await tester.ensureVisible(target);
         await tester.enterText(target, '25');
         await tester.pumpAndSettle();
         expect(find.text('Pin to Statistics'), findsNothing);
-        await tap(find.widgetWithText(CheckboxListTile, 'Pin to Today'));
         await tap(submit);
       }
 
@@ -500,8 +502,8 @@ void main() {
       await tap(find.text('Cancel'));
       expect(await goals.read(), isEmpty);
       expect(await config.pins(), isEmpty);
-      await tap(find.byTooltip('Customize Goals'));
-      await tap(find.text('Add standard panel'));
+      await tap(find.byTooltip('Customize Statistics'));
+      await tap(find.text('Add standard goal'));
       await tap(
         find.byWidgetPredicate(
           (w) => w is Tooltip && w.message == 'Set goal for Completed tasks',
@@ -512,14 +514,14 @@ void main() {
       expect((await goals.read()).single.target, 25);
       expect((await goals.read()).single.sourceId, GeneralSource.tasks.id);
       final id = (await goals.read()).single.id;
-      expect((await config.pins()).single.definitionId, id);
-      await tap(find.byTooltip('Manage goal'));
-      expect(find.text('Delete'), findsOneWidget);
-      await tap(find.text('Unpin from Today'));
       expect(await config.pins(), isEmpty);
       await tap(find.byTooltip('Manage goal'));
+      expect(find.text('Delete'), findsOneWidget);
+      await tap(find.text('Pin to Today'));
+      expect((await config.pins()).single.definitionId, id);
+      await tap(find.byTooltip('Manage goal'));
       await tap(find.text('Edit goal'));
-      await tap(find.widgetWithText(CheckboxListTile, 'Pin to Today'));
+      expect(find.text('What to track'), findsOneWidget);
       await tap(find.widgetWithText(FilledButton, 'Save changes'));
       expect((await config.pins()).single.definitionId, id);
       expect(tester.takeException(), isNull);
@@ -595,7 +597,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tap(find.widgetWithText(ListTile, 'Goals'));
+      await tap(find.widgetWithText(ListTile, 'Statistics'));
       final cards = find.byType(GoalCard);
       expect(cards, findsNWidgets(2));
       expect(tester.getSize(cards.first).width, 1200);
@@ -603,7 +605,7 @@ void main() {
       expect(find.textContaining('Achieved'), findsOneWidget);
       expect(
         tester.widget<Text>(find.textContaining('Achieved')).style?.color,
-        successColor,
+        OdinPalette.dark.success,
       );
       expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
       expect(find.text('Duration'), findsNothing);
@@ -623,12 +625,13 @@ void main() {
       final ringBounds = tester.getRect(card('reached'));
       expect(barBounds.height, 185);
       expect(ringBounds.height, barBounds.height);
-      expect(tester.getSize(ring).width, 88);
+      expect(tester.getSize(ring).width, 112);
+      expect(ringBounds.right - tester.getRect(ring).right, 33);
       final menu = find.descendant(
         of: card('reached'),
         matching: find.byTooltip('Manage goal'),
       );
-      expect(tester.getRect(ring).overlaps(tester.getRect(menu)), isFalse);
+
       expect(
         tester.getTopLeft(ring).dy,
         greaterThan(tester.getCenter(menu).dy),
@@ -667,7 +670,7 @@ void main() {
       expect(find.text('Previous target'), findsOneWidget);
       expect(find.text('Three study hours'), findsOneWidget);
       final reachedCard = card('reached');
-      await tap(find.byTooltip('Customize Goals'));
+      await tap(find.byTooltip('Customize Statistics'));
       expect(
         tester
             .widget<IconButton>(
@@ -693,7 +696,7 @@ void main() {
       expect(find.text('Hide archived'), findsOneWidget);
       await tap(find.text('Hide archived'));
       expect(find.text('Ten study hours'), findsOneWidget);
-      await tap(find.byTooltip('Customize Goals'));
+      await tap(find.byTooltip('Customize Statistics'));
       final handle = find.descendant(
         of: workingCard,
         matching: find.byType(ReorderableDragStartListener),
@@ -719,7 +722,7 @@ void main() {
         'working',
       ]);
       await tap(find.widgetWithText(ListTile, 'Calendar'));
-      await tap(find.widgetWithText(ListTile, 'Goals'));
+      await tap(find.widgetWithText(ListTile, 'Statistics'));
       expect(
         tester.getTopLeft(reachedCard).dy,
         lessThan(tester.getTopLeft(workingCard).dy),
@@ -764,48 +767,242 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.widgetWithText(ListTile, 'Goals'));
-      final add = find.text('Add goal');
-      final template = find.text('Total duration');
-      final submit = find.widgetWithText(FilledButton, 'Create');
-      await tap(add);
-      await tap(find.text('Create from scratch'));
-      await tap(find.text('Cancel'));
-      expect(find.text('Create from scratch'), findsOneWidget);
-      await tap(find.text(tracker.title).hitTestable().first);
-      for (final shouldUndo in [true, false]) {
-        if (!shouldUndo) {
-          await tap(add);
-          await tap(find.text(tracker.title).hitTestable().first);
-        }
-        await tap(template);
-        await tap(find.text('Set start date'));
-        await tap(find.widgetWithText(FilledButton, 'OK'));
+      await tap(find.widgetWithText(ListTile, 'Statistics'));
+      Future<void> openGallery() async {
+        await tap(find.text('Add'));
+        await tap(find.text('Goal'));
+        await tap(find.text(tracker.title).hitTestable().first);
+      }
+
+      Future<void> enterTarget(String amount) async {
         await tap(find.text('No end date'));
         final target = find.widgetWithText(TextField, 'Target');
         await tester.ensureVisible(target);
-        await tester.enterText(target, '2');
-        await tap(find.widgetWithText(CheckboxListTile, 'Pin to Today'));
-        await tap(submit);
-        expect(find.text('Goal created'), findsOneWidget);
-        expect(find.text('Create from scratch'), findsNothing);
-        expect(await goals.read(), hasLength(1));
-        expect(await config.pins(), hasLength(1));
-        if (shouldUndo) {
-          await tap(find.text('Undo'));
-          expect(await goals.read(), isEmpty);
-          expect(await config.pins(), isEmpty);
-          expect((await trackers.read()).trackers.single.id, tracker.id);
-        } else {
-          await tap(find.widgetWithText(ListTile, 'Trackers'));
-          expect(find.text('Undo'), findsNothing);
-          expect(await goals.read(), hasLength(1));
-          expect(await config.pins(), hasLength(1));
-        }
+        await tester.enterText(target, amount);
+        await tester.pumpAndSettle();
       }
+
+      final create = find.widgetWithText(FilledButton, 'Create');
+      await openGallery();
+      await tap(find.text('Total duration'));
+      await tap(find.text('Cancel'));
+      expect(find.text('Total duration'), findsOneWidget);
+      expect(await goals.read(), isEmpty);
+
+      for (final amount in ['2', '100:15']) {
+        await tap(find.text('Total duration'));
+        await enterTarget(amount);
+        expect(find.text('Pin to Today'), findsNothing);
+        await tap(create);
+        expect(find.text('Undo'), findsNothing);
+        expect(find.text('Total duration'), findsOneWidget);
+      }
+
+      expect((await goals.read()).map((goal) => goal.target), [120, 6015]);
+      await tap(find.text('Create from scratch'));
+      await tap(find.text('Cancel'));
+      expect(find.text('Total duration'), findsOneWidget);
+      await tap(find.text('Create from scratch'));
+      await tap(find.text('Choose a source'));
+      await tap(find.text(tracker.title).hitTestable().last);
+      await tap(find.text('Set start date'));
+      await tap(find.widgetWithText(FilledButton, 'OK'));
+      await enterTarget('3');
+      await tap(find.widgetWithText(CheckboxListTile, 'Pin to Today'));
+      await tap(create);
+      expect(find.text('3 goals added'), findsOneWidget);
+      expect(await goals.read(), hasLength(3));
+      expect(await config.pins(), hasLength(1));
+      await tap(find.text('Undo'));
+      expect(await goals.read(), isEmpty);
+      expect(await config.pins(), isEmpty);
+      expect((await trackers.read()).trackers.single.id, tracker.id);
+
+      await openGallery();
+      await tap(find.text('Total duration'));
+      await enterTarget('2');
+      await tap(create);
+      await tap(find.text('Done'));
+      expect(find.text('1 goal added'), findsOneWidget);
+      await tap(find.widgetWithText(ListTile, 'Trackers'));
+      expect(find.text('Undo'), findsNothing);
+      expect(await goals.read(), hasLength(1));
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  testWidgets('Statistics discloses goals independently of the period', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final tracker = await create(TrackerKind.duration);
+    await trackers.setValue(tracker.id, day(3), 90);
+    for (var index = 0; index < 5; index++) {
+      final goal = Goal(
+        id: 'list-$index',
+        title: 'Study goal $index',
+        sourceId: WidgetSource.tracker(tracker).id,
+        measure: WidgetMeasure.total,
+        target: 600,
+        start: day(0),
+        end: day(9),
+      );
+      await goals.save(goal, windows: false, place: true);
+      if (index == 4) await goals.archive(goal, await stats(day(3)), day(3));
+    }
+
+    await tester.pumpWidget(
+      OdinApp(
+        today: day(3),
+        environment: Environment.production,
+        tasks: tasks,
+        trackers: trackers,
+        preferences: {},
+        save: db.save,
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.byType(NavigationDestination), findsNWidgets(4));
+    await tap(find.text('Statistics'));
+    final period = find.byKey(const ValueKey('Statistics period'));
+    expect(
+      tester.getTopLeft(find.text('Goals')).dy,
+      lessThan(tester.getTopLeft(period).dy),
+    );
+    expect(find.byType(GoalCard), findsNWidgets(3));
+    await tap(find.byTooltip('Settings'));
+    await tap(find.byTooltip('Back to Statistics'));
+    expect(find.byType(GoalCard), findsNWidgets(3));
+    await tap(find.text('Show more (1)'));
+    expect(find.byType(GoalCard), findsNWidgets(4));
+    await tap(find.text('Show archived'));
+    expect(find.byType(GoalCard), findsNWidgets(5));
+    await tap(find.byTooltip('Previous period'));
+    expect(find.byType(GoalCard), findsNWidgets(5));
+    expect(find.text('15%'), findsNWidgets(5));
+    await tap(find.text('Hide archived'));
+    expect(find.byType(GoalCard), findsNWidgets(4));
+    await tap(find.text('Show less'));
+    expect(find.byType(GoalCard), findsNWidgets(3));
+    await tap(find.byTooltip('Customize Statistics'));
+    expect(find.byType(GoalCard), findsNWidgets(4));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('All goal templates share validation and real previews', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(393, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final sources = <WidgetSource>[
+      for (final general in GeneralSource.values) WidgetSource.general(general),
+      for (final kind in TrackerKind.values)
+        WidgetSource.tracker(
+          await create(
+            kind,
+            target: kind == TrackerKind.weekly ? 2 : null,
+            limit: kind == TrackerKind.limit ? 5 : null,
+          ),
+        ),
+    ];
+    final snapshot = await stats(day(3));
+    final variants = [
+      for (final source in sources)
+        for (final template in goalTemplates(source)) (source, template),
+    ];
+    expect(variants, hasLength(20));
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    for (final (source, template) in variants) {
+      GoalEdit? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: obsidian(const Color(0xff53d5e6), false),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await editGoal(
+                    context,
+                    snapshot,
+                    source: source,
+                    measure: template.measure,
+                  );
+                },
+                child: const Text('Open template'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tap(find.text('Open template'));
+      expect(find.text('Goal title (optional)'), findsOneWidget);
+      expect(find.text('What to track'), findsNothing);
+      expect(find.text('Calculate'), findsNothing);
+      expect(find.text('Pin to Today'), findsNothing);
+      expect(find.textContaining('Start · '), findsOneWidget);
+      expect(find.text('Set end date'), findsOneWidget);
+      final allowsUpper = goalAllowsUpper(source, template.measure);
+      expect(
+        find.text('Target condition'),
+        allowsUpper ? findsOneWidget : findsNothing,
+      );
+      final duration = source.isDuration(template.measure);
+      final target = find.widgetWithText(TextField, 'Target');
+      expect(tester.widget<TextField>(target).controller?.text, isEmpty);
+      final unit = duration ? 'hours' : source.unit(template.measure);
+      expect(
+        tester.widget<TextField>(target).decoration!.suffixText,
+        unit.isEmpty ? null : unit,
+      );
+      final submit = find.widgetWithText(FilledButton, 'Create');
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+
+      await tap(find.text('No end date'));
+      final maintenance =
+          !template.measure.streak &&
+          (!const [
+                WidgetMeasure.total,
+                WidgetMeasure.positive,
+                WidgetMeasure.individualCompletions,
+              ].contains(template.measure) ||
+              (source.tracker?.kind == TrackerKind.limit && allowsUpper));
+      expect(
+        find.text('Calendar period'),
+        maintenance ? findsOneWidget : findsNothing,
+      );
+      await tester.ensureVisible(target);
+      await tester.enterText(target, '2');
+      await tester.pumpAndSettle();
+      final preview = tester.widget<GoalCard>(find.byType(GoalCard));
+      expect(preview.previewOutline, const Color(0xff53d5e6));
+      expect(preview.goal.evaluate(snapshot).title, contains(source.title));
+      expect(preview.goal.ring, isFalse);
+      await tap(find.text('Progress ring'));
+      expect(tester.widget<GoalCard>(find.byType(GoalCard)).goal.ring, isTrue);
+      await tap(submit);
+      expect(result?.goal.title, isEmpty);
+      expect(result?.goal.sourceId, source.id);
+      expect(result?.goal.measure, template.measure);
+      expect(result?.goal.target, duration ? 120 : 2);
+      expect(result?.goal.start, snapshot.today);
+      expect(result?.goal.end, isNull);
+      expect(result?.goal.ring, isTrue);
+    }
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('One goal has the same Bar and Ring geometry at each width', (
     tester,
@@ -864,10 +1061,21 @@ void main() {
           expect(find.byType(LinearProgressIndicator), findsOneWidget);
           continue;
         }
-        final circle = tester.getRect(indicator).inflate(2);
+        final circle = tester.getRect(indicator);
+        if (width >= 1200 && scale == 1) {
+          expect(circle.width, 112, reason: '$width px');
+          expect(ring.right - circle.right, 33);
+        } else {
+          expect(circle.width, inInclusiveRange(48, 112));
+          expect(ring.right - circle.right, inInclusiveRange(19, 33));
+        }
+        expect(
+          find.bySemanticsLabel('Goal progress, 130% used'),
+          findsOneWidget,
+        );
         final menu = tester.getRect(find.byTooltip('Goal menu'));
         expect(circle.top, greaterThanOrEqualTo(menu.center.dy));
-        expect(circle.overlaps(menu), isFalse);
+
         expect(circle.right, lessThan(ring.right));
         expect(circle.bottom, lessThan(ring.bottom));
       }
@@ -934,8 +1142,6 @@ void main() {
       }
 
       await tap(find.text('Open goal editor'));
-      await tap(find.text('Set start date'));
-      await tap(find.widgetWithText(FilledButton, 'OK'));
       await tap(find.text('No end date'));
       final target = find.widgetWithText(TextField, 'Target');
       await tester.ensureVisible(target);

@@ -4,9 +4,9 @@ import '../../app/day_picker.dart';
 import '../../app/entity_dialogs.dart';
 import '../../app/layout.dart';
 import '../../app/page_controls.dart';
-import '../../app/obsidian.dart';
 import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
+import '../../app/sticky_disclosure.dart';
 import '../../core/day.dart';
 import '../insights/analytics_config.dart';
 import '../insights/analytics_widget_editor.dart' show AnalyticsDialog;
@@ -19,24 +19,17 @@ import 'goal_card.dart';
 import 'goal_editor.dart';
 import 'goal_repository.dart';
 
-class GoalsPage extends StatefulWidget {
-  const GoalsPage(
-    this.repository,
-    this.stats,
-    this.now, {
-    this.frame,
-    super.key,
-  });
+class GoalsSection extends StatefulWidget {
+  const GoalsSection(this.repository, this.stats, this.now, {super.key});
   final GoalRepository repository;
   final Statistics stats;
   final DateTime now;
-  final PageFrame? frame;
 
   @override
-  State<GoalsPage> createState() => _GoalsPageState();
+  State<GoalsSection> createState() => GoalsSectionState();
 }
 
-class _GoalsPageState extends State<GoalsPage> {
+class GoalsSectionState extends State<GoalsSection> {
   GoalRepository get repository => widget.repository;
   Statistics get stats => widget.stats;
   bool get windows => OdinLayout.windows;
@@ -48,6 +41,7 @@ class _GoalsPageState extends State<GoalsPage> {
   final additions = <GoalEdit>[];
   bool busy = false;
   bool showArchived = false;
+  bool showMore = false;
   late Future<void> loading;
 
   @override
@@ -124,7 +118,9 @@ class _GoalsPageState extends State<GoalsPage> {
     Goal? existing,
     WidgetSource? source,
     WidgetMeasure? measure,
+    bool staged = false,
   }) async {
+    CreationUndo? undo;
     final pin = existing == null
         ? null
         : await config.pinFor(existing.id, windows);
@@ -136,12 +132,11 @@ class _GoalsPageState extends State<GoalsPage> {
       source: source,
       measure: measure,
       todayPin: pin,
-      persist: existing != null || draft != null
+      persist: existing != null || staged
           ? null
-          : (edit) => repository.save(
+          : (edit) async => undo = await repository.create(
               edit.goal.reconcile(stats, widget.now),
               windows: windows,
-              place: true,
               todayPin: edit.today,
               todayPlacement: edit.placement,
             ),
@@ -161,14 +156,8 @@ class _GoalsPageState extends State<GoalsPage> {
       });
       return null;
     }
-    if (draft != null) setState(() => additions.add(result));
-    return () async {
-      if (mounted && draft != null && additions.contains(result)) {
-        setState(() => additions.remove(result));
-        return true;
-      }
-      return repository.undoCreation(result.goal);
-    };
+    if (staged && draft != null) setState(() => additions.add(result));
+    return undo;
   }
 
   Future<void> _extend(Goal goal) async {
@@ -191,20 +180,25 @@ class _GoalsPageState extends State<GoalsPage> {
     });
   }
 
-  Future<void> _gallery() async {
-    await loading;
-    if (!mounted) return;
-    final undo = await showDialog<CreationUndo>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => WidgetGallery(
+  Future<void> openGallery() async {
+    if (busy) return;
+    try {
+      await loading;
+      if (!mounted) return;
+      await showWidgetGallery(
+        context,
+        repository.db,
         goals: true,
         templates: _templates,
-        createWidget: _edit,
-      ),
-    );
-    if (mounted && undo != null) {
-      await offerCreationUndo(context, 'Goal created', undo);
+        create: _edit,
+        refresh: () async => config.notifyPinsChanged(),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open goal gallery.')),
+        );
+      }
     }
   }
 
@@ -214,6 +208,7 @@ class _GoalsPageState extends State<GoalsPage> {
     icon: Icons.adjust,
     value: null,
     added: false,
+    presetKey: null,
     toggle: () => _edit(source: source, measure: template.measure),
     open: () => _edit(source: source, measure: template.measure),
   );
@@ -224,7 +219,7 @@ class _GoalsPageState extends State<GoalsPage> {
     GeneralSource.perfect,
   ];
 
-  Future<void> _standardGoals() async {
+  Future<void> standardGoals() async {
     final template =
         await showDialog<({WidgetSource source, WidgetMeasure measure})>(
           context: context,
@@ -240,13 +235,11 @@ class _GoalsPageState extends State<GoalsPage> {
           ),
         );
     if (!mounted || template == null || draft == null) return;
-    final undo = await _edit(
+    await _edit(
       source: template.source,
       measure: template.measure,
+      staged: true,
     );
-    if (mounted && undo != null) {
-      await offerCreationUndo(context, 'Goal created', undo);
-    }
   }
 
   List<Widget> _generalTemplates(
@@ -261,6 +254,7 @@ class _GoalsPageState extends State<GoalsPage> {
             icon: Icons.adjust,
             value: null,
             added: false,
+            presetKey: null,
             toggle: () async {
               choose(WidgetSource.general(general), template.measure);
               return null;
@@ -379,7 +373,20 @@ class _GoalsPageState extends State<GoalsPage> {
     });
   }
 
-  void _cancelLayout() => setState(() {
+  Future<void> prepareCustomize() => loading;
+
+  void customize() => setState(() => draft = [...placements]);
+
+  Future<void> saveLayout() async {
+    if (draft == null) return;
+    await repository.savePlacements(
+      windows,
+      current,
+      additions: [...additions],
+    );
+  }
+
+  void cancelLayout() => setState(() {
     draft = null;
     additions.clear();
   });
@@ -429,48 +436,38 @@ class _GoalsPageState extends State<GoalsPage> {
                     ),
             ),
       ];
-      return PageControls(
-        frame: widget.frame,
-        leading: AddPageItem('Add goal', busy ? null : _gallery),
-        customizeLabel: 'Customize Goals',
-        customize: busy || draft != null
-            ? null
-            : () => setState(() => draft = [...placements]),
-        cancel: busy || draft == null ? null : _cancelLayout,
-        body: Column(
+      if (cards.isEmpty && archived.isEmpty) return const SizedBox.shrink();
+      Widget activeList(Iterable<Widget> items) => Column(
+        spacing: OdinLayout.gap,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: items.toList(),
+      );
+      void toggleMore() => setState(() => showMore = !showMore);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: OdinLayout.gap),
+        child: Column(
           spacing: OdinLayout.gap,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (draft != null)
-              CustomizeActions(
-                'Customize Goals',
-                options: [
-                  AddStandardPanel(
-                    'Choose a standard goal template',
-                    busy ? null : _standardGoals,
+            Text('Goals', style: Theme.of(context).textTheme.titleLarge),
+            if (draft == null) ...[
+              if (showMore && cards.length > 3)
+                StickyDisclosure(
+                  body: activeList(cards),
+                  collapse: toggleMore,
+                  footer: (collapse) =>
+                      DisclosureButton('Show less', true, collapse),
+                )
+              else ...[
+                ...cards.take(3),
+                if (cards.length > 3)
+                  DisclosureButton(
+                    'Show more (${cards.length - 3})',
+                    false,
+                    toggleMore,
                   ),
-                ],
-                cancel: busy ? null : _cancelLayout,
-                done: busy
-                    ? null
-                    : () => _run(() async {
-                        await repository.savePlacements(
-                          windows,
-                          current,
-                          additions: [...additions],
-                        );
-                        await repository.reconcile(stats, widget.now);
-                        if (mounted) _cancelLayout();
-                      }),
-              ),
-            if (cards.isEmpty)
-              const Panel(
-                'No goals on this page',
-                Text('Use Add goal to set a target.'),
-              )
-            else if (draft == null)
-              ...cards
-            else
+              ],
+            ] else
               ReorderableListView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -489,19 +486,19 @@ class _GoalsPageState extends State<GoalsPage> {
                     ),
                 ],
               ),
-            ArchiveDisclosure(
-              showArchived,
-              toggle: () => setState(() => showArchived = !showArchived),
-              content: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: OdinLayout.gap,
-                children: [
-                  if (archived.isEmpty) const Text('No archived goals.'),
-                  for (final goal in archived)
-                    GoalCard(goal, stats, key: ValueKey(goal.id)),
-                ],
+            if (archived.isNotEmpty)
+              ArchiveDisclosure(
+                showArchived,
+                toggle: () => setState(() => showArchived = !showArchived),
+                content: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: OdinLayout.gap,
+                  children: [
+                    for (final goal in archived)
+                      GoalCard(goal, stats, key: ValueKey(goal.id)),
+                  ],
+                ),
               ),
-            ),
           ],
         ),
       );

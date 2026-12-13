@@ -29,7 +29,7 @@ class StreakFreezeButton extends StatelessWidget {
       message: active ? 'End Streak Freeze' : 'Start Streak Freeze',
       child: OutlinedButton.icon(
         style: OutlinedButton.styleFrom(
-          side: BorderSide(color: active ? accent : border),
+          side: BorderSide(color: active ? accent : context.odin.border),
           backgroundColor: active ? accent.withValues(alpha: .14) : null,
           padding: const EdgeInsets.symmetric(horizontal: 10),
         ),
@@ -58,14 +58,14 @@ class FreezeIndicator extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.ac_unit, size: 15, color: secondary),
+        Icon(Icons.ac_unit, size: 15, color: context.odin.secondary),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
             period.reason == null ? label : '$label · ${period.reason!}',
             maxLines: active ? 2 : null,
             overflow: active ? TextOverflow.ellipsis : null,
-            style: const TextStyle(color: secondary),
+            style: TextStyle(color: context.odin.secondary),
           ),
         ),
       ],

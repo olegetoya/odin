@@ -39,7 +39,7 @@ class MetricCard extends StatelessWidget {
     titleAction: titleAction,
     headerGap: compact ? 4 : 14,
     titleStyle: compact
-        ? const TextStyle(color: secondary, fontSize: 14)
+        ? TextStyle(color: context.odin.secondary, fontSize: 14)
         : null,
     Column(
       spacing: 4,
@@ -57,7 +57,7 @@ class MetricCard extends StatelessWidget {
                   ),
         ),
         if (detail != null)
-          Text(detail!, style: const TextStyle(color: secondary)),
+          Text(detail!, style: TextStyle(color: context.odin.secondary)),
       ],
     ),
   );
@@ -101,18 +101,23 @@ String shortNumber(double number) => number == number.roundToDouble()
 List<Color> chartColors(
   Color accent,
   int count, {
+  OdinPalette palette = OdinPalette.dark,
   Set<int> limit = const {},
   int? moving,
 }) {
-  const neutral = Color(0xff949ba5);
-  const candidates = [
-    Color(0xffe6ad49),
-    Color(0xff53d5e6),
-    Color(0xffe891bb),
-    Color(0xffad9def),
-    Color(0xff76d090),
-    Color(0xff6598f2),
-  ];
+  final neutral = palette.isLight ? palette.secondary : const Color(0xff949ba5);
+  final candidates = palette.isLight
+      ? [
+          for (final index in [4, 5, 6, 2, 0, 1]) palette.preset(index),
+        ]
+      : const [
+          Color(0xffe6ad49),
+          Color(0xff53d5e6),
+          Color(0xffe891bb),
+          Color(0xffad9def),
+          Color(0xff76d090),
+          Color(0xff6598f2),
+        ];
   double distance(Color a, Color b) => math.sqrt(
     math.pow(a.r - b.r, 2) + math.pow(a.g - b.g, 2) + math.pow(a.b - b.b, 2),
   );
@@ -244,10 +249,10 @@ class _DataChartState extends State<DataChart> {
           delegate: _ChartTooltipPosition(viewport.globalToLocal(anchor)),
           child: Material(
             key: const ValueKey('chart-tooltip'),
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            color: context.odin.raised,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(6),
-              side: const BorderSide(color: border),
+              side: BorderSide(color: context.odin.border),
             ),
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -262,7 +267,10 @@ class _DataChartState extends State<DataChart> {
                                 widget.unit.isNotEmpty
                             ? ' ${widget.unit}'
                             : ''),
-                    style: const TextStyle(color: secondary, fontSize: 12),
+                    style: TextStyle(
+                      color: context.odin.secondary,
+                      fontSize: 12,
+                    ),
                   ),
                   for (final (index, row) in widget.series.indexed)
                     Row(
@@ -283,7 +291,7 @@ class _DataChartState extends State<DataChart> {
                             '${row.name}: ${row.values[point] == null ? 'N/A' : display(row.values[point]!)}'
                             '${row.values[point] != null && widget.kind != ChartKind.histogram && widget.unit.isNotEmpty && widget.format == null ? ' ${widget.unit}' : ''}',
                             style: TextStyle(
-                              color: colors[index % colors.length],
+                              color: context.odin.text,
                               fontSize: 12,
                             ),
                           ),
@@ -311,6 +319,7 @@ class _DataChartState extends State<DataChart> {
     final colors = chartColors(
       accent,
       widget.series.length,
+      palette: context.odin,
       limit: widget.stepSeries,
       moving: widget.movingSeries,
     );
@@ -344,7 +353,7 @@ class _DataChartState extends State<DataChart> {
       spacing: 8,
       children: [
         if (!widget.compact && widget.unit.isNotEmpty)
-          Text(widget.unit, style: const TextStyle(color: secondary)),
+          Text(widget.unit, style: TextStyle(color: context.odin.secondary)),
         LayoutBuilder(
           builder: (context, box) {
             if (_width != box.maxWidth) {
@@ -383,6 +392,7 @@ class _DataChartState extends State<DataChart> {
                           steps,
                           widget.stepSeries,
                           widget.movingSeries,
+                          context.odin,
                         ),
                       ),
                     ),
@@ -521,7 +531,7 @@ class _DataChartState extends State<DataChart> {
             Expanded(
               child: Text(
                 widget.labels.first,
-                style: const TextStyle(color: secondary, fontSize: 11),
+                style: TextStyle(color: context.odin.secondary, fontSize: 11),
               ),
             ),
             if (widget.labels.length > 1)
@@ -529,7 +539,7 @@ class _DataChartState extends State<DataChart> {
                 child: Text(
                   widget.labels.last,
                   textAlign: TextAlign.end,
-                  style: const TextStyle(color: secondary, fontSize: 11),
+                  style: TextStyle(color: context.odin.secondary, fontSize: 11),
                 ),
               ),
           ],
@@ -597,8 +607,10 @@ class _ChartPaint extends CustomPainter {
     this.steps,
     this.stepSeries,
     this.movingSeries,
+    this.palette,
   );
   final List<ChartSeries> series;
+  final OdinPalette palette;
   final double min, max;
   final List<Color> colors;
   final bool bars;
@@ -625,7 +637,7 @@ class _ChartPaint extends CustomPainter {
                 : index) *
             spacing;
     double y(double value) => top + (max - value) * height / (max - min);
-    final grid = Paint()..color = border;
+    final grid = Paint()..color = palette.border;
     for (var i = 0; i <= steps; i++) {
       final level = min + (max - min) * i / steps;
       canvas.drawLine(
@@ -637,7 +649,7 @@ class _ChartPaint extends CustomPainter {
         textDirection: TextDirection.ltr,
         text: TextSpan(
           text: format(level),
-          style: const TextStyle(fontSize: 10, color: secondary),
+          style: TextStyle(fontSize: 10, color: palette.secondary),
         ),
         maxLines: 1,
         ellipsis: '…',
@@ -652,7 +664,7 @@ class _ChartPaint extends CustomPainter {
       canvas.drawLine(
         Offset(x(selected!), top),
         Offset(x(selected!), top + height),
-        Paint()..color = secondary.withValues(alpha: .5),
+        Paint()..color = palette.secondary.withValues(alpha: .5),
       );
     }
     for (final (seriesIndex, points) in series.indexed) {
@@ -686,7 +698,7 @@ class _ChartPaint extends CustomPainter {
         final point = Offset(x(i), y(value));
         if (bars) {
           paint.color = selected == i
-              ? Color.lerp(color, const Color(0xffffffff), .45)!
+              ? Color.lerp(color, palette.text, .45)!
               : color;
           final bar = spacing * .72 / series.length;
           final start = x(i) + bar * (seriesIndex - series.length / 2);

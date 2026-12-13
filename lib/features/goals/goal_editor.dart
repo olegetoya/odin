@@ -96,7 +96,13 @@ class _GoalEditorState extends State<_GoalEditor>
                   : widget.existing!.target)
               .toString(),
   );
-  late DateTime? start = widget.existing?.start;
+  bool get template =>
+      widget.existing == null &&
+      widget.templateSource != null &&
+      widget.templateMeasure != null;
+
+  late DateTime? start =
+      widget.existing?.start ?? (template ? widget.stats.today : null);
   late DateTime? end = widget.existing?.end;
   late bool ongoing = widget.existing != null && widget.existing!.end == null;
   late bool upper =
@@ -166,6 +172,41 @@ class _GoalEditorState extends State<_GoalEditor>
       return null;
     }
     return hours + minutes / 60;
+  }
+
+  Widget _displayTile(bool choice) {
+    final selected = ring == choice;
+    final accent = Theme.of(context).colorScheme.primary;
+    return Semantics(
+      selected: selected,
+      child: OutlinedButton(
+        onPressed: () => setState(() => ring = choice),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 64),
+          padding: const EdgeInsets.all(8),
+          foregroundColor: selected ? accent : context.odin.secondary,
+          backgroundColor: selected
+              ? context.odin.raised
+              : context.odin.surface,
+          side: BorderSide(color: selected ? accent : context.odin.border),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            Icon(
+              choice ? Icons.circle_outlined : Icons.horizontal_rule,
+              size: 22,
+            ),
+            Text(
+              choice ? 'Progress ring' : 'Progress bar',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -248,24 +289,25 @@ class _GoalEditorState extends State<_GoalEditor>
               labelText: 'Goal title (optional)',
             ),
           ),
-          InkWell(
-            onTap: _chooseSource,
-            child: InputDecorator(
-              decoration: const InputDecoration(labelText: 'What to track'),
-              child: Row(
-                spacing: 8,
-                children: [
-                  TrackerGlyph(
-                    item?.tracker?.icon ?? TrackerIcon.chartLine,
-                    size: 20,
-                  ),
-                  Expanded(child: Text(item?.title ?? 'Choose a source')),
-                  const Icon(Icons.expand_more),
-                ],
+          if (!template)
+            InkWell(
+              onTap: _chooseSource,
+              child: InputDecorator(
+                decoration: const InputDecoration(labelText: 'What to track'),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    TrackerGlyph(
+                      item?.tracker?.icon ?? TrackerIcon.chartLine,
+                      size: 20,
+                    ),
+                    Expanded(child: Text(item?.title ?? 'Choose a source')),
+                    const Icon(Icons.expand_more),
+                  ],
+                ),
               ),
             ),
-          ),
-          if (options.isNotEmpty)
+          if (!template && options.isNotEmpty)
             analyticsField(
               'Calculate',
               calculation,
@@ -279,15 +321,15 @@ class _GoalEditorState extends State<_GoalEditor>
                 target.clear();
               }),
             ),
-          if (calculation == WidgetMeasure.average)
-            const Text(
+          if (!template && calculation == WidgetMeasure.average)
+            Text(
               'Average uses recorded values.',
-              style: TextStyle(color: secondary),
+              style: TextStyle(color: context.odin.secondary),
             ),
-          if (calculation?.streak == true)
-            const Text(
+          if (!template && calculation?.streak == true)
+            Text(
               'Measures the longest streak inside the goal dates.',
-              style: TextStyle(color: secondary),
+              style: TextStyle(color: context.odin.secondary),
             ),
           if (allowUpper)
             analyticsField('Target condition', upper, [
@@ -353,16 +395,27 @@ class _GoalEditorState extends State<_GoalEditor>
               (GoalPeriod.week, 'Week'),
               (GoalPeriod.month, 'Month'),
             ], (value) => setState(() => period = value)),
-          analyticsField('Display as', ring, [
-            (false, 'Progress bar'),
-            (true, 'Progress ring'),
-          ], (value) => setState(() => ring = value)),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Pin to Today'),
-            value: todayPin,
-            onChanged: (value) => setState(() => todayPin = value ?? false),
-          ),
+          if (template) ...[
+            const Text('Display as'),
+            Row(
+              spacing: 8,
+              children: [
+                for (final choice in [false, true])
+                  Expanded(child: _displayTile(choice)),
+              ],
+            ),
+          ] else
+            analyticsField('Display as', ring, [
+              (false, 'Progress bar'),
+              (true, 'Progress ring'),
+            ], (value) => setState(() => ring = value)),
+          if (!template)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Pin to Today'),
+              value: todayPin,
+              onChanged: (value) => setState(() => todayPin = value ?? false),
+            ),
           if (todayPin && OdinLayout.windows)
             analyticsField('Today width', pinWidth, [
               if (pinWidth == PanelWidth.single) (PanelWidth.single, 'Single'),
@@ -372,11 +425,19 @@ class _GoalEditorState extends State<_GoalEditor>
         ],
       );
       final preview = sample == null
-          ? const Text(
-              'Choose a source, enter a target and set the dates.',
-              style: TextStyle(color: secondary),
+          ? Text(
+              template
+                  ? 'Enter a target and choose an end date or No end date.'
+                  : 'Choose a source, enter a target and set the dates.',
+              style: TextStyle(color: context.odin.secondary),
             )
-          : GoalCard(sample, widget.stats);
+          : GoalCard(
+              sample,
+              widget.stats,
+              previewOutline: OdinLayout.windows
+                  ? null
+                  : Theme.of(context).colorScheme.primary,
+            );
       final creating = id == null;
       return AnalyticsDialog(
         title: creating ? 'New goal' : 'Edit goal',

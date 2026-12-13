@@ -1,8 +1,8 @@
 import '../features/insights/insights.dart';
-import '../features/goals/goals_page.dart';
 import '../features/goals/goal_repository.dart';
 import '../features/insights/statistics.dart';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/day.dart';
@@ -23,18 +23,23 @@ import '../features/today/today_page.dart';
 import '../features/trackers/tracker_repository.dart';
 import '../features/trackers/trackers.dart';
 import 'obsidian.dart';
+import 'platform_identity.dart';
 import 'completion_checkbox.dart';
 import 'date_time.dart';
+import 'interface_scale.dart';
 import 'layout.dart';
 import 'undo.dart';
 import 'page_controls.dart';
+
+const _statisticsPage = 3;
+const _legacyGoalsPage = 4;
+const _settingsPage = 5;
 
 const destinations = [
   'Today',
   'Calendar',
   'Trackers',
   'Statistics',
-  'Goals',
   'Settings',
 ];
 const icons = [
@@ -42,7 +47,6 @@ const icons = [
   Icons.calendar_month_outlined,
   Icons.checklist_outlined,
   Icons.bar_chart_outlined,
-  Icons.adjust,
   Icons.settings_outlined,
 ];
 
@@ -70,8 +74,11 @@ class OdinApp extends StatefulWidget {
 
 class _OdinAppState extends State<OdinApp> {
   int page = 0;
+  int settingsReturnPage = 0;
   late DateTime selected = localDay(widget.today);
-  late int accent = widget.preferences['accent'] ?? accents['Emerald']!;
+  late OdinAppearance appearance = OdinAppearance.fromPreferences(
+    widget.preferences,
+  );
   late bool comfortable = widget.preferences['comfortable'] == 1;
   late var completionStyle = CompletionStyle.fromPreference(
     widget.preferences[completionStylePreference],
@@ -81,6 +88,9 @@ class _OdinAppState extends State<OdinApp> {
   late bool classicStreaks = widget.preferences['classic_streaks'] == 1;
   late bool habitHaptics = widget.preferences['habit_haptics'] != 0;
   late bool reducedMotion = widget.preferences['reduced_motion'] == 1;
+  late int interfaceScale = readInterfaceScale(
+    widget.preferences[interfaceScalePreference],
+  );
 
   OdinDateFormat get date =>
       OdinDateFormat.values[dateFormat.clamp(
@@ -123,8 +133,11 @@ class _OdinAppState extends State<OdinApp> {
       if (mounted) {
         setState(() {
           switch (name) {
-            case 'accent':
-              accent = value;
+            case appearancePreference:
+              appearance = OdinAppearance.fromPreferences({
+                appearancePreference: value,
+              });
+              updatePlatformIdentity(appearance, widget.environment);
             case completionStylePreference:
               completionStyle = CompletionStyle.fromPreference(value);
             case 'comfortable':
@@ -139,6 +152,8 @@ class _OdinAppState extends State<OdinApp> {
               dateFormat = value;
             case 'use_24_hour':
               use24Hour = value == 1;
+            case interfaceScalePreference:
+              interfaceScale = value;
           }
         });
       }
@@ -149,7 +164,46 @@ class _OdinAppState extends State<OdinApp> {
     }
   }
 
+  void _stepScale(int step) {
+    final current = interfaceScale == systemInterfaceScale
+        ? 100
+        : interfaceScale;
+    final next = (current + step).clamp(
+      minimumInterfaceScale,
+      maximumInterfaceScale,
+    );
+    if (current != next) change(interfaceScalePreference, next);
+  }
+
+  Widget _scaleShortcuts(Widget child) => CallbackShortcuts(
+    bindings: {
+      for (final key in [
+        LogicalKeyboardKey.equal,
+        LogicalKeyboardKey.add,
+        LogicalKeyboardKey.numpadAdd,
+      ])
+        for (final shift in [false, true])
+          SingleActivator(key, control: true, shift: shift): () =>
+              _stepScale(interfaceScaleStep),
+      for (final key in [
+        LogicalKeyboardKey.minus,
+        LogicalKeyboardKey.numpadSubtract,
+      ])
+        SingleActivator(key, control: true): () =>
+            _stepScale(-interfaceScaleStep),
+      for (final key in [LogicalKeyboardKey.digit0, LogicalKeyboardKey.numpad0])
+        SingleActivator(key, control: true): () =>
+            change(interfaceScalePreference, systemInterfaceScale),
+    },
+    child: child,
+  );
+
   void navigate(int destination, {DateTime? day}) => setState(() {
+    // Older destinations used index 4 for Goals. Keep it as a Statistics alias.
+    if (destination == _legacyGoalsPage) destination = _statisticsPage;
+    if (destination == _settingsPage && page != _settingsPage) {
+      settingsReturnPage = page;
+    }
     if (page != destination) dismissPageUndo(messages.currentState);
     if (day != null) {
       selected = localDay(day);
@@ -175,13 +229,13 @@ class _OdinAppState extends State<OdinApp> {
     scrollBehavior: const OdinScrollBehavior(),
     title: 'ODIN',
     localizationsDelegates: [OdinDateDelegate(date)],
-    builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(
+    builder: (context, child) {
+      final data = MediaQuery.of(context).copyWith(
         alwaysUse24HourFormat: use24Hour,
         disableAnimations:
             reducedMotion || MediaQuery.disableAnimationsOf(context),
-      ),
-      child: NotificationListener<OverscrollIndicatorNotification>(
+      );
+      final workspace = NotificationListener<OverscrollIndicatorNotification>(
         onNotification: (notification) {
           notification.disallowIndicator();
           return true;
@@ -191,14 +245,30 @@ class _OdinAppState extends State<OdinApp> {
           child: HabitPresentation(
             classic: classicStreaks,
             haptics: habitHaptics,
-            child: child!,
+            child: OdinLayout.windows ? _scaleShortcuts(child!) : child!,
           ),
         ),
-      ),
-    ),
+      );
+      final scaled = OdinLayout.windows
+          ? InterfaceScale(
+              percentage: interfaceScale,
+              data: data,
+              child: workspace,
+            )
+          : MediaQuery(data: data, child: workspace);
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Theme.of(context).appBarTheme.systemOverlayStyle!,
+        child: scaled,
+      );
+    },
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: messages,
-    theme: obsidian(Color(accent), comfortable),
+    theme: obsidian(
+      appearance.accent,
+      comfortable,
+      palette: appearance.palette,
+    ),
+    themeAnimationDuration: Duration.zero,
     home: StreamBuilder<ReviewFacts>(
       stream: reviewData,
       builder: (context, snapshot) {
@@ -213,8 +283,8 @@ class _OdinAppState extends State<OdinApp> {
           final inset = desktop
               ? OdinLayout.desktopInset
               : OdinLayout.compactInset;
-          final fixedHeader = page < 5 || !OdinLayout.windows;
-          Widget pageWidth(Widget child) => page == 5
+          final fixedHeader = page != _settingsPage || !OdinLayout.windows;
+          Widget pageWidth(Widget child) => page == _settingsPage
               ? Align(
                   alignment: Alignment.topCenter,
                   child: ConstrainedBox(
@@ -226,26 +296,34 @@ class _OdinAppState extends State<OdinApp> {
           Widget pageFrame(Widget actions, Widget body) {
             final header = Container(
               key: const ValueKey('ODIN page header'),
-              padding: page == 5
+              padding: page == _settingsPage
                   ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
                   : null,
-              decoration: page == 5
+              decoration: page == _settingsPage
                   ? BoxDecoration(
-                      color: background,
-                      border: Border.all(color: border),
+                      color: context.odin.background,
+                      border: Border.all(color: context.odin.border),
                       borderRadius: BorderRadius.circular(4),
                     )
                   : null,
               child: Row(
                 children: [
-                  if (page == 5) Expanded(child: actions),
-                  if (!OdinLayout.windows)
+                  if (page == _settingsPage) Expanded(child: actions),
+                  if (!desktop || !OdinLayout.windows)
                     IconButton(
-                      tooltip: page == 5 ? 'Back to Today' : 'Settings',
-                      icon: Icon(page == 5 ? Icons.close : icons[5]),
-                      onPressed: () => navigate(page == 5 ? 0 : 5),
+                      tooltip: page == _settingsPage
+                          ? 'Back to ${destinations[settingsReturnPage]}'
+                          : 'Settings',
+                      icon: Icon(
+                        page == _settingsPage ? Icons.close : icons.last,
+                      ),
+                      onPressed: () => navigate(
+                        page == _settingsPage
+                            ? settingsReturnPage
+                            : _settingsPage,
+                      ),
                     ),
-                  if (page < 5) Expanded(child: actions),
+                  if (page != _settingsPage) Expanded(child: actions),
                 ],
               ),
             );
@@ -253,7 +331,9 @@ class _OdinAppState extends State<OdinApp> {
               key: ValueKey(page),
               padding: EdgeInsets.fromLTRB(
                 inset,
-                fixedHeader && page < 5 ? OdinLayout.gap / 2 : inset,
+                fixedHeader && page != _settingsPage
+                    ? OdinLayout.gap / 2
+                    : inset,
                 inset,
                 inset,
               ),
@@ -273,7 +353,7 @@ class _OdinAppState extends State<OdinApp> {
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                     inset,
-                    page < 5 ? OdinLayout.gap / 2 : 6,
+                    page != _settingsPage ? OdinLayout.gap / 2 : 6,
                     inset,
                     0,
                   ),
@@ -291,10 +371,10 @@ class _OdinAppState extends State<OdinApp> {
             );
           }
 
-          final activePage = facts != null && page < 5
+          final activePage = facts != null && page != _settingsPage
               ? content(context, facts, pageFrame)
               : pageFrame(
-                  page == 5
+                  page == _settingsPage
                       ? const Text(
                           'Settings',
                           style: TextStyle(
@@ -321,14 +401,14 @@ class _OdinAppState extends State<OdinApp> {
                       : content(context, facts, pageFrame),
                 );
           return Scaffold(
-            bottomNavigationBar: desktop || page == 5
+            bottomNavigationBar: desktop || page == _settingsPage
                 ? null
                 : NavigationBar(
                     selectedIndex: page,
                     onDestinationSelected: navigate,
                     destinations: [
-                      for (var i = 0; i < 5; i++)
-                        if (i == 3)
+                      for (var i = 0; i < destinations.length - 1; i++)
+                        if (i == _statisticsPage)
                           LayoutBuilder(
                             builder: (context, box) {
                               final label = destinations[i];
@@ -371,9 +451,11 @@ class _OdinAppState extends State<OdinApp> {
                   if (desktop)
                     Container(
                       width: OdinLayout.sidebarWidth,
-                      decoration: const BoxDecoration(
-                        color: surface,
-                        border: Border(right: BorderSide(color: border)),
+                      decoration: BoxDecoration(
+                        color: context.odin.surface,
+                        border: Border(
+                          right: BorderSide(color: context.odin.border),
+                        ),
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       child: Column(
@@ -382,11 +464,16 @@ class _OdinAppState extends State<OdinApp> {
                           Expanded(
                             child: ListView(
                               children: [
-                                for (var i = 0; i < 5; i++) nav(context, i),
+                                for (
+                                  var i = 0;
+                                  i < destinations.length - 1;
+                                  i++
+                                )
+                                  nav(context, i),
                               ],
                             ),
                           ),
-                          if (OdinLayout.windows) nav(context, 5),
+                          if (OdinLayout.windows) nav(context, _settingsPage),
                           const SizedBox(height: 12),
                         ],
                       ),
@@ -414,8 +501,8 @@ class _OdinAppState extends State<OdinApp> {
       selectedTileColor: Theme.of(context).colorScheme.primary
           .withValues(alpha: .12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      leading: Icon(icons[i]),
-      title: Text(destinations[i]),
+      leading: Icon(i == _settingsPage ? icons.last : icons[i]),
+      title: Text(i == _settingsPage ? destinations.last : destinations[i]),
       onTap: () => navigate(i),
     ),
   );
@@ -450,7 +537,7 @@ class _OdinAppState extends State<OdinApp> {
           openDay,
           frame: frame,
         );
-      case 3:
+      case _statisticsPage:
         return InsightsPage(
           facts,
           widget.today,
@@ -458,19 +545,18 @@ class _OdinAppState extends State<OdinApp> {
           widget.tasks.db,
           frame: frame,
         );
-      case 4:
-        return GoalsPage(
-          goalRepository,
-          Statistics.cached(facts, widget.today),
-          widget.today,
-          frame: frame,
-        );
       default:
         return Column(
           spacing: OdinLayout.gap,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Appearance(accent, comfortable, completionStyle, change),
+            Appearance(
+              appearance,
+              comfortable,
+              completionStyle,
+              change,
+              interfaceScale: interfaceScale,
+            ),
             BehaviorSettings(
               facts,
               workspace,
@@ -490,9 +576,19 @@ class _OdinAppState extends State<OdinApp> {
             SettingsSection(
               'Data & application',
               [
-                const SettingRow(
+                SettingRow(
                   'ODIN',
-                  Text('Local storage', style: TextStyle(color: secondary)),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      OrbitLogo(appearance.accent, size: 28),
+                      Text(
+                        'Local storage',
+                        style: TextStyle(color: context.odin.secondary),
+                      ),
+                    ],
+                  ),
                 ),
               ],
               more: [

@@ -2,73 +2,182 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
 import '../../app/completion_checkbox.dart';
+import '../../app/interface_scale.dart';
+import '../../app/layout.dart';
 import 'settings_section.dart';
+import 'custom_accent_dialog.dart';
 
 class Appearance extends StatefulWidget {
   const Appearance(
-    this.accent,
+    this.appearance,
     this.comfortable,
     this.completionStyle,
     this.change, {
+    required this.interfaceScale,
     super.key,
   });
-  final int accent;
+  final OdinAppearance appearance;
   final bool comfortable;
   final CompletionStyle completionStyle;
+  final int interfaceScale;
   final Future<void> Function(String, int) change;
   @override
   State<Appearance> createState() => _AppearanceState();
 }
 
 class _AppearanceState extends State<Appearance> {
-  bool invalid = false;
+  Future<void> applyAppearance(OdinAppearance appearance) =>
+      widget.change(appearancePreference, appearance.encoded);
+
+  Future<void> pickCustom() async {
+    final choice = await showDialog<OdinAppearance>(
+      context: context,
+      builder: (context) => CustomAccentDialog(widget.appearance),
+    );
+    if (choice != null && mounted) await applyAppearance(choice);
+  }
+
+  Widget section(String label, Widget child) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 8,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.titleSmall),
+      child,
+    ],
+  );
+
+  Widget tile({
+    required String label,
+    required Widget preview,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final palette = context.odin;
+    return Semantics(
+      selected: selected,
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: palette.text,
+          backgroundColor: selected ? palette.raised : palette.surface,
+          side: BorderSide(
+            color: selected ? palette.secondary : palette.border,
+          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        ),
+        child: Stack(
+          children: [
+            Center(
+              child: Column(
+                spacing: 4,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  preview,
+                  Text(label, textAlign: TextAlign.center),
+                ],
+              ),
+            ),
+            if (selected)
+              const PositionedDirectional(
+                top: 0,
+                end: 0,
+                child: Icon(Icons.check, size: 14),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => SettingsSection(
     'Appearance',
     [
-      LayoutBuilder(
-        builder: (context, box) => SettingRow(
-          'Accent color',
-          box.maxWidth >= 700
-              ? Wrap(
-                  children: [
-                    for (final entry in accents.entries)
-                      IconButton(
-                        tooltip: entry.key,
-                        isSelected: widget.accent == entry.value,
-                        onPressed: () => widget.change('accent', entry.value),
-                        icon: CircleAvatar(
-                          radius: 8,
-                          backgroundColor: Color(entry.value),
+      section(
+        'Theme',
+        Row(
+          children: [
+            for (final palette in OdinPalette.values)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: tile(
+                    label: palette.isLight ? 'Light' : 'Dark',
+                    selected: widget.appearance.palette == palette,
+                    onTap: () => applyAppearance(
+                      widget.appearance.copyWith(palette: palette),
+                    ),
+                    preview: Container(
+                      width: 56,
+                      height: 26,
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: palette.background,
+                        border: Border.all(color: palette.border),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: palette.surface,
+                          border: Border.all(color: palette.border),
+                          borderRadius: BorderRadius.circular(2),
                         ),
-                        selectedIcon: Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Color(entry.value)),
-                          ),
-                          child: CircleAvatar(
-                            radius: 8,
-                            backgroundColor: Color(entry.value),
+                        child: Align(
+                          alignment: Alignment.center,
+                          child: Container(
+                            width: 24,
+                            height: 3,
+                            color: palette.preset(0),
                           ),
                         ),
                       ),
-                  ],
-                )
-              : TextButton.icon(
-                  onPressed: pickAccent,
-                  icon: CircleAvatar(
-                    radius: 8,
-                    backgroundColor: Color(widget.accent),
-                  ),
-                  label: Text(
-                    accents.entries
-                            .where((entry) => entry.value == widget.accent)
-                            .firstOrNull
-                            ?.key ??
-                        'Custom',
+                    ),
                   ),
                 ),
+              ),
+          ],
+        ),
+      ),
+      section(
+        'Accent color',
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = (constraints.maxWidth / 96).floor().clamp(2, 5);
+            final width = (constraints.maxWidth - 6 * (columns - 1)) / columns;
+            return Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final (index, label) in [
+                  ...accents.keys,
+                  'Custom',
+                ].indexed)
+                  SizedBox(
+                    width: width,
+                    child: tile(
+                      label: label,
+                      selected: widget.appearance.preset == index,
+                      onTap: index == OdinAppearance.customIndex
+                          ? pickCustom
+                          : () => applyAppearance(
+                              widget.appearance.copyWith(preset: index),
+                            ),
+                      preview: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: index == OdinAppearance.customIndex
+                              ? widget.appearance.custom
+                              : context.odin.preset(index),
+                          border: Border.all(color: context.odin.secondary),
+                        ),
+                        child: const SizedBox.square(dimension: 18),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
       SettingRow(
@@ -86,23 +195,25 @@ class _AppearanceState extends State<Appearance> {
           ),
         ),
       ),
+      if (OdinLayout.windows)
+        SettingRow(
+          'Interface scale',
+          SettingChoice(widget.interfaceScale, {
+            systemInterfaceScale: 'System default',
+            for (
+              var scale = minimumInterfaceScale;
+              scale <= maximumInterfaceScale;
+              scale += interfaceScaleStep
+            )
+              scale: '$scale%',
+          }, (value) => widget.change(interfaceScalePreference, value!)),
+          help: OdinLayout.windows
+              ? 'Ctrl + Plus / Minus · Ctrl + 0 to reset'
+              : null,
+        ),
     ],
     more: [
       const SizedBox(height: 10),
-      TextField(
-        controller: hexController,
-        decoration: InputDecoration(
-          labelText: 'Custom HEX',
-          hintText: '#3FB950',
-          errorText: invalid ? 'Enter six hexadecimal digits' : null,
-          suffixIcon: IconButton(
-            tooltip: 'Apply color',
-            onPressed: apply,
-            icon: const Icon(Icons.check),
-          ),
-        ),
-        onSubmitted: (_) => apply(),
-      ),
       SettingSwitch(
         'Comfortable spacing',
         widget.comfortable,
@@ -110,52 +221,22 @@ class _AppearanceState extends State<Appearance> {
       ),
       TextButton(
         onPressed: () async {
-          await widget.change('accent', accents['Emerald']!);
+          await applyAppearance(
+            widget.appearance.copyWith(preset: 0, palette: OdinPalette.dark),
+          );
           await widget.change('comfortable', 0);
           await widget.change(
             completionStylePreference,
             CompletionStyle.classic.index,
           );
+          if (OdinLayout.windows) {
+            await widget.change(interfaceScalePreference, systemInterfaceScale);
+          }
         },
         child: const Text('Reset appearance'),
       ),
     ],
   );
-
-  final hexController = TextEditingController();
-
-  @override
-  void dispose() {
-    hexController.dispose();
-    super.dispose();
-  }
-
-  Future<void> pickAccent() async {
-    final choice = await showDialog<int>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Accent color'),
-        scrollable: true,
-        content: SizedBox(
-          width: 360,
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final entry in accents.entries)
-                ChoiceChip(
-                  avatar: CircleAvatar(backgroundColor: Color(entry.value)),
-                  label: Text(entry.key),
-                  selected: widget.accent == entry.value,
-                  onSelected: (_) => Navigator.pop(context, entry.value),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (choice != null && mounted) await widget.change('accent', choice);
-  }
 
   Future<void> pickCheckbox() async {
     final choice = await showDialog<CompletionStyle>(
@@ -206,13 +287,4 @@ class _AppearanceState extends State<Appearance> {
       ),
     ),
   );
-
-  void apply() {
-    final value = hexController.text.trim().replaceFirst(RegExp('^#'), '');
-    final valid = RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(value);
-    setState(() => invalid = !valid);
-    if (valid) {
-      widget.change('accent', 0xff000000 | int.parse(value, radix: 16));
-    }
-  }
 }

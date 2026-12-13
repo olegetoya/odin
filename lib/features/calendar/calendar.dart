@@ -228,7 +228,7 @@ class _CalendarPageState extends State<CalendarPage> {
         children: [
           Material(
             color: candidates.isEmpty
-                ? raised
+                ? context.odin.raised
                 : Theme.of(context).colorScheme.primary.withValues(alpha: .18),
             borderRadius: BorderRadius.circular(8),
             child: Row(
@@ -237,7 +237,7 @@ class _CalendarPageState extends State<CalendarPage> {
                   Draggable<_CalendarPanel>(
                     data: tile.panel,
                     feedback: Material(
-                      color: raised,
+                      color: context.odin.raised,
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Text(label),
@@ -245,14 +245,14 @@ class _CalendarPageState extends State<CalendarPage> {
                     ),
                     child: Tooltip(
                       message: 'Drag $label to reorder',
-                      child: const Padding(
+                      child: Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: 6,
                           vertical: 12,
                         ),
                         child: Icon(
                           Icons.drag_indicator,
-                          color: secondary,
+                          color: context.odin.secondary,
                           size: 18,
                         ),
                       ),
@@ -624,7 +624,7 @@ class _CalendarPageState extends State<CalendarPage> {
                           Center(
                             child: Text(
                               s,
-                              style: const TextStyle(color: secondary),
+                              style: TextStyle(color: context.odin.secondary),
                             ),
                           ),
                       ],
@@ -851,7 +851,7 @@ class _CalendarPageState extends State<CalendarPage> {
                             ? Icon(
                                 Icons.ac_unit,
                                 size: 10,
-                                color: endpoint ? ink : secondary,
+                                color: endpoint ? ink : context.odin.secondary,
                               )
                             : completion != null
                             ? Icon(
@@ -861,7 +861,7 @@ class _CalendarPageState extends State<CalendarPage> {
                                     ? ink
                                     : completion == 1 && !day.isAfter(today)
                                     ? accent
-                                    : secondary,
+                                    : context.odin.secondary,
                               )
                             : null,
                       ),

@@ -234,7 +234,7 @@ class _WidgetEditorState extends State<_WidgetEditor>
           if (available[row.sourceId] case final item?)
             Text(
               item.unit(row.measure),
-              style: const TextStyle(color: secondary),
+              style: TextStyle(color: context.odin.secondary),
             ),
           if (available[row.sourceId]?.general != null)
             IconButton(
@@ -495,6 +495,9 @@ class _WidgetEditorState extends State<_WidgetEditor>
               widget.stats,
               definition(previewId).resolve(widget.stats, widget.follow),
               effectivePeriod,
+              previewOutline: OdinLayout.windows
+                  ? null
+                  : Theme.of(context).colorScheme.primary,
             )
           : Text(
               comparison
@@ -632,9 +635,15 @@ class _WidgetEditorState extends State<_WidgetEditor>
                 );
               },
             ),
-            Text(selected.hint, style: const TextStyle(color: secondary)),
+            Text(
+              selected.hint,
+              style: TextStyle(color: context.odin.secondary),
+            ),
             if (adjustment != null)
-              Text(adjustment!, style: const TextStyle(color: secondary)),
+              Text(
+                adjustment!,
+                style: TextStyle(color: context.odin.secondary),
+              ),
           ],
           if (comparison) ..._comparisonFields(comparisonSources),
           if (legacyMeasure)
@@ -659,9 +668,9 @@ class _WidgetEditorState extends State<_WidgetEditor>
               }),
             ),
           if (showPeriod && period == null)
-            const Text(
+            Text(
               'Follows the period and date selected in Statistics.',
-              style: TextStyle(color: secondary),
+              style: TextStyle(color: context.odin.secondary),
             ),
           if (showPeriod && period == StatsPeriod.custom)
             Text(spanLabel(context, effectiveRange)),
@@ -695,7 +704,7 @@ class _WidgetEditorState extends State<_WidgetEditor>
                   chart ? effectiveGroup : null,
                   rawDaily && grouping == WidgetGrouping.auto,
                 ),
-                style: const TextStyle(color: secondary),
+                style: TextStyle(color: context.odin.secondary),
               ),
           ],
           if (canCompare)
@@ -718,9 +727,9 @@ class _WidgetEditorState extends State<_WidgetEditor>
               onChanged: (value) => setState(() => showLimit = value),
             )
           else if (limitChart && !cumulative)
-            const Text(
+            Text(
               'The daily limit is comparable with daily values or averages.',
-              style: TextStyle(color: secondary),
+              style: TextStyle(color: context.odin.secondary),
             ),
           if (canRoll)
             analyticsField('Moving average', rolling ?? 0, [
@@ -797,7 +806,7 @@ class _WidgetEditorState extends State<_WidgetEditor>
             ? 'Pin to Today'
             : widget.existing != null
             ? 'Edit widget'
-            : 'New widget',
+            : 'New statistic',
         width: wide ? 920 : 480,
         fullscreen: !OdinLayout.windows,
         content: OdinLayout.windows
@@ -981,13 +990,14 @@ class _MobilePreviewState extends State<_MobilePreview> {
 
   @override
   Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
     final height = MediaQuery.sizeOf(context).height;
     final canExpand = !widget.keyboard && height >= 450;
     final expanded = canExpand && preferredExpanded;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(height: 1, color: border),
+        Divider(height: 1, color: context.odin.border),
         Semantics(
           expanded: expanded,
           child: InkWell(
@@ -997,16 +1007,21 @@ class _MobilePreviewState extends State<_MobilePreview> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 40),
               child: Row(
+                spacing: 8,
                 children: [
-                  const Expanded(
+                  Icon(Icons.visibility_outlined, size: 20, color: accent),
+                  Expanded(
                     child: Text(
                       'Live preview',
-                      style: TextStyle(color: secondary),
+                      style: TextStyle(
+                        color: accent,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   Icon(
                     expanded ? Icons.expand_less : Icons.expand_more,
-                    color: secondary,
+                    color: context.odin.secondary,
                     size: 20,
                   ),
                 ],
@@ -1121,7 +1136,8 @@ class AnalyticsDialog extends StatelessWidget {
               keyboard: MediaQuery.viewInsetsOf(context).bottom > 0,
             ),
           if (actions.isNotEmpty) ...[
-            if (mobilePreview == null) const Divider(height: 1, color: border),
+            if (mobilePreview == null)
+              Divider(height: 1, color: context.odin.border),
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 8,
@@ -1144,7 +1160,7 @@ class AnalyticsDialog extends StatelessWidget {
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: border),
+          side: BorderSide(color: context.odin.border),
         ),
         child: SizedBox(width: width, child: body),
       ),

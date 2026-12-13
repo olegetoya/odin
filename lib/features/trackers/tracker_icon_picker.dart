@@ -40,9 +40,9 @@ Future<TrackerIcon?> chooseTrackerIcon(
         alignment: Alignment.center,
         insetPadding: EdgeInsets.zero,
         constraints: const BoxConstraints(),
-        backgroundColor: surface,
+        backgroundColor: context.odin.surface,
         shape: RoundedRectangleBorder(
-          side: const BorderSide(color: border),
+          side: BorderSide(color: context.odin.border),
           borderRadius: BorderRadius.circular(4),
         ),
         child: SizedBox(
@@ -116,7 +116,7 @@ class _TrackerIconPickerState extends State<_TrackerIconPicker> {
               ),
             ],
           ),
-          const Divider(color: border),
+          Divider(color: context.odin.border),
           Expanded(
             child: LayoutBuilder(
               builder: (context, box) {
@@ -150,7 +150,7 @@ class _TrackerIconPickerState extends State<_TrackerIconPicker> {
                               ),
                               child: Text(
                                 category,
-                                style: const TextStyle(color: secondary),
+                                style: TextStyle(color: context.odin.secondary),
                               ),
                             ),
                             Wrap(
@@ -176,14 +176,14 @@ class _TrackerIconPickerState extends State<_TrackerIconPicker> {
                                           color: icon == selected
                                               ? Color.alphaBlend(
                                                   accent.withValues(alpha: .13),
-                                                  raised,
+                                                  context.odin.raised,
                                                 )
-                                              : raised,
+                                              : context.odin.raised,
                                           shape: RoundedRectangleBorder(
                                             side: BorderSide(
                                               color: icon == selected
                                                   ? accent
-                                                  : border,
+                                                  : context.odin.border,
                                             ),
                                             borderRadius: BorderRadius.circular(
                                               4,
@@ -218,7 +218,7 @@ class _TrackerIconPickerState extends State<_TrackerIconPicker> {
               },
             ),
           ),
-          const Divider(color: border),
+          Divider(color: context.odin.border),
           Wrap(
             alignment: WrapAlignment.end,
             spacing: 8,

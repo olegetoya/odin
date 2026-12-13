@@ -53,7 +53,8 @@ void main() {
       await tap(find.byTooltip('Settings'));
       await tap(find.text('Enable Streak Freeze'));
       await tap(find.text('End and disable'));
-      await tap(find.byTooltip('Back to Today'));
+      await tap(find.byTooltip('Back to Calendar'));
+      await tap(find.widgetWithText(NavigationDestination, 'Today'));
       expect(find.byTooltip('Start Streak Freeze'), findsNothing);
       expect(find.text('Still planned'), findsOneWidget);
       await tap(find.widgetWithText(NavigationDestination, 'Trackers'));

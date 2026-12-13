@@ -25,6 +25,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
     this.range,
     this.period, {
     this.actions,
+    this.previewOutline,
     this.placementPeriod,
     this.placementRange,
     this.followsPage = false,
@@ -40,6 +41,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
   final DateSpan? placementRange;
   final bool followsPage;
   final Widget? actions;
+  final Color? previewOutline;
   final ValueChanged<DateTime>? openDay;
 
   @override
@@ -56,7 +58,12 @@ class AnalyticsWidgetCard extends StatelessWidget {
 
   Widget _buildCard(BuildContext context, {int? pointBudget}) {
     if (definition.linkedGoal case final goal?) {
-      return GoalCard(goal, stats, actions: actions);
+      return GoalCard(
+        goal,
+        stats,
+        actions: actions,
+        previewOutline: previewOutline,
+      );
     }
     final source = resolveWidgetSource(stats, definition.sourceId);
     final title = definition.displayTitle(source);
@@ -69,6 +76,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
       return Panel(
         title,
         const Text('This source or visualization is unavailable.'),
+        borderColor: previewOutline ?? context.odin.border,
         titleAction: actions,
       );
     }
@@ -203,6 +211,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
                 ? 'Streak as of ${spanLabel(context, (start: range.end, end: range.end))}'
                 : 'Current streak'
           : spanLabel(context, range),
+      borderColor: previewOutline ?? context.odin.border,
       titleAction: independent
           ? Row(
               mainAxisSize: MainAxisSize.min,
@@ -212,7 +221,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
                   child: Icon(
                     Icons.calendar_today_outlined,
                     size: 14,
-                    color: secondary,
+                    color: context.odin.secondary,
                     semanticLabel: periodDetail,
                   ),
                 ),
@@ -299,7 +308,7 @@ Widget _comparison(
           '${spanLabel(context, current)} vs ${spanLabel(context, previous)}',
       child: Text(
         '$change vs previous period',
-        style: const TextStyle(color: secondary),
+        style: TextStyle(color: context.odin.secondary),
       ),
     );
   }
@@ -357,16 +366,18 @@ Widget _comparisonTable(
       if (current != null)
         Text(
           'Current · ${spanLabel(context, current)}',
-          style: const TextStyle(color: secondary),
+          style: TextStyle(color: context.odin.secondary),
         ),
       Text(
         'Previous · ${previous == null ? 'N/A' : spanLabel(context, previous)}',
-        style: const TextStyle(color: secondary),
+        style: TextStyle(color: context.odin.secondary),
       ),
       Table(
         columnWidths: const {0: FlexColumnWidth(1.6)},
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-        border: const TableBorder(horizontalInside: BorderSide(color: border)),
+        border: TableBorder(
+          horizontalInside: BorderSide(color: context.odin.border),
+        ),
         children: [
           for (final labels in [
             ['Statistic', 'Current', 'Previous', 'Change'],
