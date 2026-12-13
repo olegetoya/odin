@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/obsidian.dart';
@@ -32,153 +34,140 @@ class _AppearanceState extends State<Appearance> {
   Future<void> pickCustom() async {
     final choice = await showDialog<OdinAppearance>(
       context: context,
-      builder: (context) => CustomAccentDialog(widget.appearance),
+      builder: (context) => CustomAccentDialog(
+        widget.appearance,
+        comfortable: widget.comfortable,
+      ),
     );
     if (choice != null && mounted) await applyAppearance(choice);
   }
 
-  Widget section(String label, Widget child) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 8,
-    children: [
-      Text(label, style: Theme.of(context).textTheme.titleSmall),
-      child,
-    ],
-  );
+  static final _accentNames = [...accents.keys, 'Custom'];
 
-  Widget tile({
-    required String label,
-    required Widget preview,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final palette = context.odin;
-    return Semantics(
-      selected: selected,
-      child: OutlinedButton(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: palette.text,
-          backgroundColor: selected ? palette.raised : palette.surface,
-          side: BorderSide(
-            color: selected ? palette.secondary : palette.border,
-          ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+  Widget _themeSwitch(BuildContext context) {
+    final palette = widget.appearance.palette;
+    final light = palette.isLight;
+    final accent = Theme.of(context).colorScheme.primary;
+    final needsContrast = contrast(accent, palette.surface) < 2;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.dark_mode_outlined,
+          size: 18,
+          color: light ? palette.secondary : palette.text,
         ),
-        child: Stack(
-          children: [
-            Center(
-              child: Column(
-                spacing: 4,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  preview,
-                  Text(label, textAlign: TextAlign.center),
-                ],
+        Semantics(
+          label: 'Theme',
+          value: light ? 'Light' : 'Dark',
+          child: Switch(
+            value: light,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            activeTrackColor: needsContrast ? palette.text : null,
+            activeThumbColor: needsContrast ? palette.surface : null,
+            onChanged: (value) => applyAppearance(
+              widget.appearance.copyWith(
+                palette: value ? OdinPalette.light : OdinPalette.dark,
               ),
             ),
-            if (selected)
-              const PositionedDirectional(
-                top: 0,
-                end: 0,
-                child: Icon(Icons.check, size: 14),
-              ),
-          ],
+          ),
+        ),
+        Icon(
+          Icons.light_mode_outlined,
+          size: 18,
+          color: light ? palette.text : palette.secondary,
+        ),
+      ],
+    );
+  }
+
+  Color _swatchColor(int index) => index == OdinAppearance.customIndex
+      ? widget.appearance.accent
+      : widget.appearance.palette.preset(index);
+
+  Widget _swatch(int index) {
+    if (index == OdinAppearance.customIndex && !widget.appearance.isCustom) {
+      return Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: CustomPaint(
+          size: const Size.square(16),
+          painter: _CustomSwatch(widget.appearance.palette),
+        ),
+      );
+    }
+    return CircleAvatar(radius: 8, backgroundColor: _swatchColor(index));
+  }
+
+  Future<void> _selectAccent(int index) => index == OdinAppearance.customIndex
+      ? pickCustom()
+      : applyAppearance(widget.appearance.copyWith(preset: index));
+
+  Future<void> _pickAccent() async {
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Accent color'),
+        scrollable: true,
+        content: SizedBox(
+          width: 360,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final (index, label) in _accentNames.indexed)
+                ChoiceChip(
+                  avatar: _swatch(index),
+                  label: Text(label),
+                  selected: widget.appearance.preset == index,
+                  onSelected: (_) => Navigator.pop(context, index),
+                ),
+            ],
+          ),
         ),
       ),
     );
+    if (choice != null && mounted) await _selectAccent(choice);
   }
 
   @override
   Widget build(BuildContext context) => SettingsSection(
     'Appearance',
     [
-      section(
-        'Theme',
-        Row(
-          children: [
-            for (final palette in OdinPalette.values)
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: tile(
-                    label: palette.isLight ? 'Light' : 'Dark',
-                    selected: widget.appearance.palette == palette,
-                    onTap: () => applyAppearance(
-                      widget.appearance.copyWith(palette: palette),
-                    ),
-                    preview: Container(
-                      width: 56,
-                      height: 26,
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: palette.background,
-                        border: Border.all(color: palette.border),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: palette.surface,
-                          border: Border.all(color: palette.border),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                        child: Align(
-                          alignment: Alignment.center,
-                          child: Container(
-                            width: 24,
-                            height: 3,
-                            color: palette.preset(0),
+      SettingRow('Theme', _themeSwitch(context)),
+      LayoutBuilder(
+        builder: (context, box) {
+          final wide = OdinLayout.windows && box.maxWidth >= 700;
+          return SettingRow(
+            'Accent color',
+            wide
+                ? Wrap(
+                    children: [
+                      for (final (index, label) in _accentNames.indexed)
+                        IconButton(
+                          tooltip: label,
+                          isSelected: widget.appearance.preset == index,
+                          onPressed: () => _selectAccent(index),
+                          icon: _swatch(index),
+                          selectedIcon: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: _swatchColor(index)),
+                            ),
+                            child: _swatch(index),
                           ),
                         ),
-                      ),
-                    ),
+                    ],
+                  )
+                : TextButton.icon(
+                    onPressed: _pickAccent,
+                    icon: _swatch(widget.appearance.preset),
+                    label: Text(_accentNames[widget.appearance.preset]),
                   ),
-                ),
-              ),
-          ],
-        ),
-      ),
-      section(
-        'Accent color',
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = (constraints.maxWidth / 96).floor().clamp(2, 5);
-            final width = (constraints.maxWidth - 6 * (columns - 1)) / columns;
-            return Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final (index, label) in [
-                  ...accents.keys,
-                  'Custom',
-                ].indexed)
-                  SizedBox(
-                    width: width,
-                    child: tile(
-                      label: label,
-                      selected: widget.appearance.preset == index,
-                      onTap: index == OdinAppearance.customIndex
-                          ? pickCustom
-                          : () => applyAppearance(
-                              widget.appearance.copyWith(preset: index),
-                            ),
-                      preview: DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: index == OdinAppearance.customIndex
-                              ? widget.appearance.custom
-                              : context.odin.preset(index),
-                          border: Border.all(color: context.odin.secondary),
-                        ),
-                        child: const SizedBox.square(dimension: 18),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
+            controlFlex: wide ? 2 : 1,
+          );
+        },
       ),
       SettingRow(
         'Checkbox style',
@@ -287,4 +276,31 @@ class _AppearanceState extends State<Appearance> {
       ),
     ),
   );
+}
+
+class _CustomSwatch extends CustomPainter {
+  const _CustomSwatch(this.palette);
+
+  final OdinPalette palette;
+  static const _sectors = [1, 2, 6, 4, 0, 5];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    const sweep = math.pi / 3;
+    final paint = Paint();
+    for (final (sector, preset) in _sectors.indexed) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2 + sector * sweep,
+        sweep,
+        true,
+        paint..color = palette.preset(preset),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CustomSwatch oldDelegate) =>
+      oldDelegate.palette != palette;
 }

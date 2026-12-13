@@ -8,6 +8,10 @@ import 'appearance_preferences.dart';
 export 'appearance_preferences.dart';
 
 const progressThickness = 4.0;
+const odinEditorShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(4)),
+);
+const odinEditorInsets = EdgeInsets.symmetric(horizontal: 20, vertical: 16);
 
 ThemeData obsidian(
   Color primary,
@@ -54,6 +58,14 @@ ThemeData obsidian(
       ),
       textStyle: TextStyle(color: palette.surface),
     ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return null;
+        return states.contains(WidgetState.selected)
+            ? scheme.onPrimary
+            : scheme.outline;
+      }),
+    ),
     sliderTheme: const SliderThemeData(
       trackHeight: progressThickness,
       trackShape: OdinSliderTrackShape(),
@@ -76,9 +88,11 @@ ThemeData obsidian(
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: palette.surface,
-      titleTextStyle: ThemeData.from(colorScheme: scheme)
-          .textTheme
-          .headlineSmall,
+      titleTextStyle: TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+        color: palette.text,
+      ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(foregroundColor: safeInk),

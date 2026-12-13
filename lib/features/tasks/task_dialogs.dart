@@ -279,8 +279,8 @@ class _TaskEditorState extends State<_TaskEditor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
     child: AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      insetPadding: odinEditorInsets,
+      shape: odinEditorShape,
       scrollable: true,
       title: Text(
         widget.series != null

@@ -18,7 +18,7 @@ class HabitLine extends StatefulWidget {
     required this.day,
     required this.today,
     required this.data,
-    required this.repository,
+    this.repository,
     this.compact = false,
     this.management,
     this.onTrackersPage = false,
@@ -29,7 +29,7 @@ class HabitLine extends StatefulWidget {
   final DateTime day;
   final DateTime today;
   final TrackerSnapshot data;
-  final TrackerRepository repository;
+  final TrackerRepository? repository;
   final bool compact;
   final bool onTrackersPage;
   final Widget? management;
@@ -90,19 +90,27 @@ class _HabitLineState extends State<HabitLine> {
     final checkbox = CompletionCheckbox(
       semanticLabel: 'Complete ${tracker.title}',
       value: checked,
-      onChanged: editable
-          ? (_) => runChange(
+      onChanged: !editable
+          ? null
+          : repository == null
+          ? (_) {}
+          : (_) => runChange(
               context,
               () => repository.toggleHabit(tracker.id, day, _completedToday),
-            )
-          : null,
+            ),
     );
     return TrackerCard(
       tracker: tracker,
       onTrackersPage: widget.onTrackersPage,
       control: Row(
         mainAxisSize: MainAxisSize.min,
-        children: [checkbox, ?streak],
+        children: [
+          if (repository == null)
+            ExcludeFocus(child: IgnorePointer(child: checkbox))
+          else
+            checkbox,
+          ?streak,
+        ],
       ),
       actions: management,
       detail: progress == null

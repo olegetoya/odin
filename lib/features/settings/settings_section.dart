@@ -51,6 +51,7 @@ class SettingRow extends StatelessWidget {
     this.control, {
     this.help,
     this.enabled = true,
+    this.controlFlex = 1,
     super.key,
   });
 
@@ -58,6 +59,7 @@ class SettingRow extends StatelessWidget {
   final String? help;
   final Widget control;
   final bool enabled;
+  final int controlFlex;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +94,7 @@ class SettingRow extends StatelessWidget {
                   children: [
                     Expanded(child: text),
                     Expanded(
+                      flex: controlFlex,
                       child: Align(
                         alignment: AlignmentDirectional.centerEnd,
                         child: control,

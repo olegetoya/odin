@@ -203,26 +203,30 @@ class OdinAppearance {
   const OdinAppearance({
     this.palette = OdinPalette.dark,
     this.preset = 0,
-    this.custom = const Color(0xff3fb950),
+    this.custom,
     this.doNotAdjust = false,
   });
 
   static const customIndex = 8;
+  // Stage 4 always stored an RGB value. Preserve it when this bit is absent.
+  static const _noCustom = 1 << 30;
   final OdinPalette palette;
   final int preset;
-  final Color custom;
+  final Color? custom;
   final bool doNotAdjust;
   bool get isCustom => preset == customIndex;
-  Color get accent => !isCustom
-      ? palette.preset(preset)
-      : doNotAdjust
-      ? custom
-      : correctedAccent(custom, palette);
+  Color get accent {
+    if (!isCustom) return palette.preset(preset);
+    final raw = custom ?? palette.preset(0);
+    return doNotAdjust ? raw : correctedAccent(raw, palette);
+  }
+
   Color get externalAccent => correctedAccent(accent, palette, floor: 4.5);
 
   // One SQLite preference keeps the applied identity and its saved draft atomic.
   int get encoded =>
-      (custom.toARGB32() & 0xffffff) |
+      ((custom?.toARGB32() ?? accents.values.first) & 0xffffff) |
+      (custom == null ? _noCustom : 0) |
       (doNotAdjust ? 1 << 24 : 0) |
       (preset << 25) |
       (palette.index << 29);
@@ -235,7 +239,7 @@ class OdinAppearance {
         return OdinAppearance(
           palette: OdinPalette.values[(encoded >> 29) & 1],
           preset: preset,
-          custom: _opaque(encoded),
+          custom: encoded & _noCustom == 0 ? _opaque(encoded) : null,
           doNotAdjust: (encoded & (1 << 24)) != 0,
         );
       }
