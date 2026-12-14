@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/adaptive_card_layout.dart';
 import 'package:odin/app/obsidian.dart';
+import 'package:odin/app/layout_card_actions.dart';
 
 LayoutCardId panel(String name) => (kind: CardKind.panel, value: name);
 
@@ -97,14 +98,308 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('A held card can move onto a card revealed by Customize', (
+    tester,
+  ) async {
+    final cards = [
+      for (final name in ['One', 'Two', 'Revealed'])
+        card(name, CardFamily.solo, PanelWidth.full),
+    ];
+    var editing = false;
+    List<LayoutCardId>? order;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, setState) => SingleChildScrollView(
+              child: AdaptiveCardLayout(
+                editing ? cards : cards.take(2).toList(),
+                editing: editing,
+                enter: () => setState(() => editing = true),
+                reorder: (ids) => order = ids,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final first = find.byKey(ValueKey(panel('One')));
+    final touch = await tester.startGesture(tester.getCenter(first));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+    await touch.moveTo(
+      tester.getCenter(find.byKey(ValueKey(panel('Revealed')))),
+    );
+    await tester.pumpAndSettle();
+    await touch.up();
+    await tester.pumpAndSettle();
+    expect(order, [panel('Revealed'), panel('Two'), panel('One')]);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (label, edge, delta) in [
+    ('First', true, 36.0),
+    ('Second', false, -36.0),
+  ]) {
+    testWidgets(
+      'Windows resizes $label chart from its interior side and reverses',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        var commits = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AdaptiveCardLayout(
+                  [
+                    card('First', CardFamily.chart, PanelWidth.wide),
+                    card('Second', CardFamily.chart, PanelWidth.wide),
+                  ],
+                  editing: true,
+                  resize: (_, _) => commits++,
+                ),
+              ),
+            ),
+          ),
+        );
+        Finder slot(String name) => find.byKey(ValueKey(panel(name)));
+        final other = slot(label == 'First' ? 'Second' : 'First');
+        final tile = slot(label);
+        final original = tester.getRect(tile);
+        final handle = find.byKey(ValueKey((panel(label), edge)));
+        final point = tester.getCenter(handle);
+        final drag = await tester.startGesture(
+          point,
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveTo(point.translate(delta, 0));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 125));
+        expect(tester.getSize(tile).width, greaterThan(593));
+        expect(commits, 0);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(tile).width, 1200);
+        expect(tester.getTopLeft(tile).dy, isNot(tester.getTopLeft(other).dy));
+        await drag.moveTo(point);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(tile), original);
+        await drag.moveTo(point.translate(delta * 2, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(tile).width, 1200);
+        await drag.cancel();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(tile), original);
+        expect(commits, 0);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
+
+  for (final (label, edge, startWidth, targetWidth, targetTop) in [
+    ('First', true, PanelWidth.wide, 1200.0, false),
+    ('Second', false, PanelWidth.wide, 1200.0, true),
+    ('First', false, PanelWidth.full, 593.0, false),
+    ('First', true, PanelWidth.full, 593.0, false),
+  ]) {
+    testWidgets(
+      'Resize hover paints one destination for $label from ${edge ? 'right' : 'left'} at ${startWidth.name}',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AdaptiveCardLayout(
+                  [
+                    card('First', CardFamily.chart, startWidth),
+                    card('Second', CardFamily.chart, PanelWidth.wide),
+                  ],
+                  editing: true,
+                  resize: (_, _) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final tile = find.byKey(ValueKey(panel(label)));
+        final original = tester.getRect(tile);
+        final grid = tester.renderObject(tile).parent!;
+        final handle = find.byKey(ValueKey((panel(label), edge)));
+        final cursor = TestPointer(40, PointerDeviceKind.mouse);
+        await tester.sendEventToBinding(
+          cursor.addPointer(location: tester.getCenter(handle)),
+        );
+        await tester.sendEventToBinding(cursor.hover(tester.getCenter(handle)));
+        await tester.pumpAndSettle();
+        final top = targetTop ? original.height + 14 : 0.0;
+        final shape = RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, top, targetWidth, original.height).deflate(1),
+          const Radius.circular(4),
+        );
+        final outline = (Path()..addRRect(shape)).computeMetrics().single;
+        expect(
+          grid,
+          paints..something(
+            (method, arguments) =>
+                method == #drawRRect && arguments.first == shape,
+          ),
+        );
+        expect(
+          grid,
+          paintsExactlyCountTimes(#drawPath, (outline.length / 8).ceil()),
+        );
+        expect(grid, paintsExactlyCountTimes(#drawParagraph, 5));
+        expect(tester.getRect(tile), original);
+        await tester.sendEventToBinding(cursor.hover(const Offset(10, 800)));
+        await tester.pumpAndSettle();
+        expect(grid, paintsExactlyCountTimes(#drawPath, 0));
+        await tester.sendEventToBinding(cursor.removePointer());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
+
+  testWidgets('Mouse hover and wheel scroll without picking up a card', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    var commits = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 240,
+            child: SingleChildScrollView(
+              controller: scroll,
+              child: AdaptiveCardLayout(
+                [
+                  for (var index = 0; index < 8; index++)
+                    card('Card $index', CardFamily.solo, PanelWidth.full),
+                ],
+                editing: true,
+                reorder: (_) => commits++,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final target = tester.getCenter(find.byKey(ValueKey(panel('Card 0'))));
+    final cursor = TestPointer(41, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(cursor.addPointer(location: target));
+    await tester.sendEventToBinding(cursor.hover(target));
+    await tester.sendEventToBinding(cursor.hover(target.translate(18, 18)));
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        kind: PointerDeviceKind.mouse,
+        position: target,
+        scrollDelta: const Offset(0, 145),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 145);
+    expect(
+      tester
+          .widgetList<OverlayPortal>(find.byType(OverlayPortal))
+          .any((portal) => portal.controller.isShowing),
+      isFalse,
+    );
+    expect(commits, 0);
+    await tester.sendEventToBinding(cursor.removePointer());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('Editor body suppresses controls and rejects another grid', (
+    tester,
+  ) async {
+    var commits = 0;
+    var toggles = 0;
+    var removals = 0;
+    final goals = [
+      LayoutCard(
+        id: panel('First'),
+        title: 'First',
+        child: Panel(
+          'First',
+          TextButton(
+            onPressed: () => toggles++,
+            child: const Text('Change value'),
+          ),
+        ),
+        action: layoutRemove('Remove from page', () => removals++),
+      ),
+      card('Second', CardFamily.solo, PanelWidth.full),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                AdaptiveCardLayout(
+                  goals,
+                  editing: true,
+                  reorder: (_) => commits++,
+                ),
+                const SizedBox(height: 32),
+                AdaptiveCardLayout(
+                  [card('Statistic', CardFamily.solo, PanelWidth.full)],
+                  editing: true,
+                  reorder: (_) => commits++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final first = find.byKey(ValueKey(panel('First')));
+    final second = find.byKey(ValueKey(panel('Second')));
+    final baseline = tester.getRect(second);
+    await tester.tapAt(tester.getCenter(find.text('Change value')));
+    expect(toggles, 0);
+    expect(commits, 0);
+    await tester.tap(find.byTooltip('Remove from page'));
+    expect(removals, 1);
+    final drag = await tester.startGesture(
+      tester.getCenter(first),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveTo(baseline.center);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(second).top, lessThan(baseline.top));
+    await drag.moveTo(
+      tester.getCenter(find.byKey(ValueKey(panel('Statistic')))),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(second), baseline);
+    expect(
+      tester
+          .widgetList<OverlayPortal>(find.byType(OverlayPortal))
+          .any((portal) => portal.controller.isShowing),
+      isTrue,
+    );
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(commits, 0);
+    expect(
+      tester
+          .widgetList<OverlayPortal>(find.byType(OverlayPortal))
+          .any((portal) => portal.controller.isShowing),
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
-    'Resize reflows during the gesture and cancellation restores width',
+    'Android touch grows a metric and has no edge handles for charts',
     (tester) async {
-      tester.view.physicalSize = const Size(1200, 700);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      var commits = 0;
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      PanelWidth? result;
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -112,35 +407,25 @@ void main() {
               child: AdaptiveCardLayout(
                 [
                   card('Metric', CardFamily.metric, PanelWidth.single),
-                  card('Next', CardFamily.metric, PanelWidth.single),
+                  card('Chart', CardFamily.chart, PanelWidth.full),
                 ],
                 editing: true,
-                resize: (_, _) => commits++,
+                resize: (_, width) => result = width,
               ),
             ),
           ),
         ),
       );
-      final metric = find.byKey(ValueKey(panel('Metric')));
-      final width = tester.getSize(metric).width;
-      final corner = find.byTooltip('Drag horizontally to resize Metric');
-      final start = tester.getCenter(corner);
-      final drag = await tester.startGesture(
-        start,
-        kind: PointerDeviceKind.mouse,
-      );
-      await drag.moveBy(const Offset(20, 0));
-      await drag.moveBy(const Offset(420, 0));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 130));
-      expect(tester.getSize(metric).width, greaterThan(width));
-      expect(commits, 0);
-      await drag.cancel();
+      expect(find.byKey(ValueKey((panel('Chart'), true))), findsNothing);
+      final p = tester.getCenter(find.byKey(ValueKey((panel('Metric'), true))));
+      final gesture = await tester.startGesture(p);
+      await gesture.moveTo(p.translate(38, 0));
       await tester.pumpAndSettle();
-      expect(tester.getSize(metric).width, width);
-      expect(commits, 0);
-      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byKey(ValueKey(panel('Metric')))).width, 360);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(result, PanelWidth.full);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

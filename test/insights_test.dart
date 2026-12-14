@@ -416,13 +416,13 @@ void main() {
         AnalyticsConfig.overviewDefaults(),
       );
 
-      await tap(find.byTooltip('Activity board options'));
+      await tap(find.byTooltip('Task completion board options'));
       await tap(find.text('Pin to Today'));
       await tap(find.text('Today').first);
       expect(
         find.descendant(
           of: find.byType(PinnedStatistics),
-          matching: find.text('Activity board'),
+          matching: find.text('Task completion board'),
         ),
         findsOneWidget,
       );
@@ -448,7 +448,7 @@ void main() {
       );
       await tap(find.text('Done'));
       expect(find.byTooltip('Completed tasks chart options'), findsOneWidget);
-      expect(find.byTooltip('Activity board options'), findsOneWidget);
+      expect(find.byTooltip('Task completion board options'), findsOneWidget);
 
       Future<void> changeBoard({bool commit = true}) async {
         await tap(find.byTooltip('Customize Statistics'));
@@ -460,7 +460,7 @@ void main() {
           await tap(
             find.widgetWithText(
               PopupMenuItem<AnalyticsPanel>,
-              'Activity board',
+              'Task completion board',
             ),
           );
         } else {
@@ -476,12 +476,12 @@ void main() {
       }
 
       await changeBoard(commit: false);
-      expect(find.byTooltip('Activity board options'), findsOneWidget);
+      expect(find.byTooltip('Task completion board options'), findsOneWidget);
       for (var i = 0; i < 2; i++) {
         await changeBoard();
-        expect(find.byTooltip('Activity board options'), findsNothing);
+        expect(find.byTooltip('Task completion board options'), findsNothing);
         await changeBoard();
-        expect(find.byTooltip('Activity board options'), findsOneWidget);
+        expect(find.byTooltip('Task completion board options'), findsOneWidget);
       }
       await tap(find.byTooltip('Customize Statistics'));
       await tap(find.text('Cancel'));
@@ -538,7 +538,7 @@ void main() {
       expect(adherence.top, first.top);
       expect(adherence.height, first.height);
       final board = tester.getRect(
-        find.widgetWithText(Panel, 'Activity board'),
+        find.widgetWithText(Panel, 'Task completion board'),
       );
       final habits = tester.getRect(
         find.widgetWithText(Panel, 'Habit performance'),

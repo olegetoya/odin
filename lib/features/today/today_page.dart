@@ -155,7 +155,6 @@ class _TodayPageState extends State<TodayPage> {
         await config.saveTodayOrder(windows, nextOrder);
         await undo?.finish();
       });
-      if (pins != null) config.notifyPinsChanged();
       if (mounted) {
         setState(() {
           saved = (tiles: tiles, standard: standard, offerUpgrade: false);

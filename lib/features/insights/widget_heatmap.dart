@@ -154,6 +154,67 @@ class WidgetHeatmap extends StatelessWidget {
   }
 }
 
+const taskCompletionBoardTitle = 'Task completion board';
+const standardTaskBoardId = 'standard:board';
+
+extension StandardTaskBoard on AnalyticsWidgetDefinition {
+  bool get isTaskCompletionBoard =>
+      id == standardTaskBoardId &&
+      view == WidgetView.board &&
+      sourceId == GeneralSource.taskRate.id;
+}
+
+class TaskCompletionBoard extends StatelessWidget {
+  const TaskCompletionBoard(
+    this.stats,
+    this.range,
+    this.openDay, {
+    this.titleAction,
+    super.key,
+  });
+
+  final Statistics stats;
+  final DateSpan range;
+  final ValueChanged<DateTime>? openDay;
+  final Widget? titleAction;
+
+  HeatDatum _datum(DateTime date) {
+    if (date.isAfter(stats.today)) {
+      return (status: 'Future', intensity: null, marker: '·');
+    }
+    final value = stats.facts.tasks.completionOn(date);
+    final frozen = stats.facts.trackers.conditions(date).frozen;
+    final noData = date.isBefore(stats.first);
+    final status = value != null
+        ? percent(value)
+        : noData
+        ? 'No data'
+        : 'No plan';
+    return (
+      status: frozen ? 'Frozen · $status' : status,
+      intensity: value,
+      marker: frozen
+          ? 'F'
+          : value != null
+          ? ''
+          : noData
+          ? '◦'
+          : '–',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => PagedActivityBoard(
+    stats,
+    range,
+    openDay,
+    _datum,
+    '0–100% · – No plan · ◦ No data · · Future · F Frozen',
+    titleAction: titleAction,
+    fillWeeks: true,
+  );
+}
+
 class PagedActivityBoard extends StatefulWidget {
   const PagedActivityBoard(
     this.stats,
@@ -162,6 +223,7 @@ class PagedActivityBoard extends StatefulWidget {
     this.detailFor,
     this.legend, {
     this.titleAction,
+    this.fillWeeks = false,
     super.key,
   });
   final Statistics stats;
@@ -170,6 +232,7 @@ class PagedActivityBoard extends StatefulWidget {
   final HeatDatum Function(DateTime) detailFor;
   final String legend;
   final Widget? titleAction;
+  final bool fillWeeks;
 
   @override
   State<PagedActivityBoard> createState() => _PagedActivityBoardState();
@@ -192,25 +255,49 @@ class _PagedActivityBoardState extends State<PagedActivityBoard> {
       final cell = Theme.of(context).visualDensity == VisualDensity.compact
           ? OdinLayout.compactCell
           : OdinLayout.comfortableCell;
-      final usable = box.maxWidth - 2 * (Panel.inset + Panel.outline) - 24;
+      final fill = widget.fillWeeks;
+      final usable =
+          box.maxWidth -
+          2 * (Panel.inset + Panel.outline) -
+          ActivityBoard.weekdayWidth;
       final capacity = (usable / (cell + OdinLayout.boardGap)).floor().clamp(
         1,
         53,
       );
-      final firstWeek = weekStart(range.start);
-      final lastWeek = weekStart(range.end);
+      final firstWeek = weekStart(
+        fill ? earlier(stats.first, range.start) : range.start,
+      );
+      final lastWeek = weekStart(
+        fill && !range.start.isAfter(stats.today)
+            ? earlier(range.end, stats.today)
+            : range.end,
+      );
       final total = (calendarDays((start: firstWeek, end: lastWeek)) / 7)
           .ceil();
-      final pages = (total / capacity).ceil();
+      final pages = math.max(1, (total / capacity).ceil());
       final page = offset.clamp(0, pages - 1);
       final weekEnd = localDay(lastWeek, -7 * page * capacity);
-      final shown = math.min(capacity, total - page * capacity);
-      final first = later(range.start, localDay(weekEnd, -7 * (shown - 1)));
-      final last = earlier(range.end, localDay(weekEnd, 6));
+      final shown = fill
+          ? capacity
+          : math.min(capacity, total - page * capacity);
+      final start = localDay(weekEnd, -7 * (shown - 1));
+      final end = localDay(weekEnd, 6);
+      final first = fill ? start : later(range.start, start);
+      final last = fill ? end : earlier(range.end, end);
+      Widget arrow({required bool earlier}) => IconButton(
+        tooltip: earlier ? 'Earlier weeks' : 'Later weeks',
+        onPressed: (earlier ? page + 1 < pages : page > 0)
+            ? () => setState(() => offset = page + (earlier ? 1 : -1))
+            : null,
+        icon: Icon(
+          earlier ? Icons.chevron_left : Icons.chevron_right,
+          size: 18,
+        ),
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (pages > 1)
+          if (!fill && pages > 1)
             Row(
               children: [
                 IconButton(
@@ -241,7 +328,17 @@ class _PagedActivityBoardState extends State<PagedActivityBoard> {
             openDay ?? (_) {},
             end: last,
             visibleWeeks: shown,
-            selectedDates: range,
+            selectedDates: fill ? null : range,
+            title: fill ? taskCompletionBoardTitle : 'Activity board',
+            displayedRange: fill
+                ? spanLabel(context, (start: first, end: last))
+                : null,
+            pager: fill && pages > 1
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [arrow(earlier: true), arrow(earlier: false)],
+                  )
+                : null,
             detailFor: detailFor,
             legend: legend,
             titleAction: widget.titleAction,

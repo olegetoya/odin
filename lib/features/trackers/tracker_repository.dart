@@ -424,8 +424,6 @@ class TrackerRepository {
     });
     if (deleted) {
       db.notifyUpdates({const TableUpdate('trackers')});
-      goals.changes.value++;
-      analytics.notifyPinsChanged();
     }
     return deleted;
   }

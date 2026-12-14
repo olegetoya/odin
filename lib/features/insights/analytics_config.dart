@@ -3,7 +3,6 @@ import 'dart:convert';
 import '../goals/goal_repository.dart';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart';
 
 import '../../core/persistence/database.dart';
 import '../../core/record_id.dart';
@@ -24,7 +23,7 @@ enum PinMetric {
 
 enum AnalyticsPanel {
   metrics('Key metrics'),
-  board('Activity board'),
+  board('Task completion board'),
   trend('Task trend'),
   goals('Habit progress'),
   observations('Observations'),
@@ -303,9 +302,10 @@ class WidgetRemoval {
 class AnalyticsConfig {
   const AnalyticsConfig(this.db);
   final OdinDatabase db;
-  static final _pinChanges = Expando<ValueNotifier<int>>();
-  ValueNotifier<int> get pinChanges => _pinChanges[db] ??= ValueNotifier(0);
-  void notifyPinsChanged() => pinChanges.value++;
+  // A logical update channel for the pins row in analytics_preferences.
+  static const pinMetadata = 'analytics_preferences.pins';
+  void notifyPinsChanged() =>
+      db.notifyUpdates({const TableUpdate(pinMetadata)});
 
   static List<AnalyticsTile> defaults() => [
     for (final panel in AnalyticsPanel.values.take(5))
@@ -690,7 +690,6 @@ class AnalyticsConfig {
       removeToday: removeToday,
       deleteSource: deleteSource,
     );
-    if (result?.removedPins.isNotEmpty == true) notifyPinsChanged();
     return result;
   }
 
@@ -754,7 +753,6 @@ class AnalyticsConfig {
 
   Future<bool> undoWidgetRemoval(WidgetRemoval removal) async {
     final restored = await _undoWidgetRemoval(removal);
-    if (restored && removal.removedPins.isNotEmpty) notifyPinsChanged();
     return restored;
   }
 
@@ -880,7 +878,6 @@ class AnalyticsConfig {
         );
       }
     });
-    if (pin != null || unpinOnWindows != null) notifyPinsChanged();
   }
 
   Future<ChartPin?> pinFor(String id, bool windows) async => (await pins())
@@ -907,7 +904,6 @@ class AnalyticsConfig {
         );
       }
     });
-    notifyPinsChanged();
   }
 
   Future<void> _putPin(ChartPin pin) async {
@@ -933,7 +929,6 @@ class AnalyticsConfig {
       (pin) => pin.definitionId == id,
       retainDefinitions: true,
     );
-    notifyPinsChanged();
   }
 
   Future<void> unpinCard(String pinId, bool windows) async {
@@ -942,7 +937,6 @@ class AnalyticsConfig {
       (pin) => pin.id == pinId,
       retainDefinitions: true,
     );
-    notifyPinsChanged();
   }
 
   Future<void> removeTodayPins(
@@ -987,10 +981,11 @@ class AnalyticsConfig {
           in (await _read('widget.definitions') ?? []).whereType<Map>())
         if (!ids.contains(item['id'])) item,
     ]);
-    await savePins([
-      for (final pin in await pins())
-        if (!ids.contains(pin.definitionId)) pin,
-    ]);
+    final before = await pins();
+    final remaining = before
+        .where((pin) => !ids.contains(pin.definitionId))
+        .toList();
+    if (remaining.length != before.length) await savePins(remaining);
     for (final windows in [false, true]) {
       await savePlacements(windows, [
         for (final placement in await placements(windows))
@@ -1008,8 +1003,11 @@ class AnalyticsConfig {
       if (ChartPin.parse(item) case final ChartPin pin) pin,
   ];
 
-  Future<void> savePins(List<ChartPin> pins) =>
-      _save('pins', pins.map((pin) => pin.toJson()).toList());
+  Future<void> savePins(List<ChartPin> pins) async {
+    await _save('pins', pins.map((pin) => pin.toJson()).toList());
+    notifyPinsChanged();
+  }
+
   Future<void> addPin(ChartPin pin) => db.transaction(() async {
     await savePins([pin, ...await pins()]);
   });

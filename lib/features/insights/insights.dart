@@ -1,10 +1,12 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show TableUpdate, TableUpdateQuery;
+
 import '../../app/layout_reset_undo.dart';
 import '../../app/adaptive_card_layout.dart';
 import '../../app/layout_card_actions.dart';
 
 import 'dart:convert';
-
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -18,7 +20,6 @@ import '../../core/persistence/database.dart';
 import '../goals/goal_repository.dart';
 import '../goals/goals_page.dart';
 import '../reviews/review_facts.dart';
-import '../tasks/task_dialogs.dart';
 import '../today/dashboard.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
@@ -31,18 +32,6 @@ import 'statistics.dart';
 import 'widget_gallery.dart';
 import 'widget_presets.dart';
 import 'widget_heatmap.dart';
-
-enum _Heat {
-  completion('Task completion'),
-  count('Completed tasks count'),
-  habits('Habit adherence'),
-  perfect('Perfect days'),
-  reports('Report completion'),
-  tracker('Selected tracker');
-
-  const _Heat(this.label);
-  final String label;
-}
 
 class InsightsPage extends StatefulWidget {
   const InsightsPage(
@@ -95,16 +84,22 @@ class _InsightsPageState extends State<InsightsPage> {
       >();
   List<ChartPin> pins = [];
   late Future<void> widgetLoading = _loadWidgets();
+  late final StreamSubscription<Set<TableUpdate>> _pinChanges;
+  var _loadRevision = 0;
 
   @override
   void initState() {
     super.initState();
-    config.pinChanges.addListener(_refreshPins);
+    _pinChanges = config.db
+        .tableUpdates(
+          const TableUpdateQuery.onTableName(AnalyticsConfig.pinMetadata),
+        )
+        .listen((_) => _refreshPins());
   }
 
   @override
   void dispose() {
-    config.pinChanges.removeListener(_refreshPins);
+    unawaited(_pinChanges.cancel());
     super.dispose();
   }
 
@@ -117,6 +112,7 @@ class _InsightsPageState extends State<InsightsPage> {
   }
 
   Future<void> _loadWidgets() async {
+    final revision = ++_loadRevision;
     final windows = OdinLayout.windows;
     final (
       storedPlacements,
@@ -131,7 +127,7 @@ class _InsightsPageState extends State<InsightsPage> {
       config.pins(),
       config.overviewOrder(windows),
     ).wait;
-    if (!mounted) return;
+    if (!mounted || revision != _loadRevision) return;
     setState(() {
       if (draftPlacements case final pending?) {
         // Keep placement changes that arrive while the draft is open.
@@ -179,17 +175,11 @@ class _InsightsPageState extends State<InsightsPage> {
   DateTime? selectedAnchor;
   DateTime get anchor => selectedAnchor ?? stats.today;
   bool allHabits = false;
-  _Heat metric = _Heat.completion;
-  String? trackerId;
   bool saving = false;
 
   Statistics get stats => Statistics.cached(widget.facts, widget.today);
   List<Tracker> get trackers => widget.facts.trackers.trackers;
-  Tracker? get tracker =>
-      trackers.where((t) => t.id == trackerId).firstOrNull ??
-      trackers.firstOrNull;
   DateSpan get span => period.span(anchor, stats.first, stats.today);
-
   @override
   Widget build(BuildContext context) {
     final range = span;
@@ -211,6 +201,11 @@ class _InsightsPageState extends State<InsightsPage> {
             stats,
             widget.today,
             key: goals,
+            canCustomize: () =>
+                widgetsReady &&
+                readyOverview != null &&
+                !saving &&
+                !galleryOpen,
             onCustomize: () {
               if (readyOverview case final panels? when widgetsReady) {
                 _begin(panels);
@@ -301,18 +296,22 @@ class _InsightsPageState extends State<InsightsPage> {
   });
 
   Future<void> _customize() async {
-    if (saving || galleryOpen) return;
-    try {
+    while (mounted && !saving && !galleryOpen && draft == null) {
       final overviewLoad = loading;
       final cardsLoad = widgetLoading;
-      final overview = await overviewLoad;
-      await cardsLoad;
-      await goals.currentState?.prepareCustomize();
-      if (mounted && overviewLoad == loading && cardsLoad == widgetLoading) {
+      try {
+        final overview = await overviewLoad;
+        await cardsLoad;
+        await goals.currentState?.prepareCustomize();
+        if (!mounted) return;
+        if (overviewLoad != loading || cardsLoad != widgetLoading) continue;
         _begin(saved ?? overview.tiles);
+        return;
+      } catch (_) {
+        if (overviewLoad != loading || cardsLoad != widgetLoading) continue;
+        _error('Could not load layout.');
+        return;
       }
-    } catch (_) {
-      _error('Could not load layout.');
     }
   }
 
@@ -951,7 +950,8 @@ class _InsightsPageState extends State<InsightsPage> {
                   AnalyticsPanel.completion ||
                   AnalyticsPanel.adherence ||
                   AnalyticsPanel.reports => CardFamily.metric,
-                  AnalyticsPanel.completedTrend => CardFamily.chart,
+                  AnalyticsPanel.completedTrend ||
+                  AnalyticsPanel.board => CardFamily.chart,
                   _ => CardFamily.solo,
                 },
                 child: _panel(tile.panel, data),
@@ -969,6 +969,7 @@ class _InsightsPageState extends State<InsightsPage> {
             editing: draft != null,
             enabled: !saving && !galleryOpen,
             enter: widgetsReady ? () => _begin(tiles) : null,
+            canEnter: () => goals.currentState?.ready ?? true,
             reorder: (ids) => setState(() {
               final ordered = ids
                   .map(
@@ -1121,7 +1122,7 @@ class _InsightsPageState extends State<InsightsPage> {
       view: view,
       measure: source.measures(view).first,
       title: panel == AnalyticsPanel.board
-          ? 'Activity board'
+          ? taskCompletionBoardTitle
           : 'Completed tasks',
     );
     await _writeWidgets(
@@ -1195,7 +1196,7 @@ class _InsightsPageState extends State<InsightsPage> {
               loading = config.overview(windows);
               widgetLoading = _loadWidgets();
             });
-            goalRepository.changes.value++;
+            goalRepository.notifyChanged();
           }
           return true;
         });
@@ -1243,7 +1244,12 @@ class _InsightsPageState extends State<InsightsPage> {
                   '${data.requiredReports} / ${data.expectedReports} scheduled reports',
             )
           : const SizedBox.shrink(),
-    AnalyticsPanel.board => _board(data),
+    AnalyticsPanel.board => TaskCompletionBoard(
+      stats,
+      span,
+      widget.openDay,
+      titleAction: _widgetMenu(AnalyticsPanel.board),
+    ),
     _ => const SizedBox.shrink(),
   };
 
@@ -1254,34 +1260,54 @@ class _InsightsPageState extends State<InsightsPage> {
         (report) => report.completedAt != null,
       );
 
-  Widget _widgetMenu(AnalyticsPanel panel, {String? boardSource}) =>
-      PopupMenuButton<String>(
-        tooltip: '${panel.label} options',
-        itemBuilder: (_) => [
-          if ((panel == AnalyticsPanel.completedTrend || boardSource != null) &&
-              !pins.any(
-                (pin) =>
-                    pin.definitionId == 'standard:${panel.name}' &&
-                    pin.onPlatform(OdinLayout.windows),
-              ))
-            const PopupMenuItem(value: 'pin', child: Text('Pin to Today')),
-          const PopupMenuItem(value: 'remove', child: Text('Remove')),
-        ],
-        onSelected: (action) async {
-          switch (action) {
-            case 'pin':
-              await _pinStandard(panel, boardSource ?? GeneralSource.tasks.id);
-            case 'remove':
-              final current = saved ?? (await loading).tiles;
-              if (!mounted) return;
-              try {
-                await _togglePanel(current, panel);
-              } catch (_) {
-                _error('Could not save layout.');
-              }
-          }
-        },
-      );
+  Widget _widgetMenu(AnalyticsPanel panel) {
+    final pinnable =
+        panel == AnalyticsPanel.board || panel == AnalyticsPanel.completedTrend;
+    final pinned = pins.any(
+      (pin) =>
+          pin.definitionId == 'standard:${panel.name}' &&
+          pin.onPlatform(OdinLayout.windows),
+    );
+    return PopupMenuButton<String>(
+      tooltip: '${panel.label} options',
+      itemBuilder: (_) => [
+        if (pinnable)
+          PopupMenuItem(
+            value: 'pin',
+            child: Text(pinned ? 'Unpin from Today' : 'Pin to Today'),
+          ),
+        const PopupMenuItem(value: 'remove', child: Text('Remove')),
+      ],
+      onSelected: (action) async {
+        switch (action) {
+          case 'pin':
+            if (pinned) {
+              await _writeWidgets(
+                () => config.unpinWidget(
+                  'standard:${panel.name}',
+                  OdinLayout.windows,
+                ),
+              );
+            } else {
+              await _pinStandard(
+                panel,
+                panel == AnalyticsPanel.board
+                    ? GeneralSource.taskRate.id
+                    : GeneralSource.tasks.id,
+              );
+            }
+          case 'remove':
+            final current = saved ?? (await loading).tiles;
+            if (!mounted) return;
+            try {
+              await _togglePanel(current, panel);
+            } catch (_) {
+              _error('Could not save layout.');
+            }
+        }
+      },
+    );
+  }
 
   Widget _performance({bool showMenu = true}) => Panel(
     'Habit performance',
@@ -1338,186 +1364,4 @@ class _InsightsPageState extends State<InsightsPage> {
         ? StickyDisclosure(body: rows, collapse: toggle, footer: footer)
         : Column(children: [rows, footer(toggle)]);
   }
-
-  Widget _board(PeriodStatistics data) {
-    final available = _Heat.values
-        .where(
-          (item) =>
-              (item != _Heat.reports ||
-                  data.expectedReports > 0 ||
-                  data.reports > 0) &&
-              (item != _Heat.tracker || tracker != null),
-        )
-        .toList();
-    final selected = available.contains(metric) ? metric : _Heat.completion;
-    final source = switch (selected) {
-      _Heat.completion => GeneralSource.taskRate.id,
-      _Heat.count => GeneralSource.tasks.id,
-      _Heat.habits => GeneralSource.habitRate.id,
-      _Heat.perfect => GeneralSource.perfect.id,
-      _Heat.reports => GeneralSource.reports.id,
-      _Heat.tracker => WidgetSource.tracker(tracker).id,
-    };
-    final boardSpan = span;
-    final maxCount = selected == _Heat.count
-        ? stats.facts.tasks
-              .between(boardSpan.start, boardSpan.end)
-              .entries
-              .where((e) => inSpan(e.key, boardSpan))
-              .fold(1, (n, e) => math.max(n, stats.day(e.key).completeTasks))
-        : 1;
-    final scale = switch (selected) {
-      _Heat.completion || _Heat.habits => '0% to 100%',
-      _Heat.count => '0 to $maxCount completed tasks',
-      _Heat.perfect => 'Planned day to perfect day',
-      _Heat.reports => 'Missing report to recorded report',
-      _Heat.tracker => 'Lowest to highest value, or recorded mark',
-    };
-    return Column(
-      spacing: 8,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DropdownButtonFormField<_Heat>(
-          isExpanded: true,
-          key: ValueKey(selected),
-          initialValue: selected,
-          decoration: const InputDecoration(labelText: 'Activity metric'),
-          items: [
-            for (final item in available)
-              DropdownMenuItem(value: item, child: Text(item.label)),
-          ],
-          onChanged: (item) => setState(() => metric = item!),
-        ),
-        if (selected == _Heat.tracker) _trackerPicker(),
-        Text(
-          'Selected · ${spanLabel(context, boardSpan)}',
-          style: TextStyle(color: context.odin.secondary),
-        ),
-        PagedActivityBoard(
-          stats,
-          boardSpan,
-          selected == _Heat.tracker
-              ? widget.openTrackerDay ?? widget.openDay
-              : widget.openDay,
-          (date) => _cell(selected, date, maxCount, boardSpan),
-          '· Future   — No plan   ◦ No data   F Frozen\n'
-          '$scale · Hold a cell for details',
-          titleAction: _widgetMenu(AnalyticsPanel.board, boardSource: source),
-        ),
-      ],
-    );
-  }
-
-  HeatDatum _cell(
-    _Heat selected,
-    DateTime date,
-    int maxCount,
-    DateSpan boardSpan,
-  ) {
-    if (date.isAfter(stats.today)) {
-      return (status: 'Future', intensity: null, marker: '·');
-    }
-    if (!inSpan(date, boardSpan)) {
-      return (status: 'Outside board period', intensity: null, marker: ' ');
-    }
-    final summary = stats.day(date);
-    final condition = widget.facts.trackers.conditions(date);
-    final plan = stats.facts.tasks.completionOn(date);
-    final due = summary.requiredHabits;
-    double? intensity;
-    var status = '';
-    switch (selected) {
-      case _Heat.completion:
-        intensity = plan;
-        status = plan == null
-            ? (date.isBefore(stats.first) ? 'No data' : 'No plan')
-            : percent(plan);
-      case _Heat.count:
-        intensity = plan == null ? null : summary.completeTasks / maxCount;
-        status = plan == null
-            ? 'No plan'
-            : '${summary.completeTasks} completed';
-      case _Heat.habits:
-        intensity = fraction(
-          due.where((t) => widget.facts.trackers.value(t, date) == true).length,
-          due.length,
-        );
-        status = intensity == null
-            ? 'No eligible daily habits'
-            : percent(intensity);
-      case _Heat.perfect:
-        final perfect =
-            summary.status(stats.today, widget.facts.history.firstUse) ==
-            DayStatus.perfect;
-        intensity = plan == null
-            ? null
-            : perfect
-            ? 1
-            : 0;
-        status = plan == null
-            ? 'No plan'
-            : perfect
-            ? 'Perfect day'
-            : 'Not a perfect day';
-      case _Heat.reports:
-        intensity = summary.completed
-            ? 1
-            : summary.reviewRequired
-            ? 0
-            : null;
-        status = summary.completed
-            ? 'Report recorded'
-            : summary.reviewRequired
-            ? 'Report missing'
-            : 'Review off';
-      case _Heat.tracker:
-        final item = tracker!;
-        final value = item.covers(date)
-            ? stats.facts.trackers.value(item, date)
-            : null;
-        final values = stats.tracker(item, boardSpan);
-        if (value is bool) intensity = value ? 1 : 0;
-        if (value is String) intensity = 1;
-        if (value is num) {
-          final low = values.minimum ?? 0;
-          final high = values.maximum ?? low;
-          intensity = high == low
-              ? (value == 0 ? 0 : 1)
-              : (value - low) / (high - low);
-        }
-        status =
-            '${item.title} · ${value == null
-                ? 'No entry'
-                : item.kind == TrackerKind.time
-                ? timeOfDay(value as int).format(context)
-                : value}';
-    }
-    final marker = condition.frozen
-        ? 'F'
-        : intensity != null
-        ? ''
-        : status == 'No plan'
-        ? '—'
-        : '◦';
-    if (condition.frozen) status = 'Frozen · $status';
-    return (status: status, intensity: intensity, marker: marker);
-  }
-
-  Widget _trackerPicker() => DropdownButtonFormField<String>(
-    key: ValueKey(tracker?.id),
-    initialValue: tracker?.id,
-    isExpanded: true,
-    decoration: const InputDecoration(labelText: 'Tracker'),
-    items: [
-      for (final item in trackers)
-        DropdownMenuItem(
-          value: item.id,
-          child: Text(
-            '${item.title}${item.archived == null ? '' : ' (Archived)'}',
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-    ],
-    onChanged: (id) => setState(() => trackerId = id),
-  );
 }

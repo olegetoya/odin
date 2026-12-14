@@ -19,6 +19,9 @@ class ActivityBoard extends StatelessWidget {
     this.end,
     this.visibleWeeks = weeks,
     this.titleAction,
+    this.title = 'Activity board',
+    this.displayedRange,
+    this.pager,
     this.selectedDates,
     this.legend = '– No plan     · Future',
     super.key,
@@ -30,7 +33,10 @@ class ActivityBoard extends StatelessWidget {
   final HeatDatum Function(DateTime)? detailFor;
   final DateTime? end;
   final int visibleWeeks;
-  final Widget? titleAction;
+  final Widget? titleAction, pager;
+  final String title;
+  final String? displayedRange;
+  static const weekdayWidth = 24.0;
   final ({DateTime start, DateTime end})? selectedDates;
   final String legend;
 
@@ -118,7 +124,7 @@ class ActivityBoard extends StatelessWidget {
     final count = visibleWeeks;
     final start = localDay(weekStart(end ?? today), -7 * (count - 1));
     return Panel(
-      'Activity board',
+      title,
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -130,7 +136,7 @@ class ActivityBoard extends StatelessWidget {
                 children: [
                   for (final name in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
                     SizedBox(
-                      width: 24,
+                      width: weekdayWidth,
                       height: side,
                       child: Center(
                         child: Text(
@@ -171,15 +177,23 @@ class ActivityBoard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            legend,
-            style: TextStyle(fontSize: 11, color: context.odin.secondary),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  legend,
+                  style: TextStyle(fontSize: 11, color: context.odin.secondary),
+                ),
+              ),
+              ?pager,
+            ],
           ),
         ],
       ),
       titleAction: titleAction,
       trailingTitleAction: true,
-      detail: '$count ${count == 1 ? 'week' : 'weeks'}',
+      headerGap: displayedRange == null ? 14 : 6,
+      detail: displayedRange ?? '$count ${count == 1 ? 'week' : 'weeks'}',
     );
   }
 }

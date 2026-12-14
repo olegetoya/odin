@@ -1,3 +1,5 @@
+import 'package:odin/app/adaptive_card_layout.dart' show CardKind;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -523,7 +525,7 @@ void main() {
   );
 
   testWidgets(
-    'Goals normalize dedicated widths, preserve pin settings and switch archives',
+    'Goals keep platform widths, preserve pin settings and switch archives',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1500, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -595,7 +597,7 @@ void main() {
       final cards = find.byType(GoalCard);
       expect(cards, findsNWidgets(2));
       expect(tester.getSize(cards.first).width, 1200);
-      expect(tester.getSize(cards.last).width, 1200);
+      expect(tester.getSize(cards.last).width, 593);
       expect(find.textContaining('Achieved'), findsOneWidget);
       expect(
         tester.widget<Text>(find.textContaining('Achieved')).style?.color,
@@ -650,7 +652,7 @@ void main() {
       ]);
       expect(
         (await goals.placements(true)).map((item) => item.width),
-        everyElement(PanelWidth.full),
+        contains(PanelWidth.wide),
       );
       expect(
         (await config.pins()).map((item) => item.toJson()),
@@ -666,15 +668,9 @@ void main() {
       final reachedCard = card('reached');
       await tap(find.byTooltip('Customize Statistics'));
       Future<void> swapGoals(Finder source, Finder target) async {
-        final handle = find.descendant(
-          of: source,
-          matching: find.byTooltip('Drag to reorder · Arrow keys when focused'),
-        );
-        await tester.ensureVisible(handle);
+        await tester.ensureVisible(source);
         await tester.pumpAndSettle();
-        final drag = await tester.startGesture(tester.getCenter(handle));
-        await drag.moveBy(const Offset(0, 20));
-        await tester.pump();
+        final drag = await tester.startGesture(tester.getCenter(source));
         await drag.moveTo(tester.getCenter(target));
         await tester.pumpAndSettle();
         await drag.up();
@@ -711,6 +707,40 @@ void main() {
         tester.getTopLeft(reachedCard).dy,
         lessThan(tester.getTopLeft(workingCard).dy),
       );
+      await tap(find.byTooltip('Customize Statistics'));
+      final edge = find.byKey(
+        const ValueKey(((kind: CardKind.goal, value: 'working'), false)),
+      );
+      await tester.ensureVisible(edge);
+      final point = tester.getCenter(edge);
+      final resize = await tester.startGesture(point);
+      await resize.moveTo(point.translate(40, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(workingCard).width, 593);
+      expect(
+        tester.getTopLeft(workingCard).dy,
+        tester.getTopLeft(reachedCard).dy,
+      );
+      expect(
+        tester.getSize(workingCard).height,
+        tester.getSize(reachedCard).height,
+      );
+      await resize.up();
+      await tester.pumpAndSettle();
+      await tap(find.text('Done'));
+      expect(
+        (await goals.placements(true)).map((item) => item.width),
+        everyElement(PanelWidth.wide),
+      );
+      await tap(find.widgetWithText(ListTile, 'Calendar'));
+      await tap(find.widgetWithText(ListTile, 'Statistics'));
+      expect(tester.getSize(workingCard).width, 593);
+      await tap(find.byTooltip('Customize Statistics'));
+      await tap(find.text('Reset to default'));
+      expect(tester.getSize(workingCard).width, 1200);
+      await tap(find.text('Undo reset'));
+      expect(tester.getSize(workingCard).width, 593);
+      await tap(find.text('Cancel'));
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),

@@ -82,7 +82,10 @@ class AnalyticsWidgetCard extends StatelessWidget {
         titleAction: actions,
       );
     }
-    if (view == WidgetView.board && definition.id == 'standard:board') {
+    if (definition.isTaskCompletionBoard) {
+      return TaskCompletionBoard(stats, range, openDay, titleAction: actions);
+    }
+    if (view == WidgetView.board && definition.id == standardTaskBoardId) {
       return WidgetHeatmap(
         stats,
         source,

@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show TableUpdate, TableUpdateQuery;
+
 import '../../app/adaptive_card_layout.dart';
 import '../../app/layout_card_actions.dart';
 
@@ -16,6 +20,7 @@ import 'analytics_widget_editor.dart';
 import 'charts.dart';
 import 'statistics.dart';
 import 'widget_presets.dart';
+import 'widget_heatmap.dart';
 
 Future<void> pinChart(
   BuildContext context,
@@ -215,19 +220,24 @@ class PinnedStatisticsState extends State<PinnedStatistics> {
     definitions: await widget.config.todayDefinitions(),
   );
 
-  GoalRepository get _goals => GoalRepository(widget.config.db);
+  late final StreamSubscription<Set<TableUpdate>> _changes;
 
   @override
   void initState() {
     super.initState();
-    _goals.changes.addListener(_refreshGoals);
-    widget.config.pinChanges.addListener(_refreshGoals);
+    _changes = widget.config.db
+        .tableUpdates(
+          const TableUpdateQuery.allOf([
+            TableUpdateQuery.onTableName(GoalRepository.table),
+            TableUpdateQuery.onTableName(AnalyticsConfig.pinMetadata),
+          ]),
+        )
+        .listen((_) => _refreshGoals());
   }
 
   @override
   void dispose() {
-    _goals.changes.removeListener(_refreshGoals);
-    widget.config.pinChanges.removeListener(_refreshGoals);
+    unawaited(_changes.cancel());
     super.dispose();
   }
 
@@ -279,17 +289,19 @@ class PinnedStatisticsState extends State<PinnedStatistics> {
         for (final pin in pins)
           'pin:${pin.id}': LayoutCard(
             id: (kind: CardKind.pin, value: pin.id),
-            title:
-                _definition(pin, definitions)?.displayTitle(
-                  resolveWidgetSource(
-                    widget.statistics,
-                    _definition(pin, definitions)!.sourceId,
-                  ),
-                ) ??
-                pin.metric.label,
-            family:
-                _definition(pin, definitions)?.view.layoutFamily ??
-                (pin.asMetric ? CardFamily.metric : CardFamily.chart),
+            title: _definition(pin, definitions)?.isTaskCompletionBoard == true
+                ? taskCompletionBoardTitle
+                : _definition(pin, definitions)?.displayTitle(
+                        resolveWidgetSource(
+                          widget.statistics,
+                          _definition(pin, definitions)!.sourceId,
+                        ),
+                      ) ??
+                      pin.metric.label,
+            family: _definition(pin, definitions)?.isTaskCompletionBoard == true
+                ? CardFamily.chart
+                : _definition(pin, definitions)?.view.layoutFamily ??
+                      (pin.asMetric ? CardFamily.metric : CardFamily.chart),
             minimumWidth: _definition(pin, definitions)?.measure.streak == true
                 ? 245
                 : 0,

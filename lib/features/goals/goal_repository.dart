@@ -18,8 +18,8 @@ class GoalRepository {
   const GoalRepository(this.db);
   final OdinDatabase db;
 
-  static final _changes = Expando<ValueNotifier<int>>();
-  ValueNotifier<int> get changes => _changes[db] ??= ValueNotifier(0);
+  static const table = 'goals';
+  void notifyChanged() => db.notifyUpdates({const TableUpdate(table)});
   AnalyticsConfig get _config => AnalyticsConfig(db);
 
   Future<List<Goal>> read() async => [
@@ -28,10 +28,13 @@ class GoalRepository {
       ?Goal.parse(jsonDecode(row.read<String>('data'))),
   ];
 
-  Future<void> _write(Goal goal) => db.customStatement(
-    'INSERT INTO goals(id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data',
-    [goal.id, jsonEncode(goal.toJson())],
-  );
+  Future<void> _write(Goal goal) async {
+    await db.customStatement(
+      'INSERT INTO goals(id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data',
+      [goal.id, jsonEncode(goal.toJson())],
+    );
+    notifyChanged();
+  }
 
   Future<void> save(
     Goal goal, {
@@ -51,7 +54,6 @@ class GoalRepository {
         requireExisting: requireExisting,
       ),
     );
-    changes.value++;
   }
 
   Future<void> _store(
@@ -98,7 +100,6 @@ class GoalRepository {
   }
 
   Future<void> reconcile(Statistics stats, DateTime now) async {
-    var changed = false;
     await db.transaction(() async {
       for (final goal in await read()) {
         final source = resolveWidgetSource(stats, goal.sourceId);
@@ -119,10 +120,8 @@ class GoalRepository {
         if (identical(next, goal)) continue;
         await _write(next);
         if (next.archived) await _unplace(next.id);
-        changed = true;
       }
     });
-    if (changed) changes.value++;
   }
 
   Future<void> archive(
@@ -150,7 +149,6 @@ class GoalRepository {
         ]);
       }
     });
-    changes.value++;
   }
 
   Future<bool> delete(
@@ -179,7 +177,6 @@ class GoalRepository {
       await _delete(id);
       return true;
     });
-    if (deleted) changes.value++;
     return deleted;
   }
 
@@ -214,7 +211,6 @@ class GoalRepository {
       );
       return footprint();
     });
-    changes.value++;
 
     return () => db.transaction(() async {
       final current = (await read())
@@ -246,6 +242,7 @@ class GoalRepository {
     await db.customStatement('DELETE FROM goals WHERE id = ?', [id]);
     await _unplace(id);
     await _config.deleteWidgets({id});
+    notifyChanged();
   }
 
   Future<void> _unplace(String id) async {
@@ -269,22 +266,16 @@ class GoalRepository {
     final items = [
       for (final raw in jsonDecode(stored) as List) ?WidgetPlacement.parse(raw),
     ];
-    final normalized = items.map(_fullWidth).toList();
-    if (items.any((item) => item.width != PanelWidth.full || item.hidden)) {
-      await db.customStatement(
-        'UPDATE analytics_preferences SET value = ? WHERE name = ? AND value = ?',
-        [
-          jsonEncode(normalized.map((item) => item.toJson()).toList()),
-          _layoutKey(windows),
-          stored,
-        ],
-      );
-    }
-    return normalized;
+    return items.map((item) => _normalize(item, windows)).toList();
   }
 
-  static WidgetPlacement _fullWidth(WidgetPlacement item) =>
-      item.copyWith(width: PanelWidth.full, hidden: false);
+  static WidgetPlacement _normalize(WidgetPlacement item, bool windows) =>
+      item.copyWith(
+        width: windows && item.width == PanelWidth.wide
+            ? PanelWidth.wide
+            : PanelWidth.full,
+        hidden: false,
+      );
 
   String _layoutKey(bool windows) =>
       'goals.placements.${AnalyticsConfig.platformName(windows)}';
@@ -292,13 +283,18 @@ class GoalRepository {
   Future<void> _savePlacements(
     bool windows,
     List<WidgetPlacement> items,
-  ) => db.customStatement(
-    'INSERT OR REPLACE INTO analytics_preferences(name, value) VALUES (?, ?)',
-    [
-      _layoutKey(windows),
-      jsonEncode(items.map((item) => _fullWidth(item).toJson()).toList()),
-    ],
-  );
+  ) async {
+    await db.customStatement(
+      'INSERT OR REPLACE INTO analytics_preferences(name, value) VALUES (?, ?)',
+      [
+        _layoutKey(windows),
+        jsonEncode(
+          items.map((item) => _normalize(item, windows).toJson()).toList(),
+        ),
+      ],
+    );
+    notifyChanged();
+  }
 
   Future<void> savePlacements(
     bool windows,
@@ -324,7 +320,6 @@ class GoalRepository {
         items.where((item) => active.contains(item.id)).toList(),
       );
     });
-    changes.value++;
   }
 }
 

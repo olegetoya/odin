@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show TableUpdate, TableUpdateQuery;
+
 import '../../app/adaptive_card_layout.dart';
 import '../../app/layout_card_actions.dart';
 
@@ -25,12 +30,14 @@ class GoalsSection extends StatefulWidget {
     this.stats,
     this.now, {
     this.onCustomize,
+    this.canCustomize,
     super.key,
   });
   final GoalRepository repository;
   final Statistics stats;
   final DateTime now;
   final VoidCallback? onCustomize;
+  final bool Function()? canCustomize;
 
   @override
   State<GoalsSection> createState() => GoalsSectionState();
@@ -59,19 +66,26 @@ class GoalsSectionState extends State<GoalsSection> {
   bool showMore = false;
   final activeLayout = GlobalKey();
   late Future<void> loading;
+  late final StreamSubscription<Set<TableUpdate>> _changes;
+  var _loadRevision = 0;
 
   @override
   void initState() {
     super.initState();
     loading = _load();
-    repository.changes.addListener(_refresh);
-    config.pinChanges.addListener(_refresh);
+    _changes = repository.db
+        .tableUpdates(
+          const TableUpdateQuery.allOf([
+            TableUpdateQuery.onTableName(GoalRepository.table),
+            TableUpdateQuery.onTableName(AnalyticsConfig.pinMetadata),
+          ]),
+        )
+        .listen((_) => _refresh());
   }
 
   @override
   void dispose() {
-    repository.changes.removeListener(_refresh);
-    config.pinChanges.removeListener(_refresh);
+    unawaited(_changes.cancel());
     super.dispose();
   }
 
@@ -85,12 +99,13 @@ class GoalsSectionState extends State<GoalsSection> {
   }
 
   Future<void> _load() async {
+    final revision = ++_loadRevision;
     final (definitions, layout, savedPins) = await (
       repository.read(),
       repository.placements(windows),
       config.pins(),
     ).wait;
-    if (!mounted) return;
+    if (!mounted || revision != _loadRevision) return;
     setState(() {
       if (draft case final pending?) {
         final added = layout.where(
@@ -370,14 +385,32 @@ class GoalsSectionState extends State<GoalsSection> {
 
   bool get hasPendingActions => pending.isNotEmpty;
 
-  Future<void> prepareCustomize() => loading;
+  Future<void> prepareCustomize() async {
+    while (mounted) {
+      final current = loading;
+      try {
+        await current;
+      } catch (_) {
+        if (identical(current, loading)) rethrow;
+      }
+      if (identical(current, loading)) return;
+    }
+  }
 
   void customize() => setState(() => draft = [...placements]);
 
   Future<void> saveLayout() async {
     if (draft == null) return;
+    final next = current
+        .where((item) => !pending.containsKey(item.id))
+        .toList();
+    String encoded(List<WidgetPlacement> items) =>
+        jsonEncode(items.map((item) => item.toJson()).toList());
+    if (pending.isEmpty && encoded(next) == encoded(placements)) return;
     await repository.db.transaction(() async {
-      final currentGoals = await repository.read();
+      final currentGoals = pending.isEmpty
+          ? const <Goal>[]
+          : await repository.read();
       for (final item in pending.values) {
         if (item.keep case final keep?) {
           if (!currentGoals.any(
@@ -396,10 +429,7 @@ class GoalsSectionState extends State<GoalsSection> {
           await _deleteConfirmed(item.goal, item.pins);
         }
       }
-      await repository.savePlacements(
-        windows,
-        current.where((item) => !pending.containsKey(item.id)).toList(),
-      );
+      await repository.savePlacements(windows, next);
     });
   }
 
@@ -430,7 +460,8 @@ class GoalsSectionState extends State<GoalsSection> {
   Widget build(BuildContext context) => FutureBuilder<void>(
     future: loading,
     builder: (context, snapshot) {
-      if (snapshot.hasError) {
+      if (snapshot.connectionState == ConnectionState.done &&
+          snapshot.hasError) {
         return TextButton(
           onPressed: _refresh,
           child: const Text('Could not load goals. Retry'),
@@ -457,6 +488,8 @@ class GoalsSectionState extends State<GoalsSection> {
             LayoutCard(
               id: (kind: CardKind.goal, value: goal.id),
               title: goal.evaluate(stats).title,
+              family: CardFamily.goal,
+              width: placement.width,
               child: GoalCard(
                 goal,
                 stats,
@@ -482,6 +515,13 @@ class GoalsSectionState extends State<GoalsSection> {
         editing: draft != null,
         enabled: !busy,
         enter: ready ? widget.onCustomize : null,
+        canEnter: widget.canCustomize,
+        resize: (id, width) => setState(() {
+          draft = [
+            for (final item in current)
+              item.id == id.value ? item.copyWith(width: width) : item,
+          ];
+        }),
         reorder: (ids) => setState(() {
           final byId = {for (final item in current) item.id: item};
           draft = [
