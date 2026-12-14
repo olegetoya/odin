@@ -1,5 +1,3 @@
-import '../../app/adaptive_card_layout.dart';
-
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -70,7 +68,7 @@ class TrackerRow extends StatelessWidget {
           : null,
     );
     final menu = actions;
-    final normal = menu.isEmpty && handle == null
+    final trailing = menu.isEmpty && handle == null
         ? null
         : Row(
             mainAxisSize: MainAxisSize.min,
@@ -96,16 +94,6 @@ class TrackerRow extends StatelessWidget {
                 ),
               ?handle,
             ],
-          );
-    final slot = LayoutCardControls.of(context);
-    final trailing = slot?.actionWidth == null
-        ? normal
-        : SizedBox(
-            width: slot!.actionWidth,
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: slot.editing ? slot.controls : normal,
-            ),
           );
     if (tracker.kind.habit) {
       if (valueOnly) {

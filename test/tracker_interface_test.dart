@@ -12,6 +12,7 @@ import 'package:odin/features/trackers/tracker.dart';
 import 'package:odin/features/trackers/tracker_card.dart';
 import 'package:odin/features/trackers/tracker_icon_picker.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
+import 'package:odin/features/trackers/trackers.dart';
 
 final today = DateTime(2026, 12, 9);
 
@@ -37,6 +38,56 @@ Future<void> tap(WidgetTester tester, Finder target) async {
 }
 
 void main() {
+  testWidgets(
+    'Customize overlays its menu without shifting the tracker controls',
+    (tester) async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TrackerRepository(db, clock: () => today);
+      await repo.create(
+        TrackerDraft(
+          title: 'Focus',
+          kind: TrackerKind.duration,
+          icon: TrackerIcon.check,
+          unit: TrackerKind.duration.units.first,
+          start: today,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: obsidian(const Color(0xff3fb950), false),
+          home: Scaffold(body: TrackersPage(today, await repo.read(), repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final menu = find.byType(PopupMenuButton<int>);
+      Finder control() => find.byWidget(
+        tester.widget<TrackerCard>(find.byType(TrackerCard)).control!,
+      );
+      final controlRect = tester.getRect(control());
+      final cardRect = tester.getRect(find.byType(TrackerCard));
+      expect(tester.getRect(menu).left - controlRect.right, 4);
+
+      await tap(tester, find.byTooltip('Customize Trackers'));
+      final editedCardRect = tester.getRect(find.byType(TrackerCard));
+      expect(editedCardRect.size, cardRect.size);
+      expect(
+        tester.getRect(control()).shift(-editedCardRect.topLeft),
+        controlRect.shift(-cardRect.topLeft),
+      );
+      expect(control().hitTestable(), findsNothing);
+      expect(menu.hitTestable(), findsNothing);
+      await tap(tester, find.byTooltip('Archive or delete'));
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.android,
+    }),
+  );
+
   testWidgets('Add tracker starts fresh and omits the legacy Boolean type', (
     tester,
   ) async {

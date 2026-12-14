@@ -10,11 +10,13 @@ class OdinBlink extends StatefulWidget {
     required this.logo,
     required this.ready,
     required this.appearance,
+    this.animate = false,
     super.key,
   });
   final PictureInfo logo;
   final bool ready;
   final OdinAppearance appearance;
+  final bool animate;
 
   @override
   State<OdinBlink> createState() => _OdinBlinkState();
@@ -23,14 +25,16 @@ class OdinBlink extends StatefulWidget {
 class _OdinBlinkState extends State<OdinBlink>
     with SingleTickerProviderStateMixin {
   final _clock = ValueNotifier<double>(0);
-  late final Ticker _ticker = createTicker(_frame);
+  Ticker? _ticker;
   Duration _previous = Duration.zero;
   static const _logoSize = 108.0;
 
   @override
   void didUpdateWidget(OdinBlink oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.ready && !oldWidget.ready) _ticker.start();
+    if (widget.animate && widget.ready && !oldWidget.ready) {
+      (_ticker ??= createTicker(_frame)).start();
+    }
   }
 
   void _frame(Duration elapsed) {
@@ -41,78 +45,74 @@ class _OdinBlinkState extends State<OdinBlink>
         (_clock.value + delta.inMicroseconds.clamp(0, 34000) / 490000)
             .clamp(0, 1)
             .toDouble();
-    if (_clock.value == 1) _ticker.stop();
+    if (_clock.value == 1) _ticker?.stop();
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _ticker?.dispose();
     _clock.dispose();
     super.dispose();
   }
 
+  Widget _screen(Widget child) => AbsorbPointer(
+    child: BlockSemantics(
+      child: ColoredBox(
+        color: widget.appearance.palette.background,
+        child: child,
+      ),
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _clock,
-    child: Center(
+  Widget build(BuildContext context) {
+    final logo = Center(
       child: CustomPaint(
         size: const Size.square(_logoSize),
         painter: _LaunchLogo(widget.logo),
       ),
-    ),
-    builder: (context, logo) {
-      final time = _clock.value;
-      if (time >= 1) return const SizedBox.shrink();
-      final aperture = switch (time) {
-        < .12 => 1.0,
-        < .41 => 1 - Curves.easeInOutCubic.transform((time - .12) / .29),
-        < .49 => 0.0,
-        < .77 => Curves.easeOutCubic.transform((time - .49) / .28),
-        _ => 1.0,
-      };
-      final opacity = time < .77
-          ? 1.0
-          : 1 - Curves.easeInOut.transform((time - .77) / .23);
-      return AbsorbPointer(
-        child: BlockSemantics(
-          child: Opacity(
-            opacity: opacity,
-            child: ColoredBox(
-              color: widget.appearance.palette.background,
-              child: Stack(
-                fit: StackFit.expand,
-                textDirection: TextDirection.ltr,
-                children: [
-                  logo!,
-                  Center(
-                    child: Transform.translate(
-                      offset: const Offset(0, 74),
-                      child: Text(
-                        'ODIN',
-                        textDirection: TextDirection.ltr,
-                        style: TextStyle(
-                          color: widget.appearance.accent,
-                          letterSpacing: 7,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
+    );
+    if (!widget.animate) {
+      return widget.ready ? const SizedBox.shrink() : _screen(logo);
+    }
+    return AnimatedBuilder(
+      animation: _clock,
+      child: logo,
+      builder: (context, logo) {
+        final time = _clock.value;
+        if (time >= 1) return const SizedBox.shrink();
+        final aperture = switch (time) {
+          < .12 => 1.0,
+          < .41 => 1 - Curves.easeInOutCubic.transform((time - .12) / .29),
+          < .49 => 0.0,
+          < .77 => Curves.easeOutCubic.transform((time - .49) / .28),
+          _ => 1.0,
+        };
+        final opacity = time < .77
+            ? 1.0
+            : 1 - Curves.easeInOut.transform((time - .77) / .23);
+        return Opacity(
+          opacity: opacity,
+          child: _screen(
+            Stack(
+              fit: StackFit.expand,
+              textDirection: TextDirection.ltr,
+              children: [
+                logo!,
+                CustomPaint(
+                  painter: BlinkLids(
+                    aperture,
+                    _logoSize,
+                    color: widget.appearance.palette.background,
                   ),
-                  CustomPaint(
-                    painter: BlinkLids(
-                      aperture,
-                      _logoSize,
-                      color: widget.appearance.palette.background,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }
 
 class _LaunchLogo extends CustomPainter {

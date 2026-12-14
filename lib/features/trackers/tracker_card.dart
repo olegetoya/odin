@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/adaptive_card_layout.dart';
 import '../../app/obsidian.dart';
 import 'tracker.dart';
 import 'tracker_icon_picker.dart';
@@ -39,16 +40,47 @@ class TrackerCard extends StatelessWidget {
     _ => null,
   };
 
+  EdgeInsets get _padding =>
+      EdgeInsets.symmetric(horizontal: _hasTimeControl ? 8 : 10, vertical: 6);
+
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final slot = onTrackersPage ? LayoutCardControls.of(context) : null;
+    final editing = slot?.editing == true;
+    final rowActions = actions == null
+        ? null
+        : Visibility(
+            visible: !editing,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: actions!,
+          );
+    final editorActions = slot?.controls;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        _card(context, rowActions),
+        if (editorActions != null)
+          PositionedDirectional(
+            top: _padding.top + 1,
+            end: _padding.right + 1,
+            child: Material(
+              color: context.odin.surface,
+              borderRadius: BorderRadius.circular(4),
+              child: editorActions,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _card(BuildContext context, Widget? rowActions) => Container(
     margin: const EdgeInsets.only(bottom: 6),
     constraints: onTrackersPage
         ? const BoxConstraints(minHeight: minTrackersPageHeight)
         : null,
-    padding: EdgeInsets.symmetric(
-      horizontal: _hasTimeControl ? 8 : 10,
-      vertical: 6,
-    ),
+    padding: _padding,
     decoration: BoxDecoration(
       color: context.odin.surface,
       border: Border.all(color: context.odin.border),
@@ -124,13 +156,13 @@ class TrackerCard extends StatelessWidget {
                 ),
               ),
               if (!stacked) ?control,
-              if (!actionsBelow) ?actions,
+              if (!actionsBelow) ?rowActions,
             ],
           ),
           if (stacked && control != null)
             Align(alignment: AlignmentDirectional.centerStart, child: control),
-          if (actionsBelow && actions != null)
-            Align(alignment: AlignmentDirectional.centerEnd, child: actions),
+          if (actionsBelow && rowActions != null)
+            Align(alignment: AlignmentDirectional.centerEnd, child: rowActions),
           if (detail != null)
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 25),

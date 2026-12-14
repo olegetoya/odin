@@ -40,36 +40,30 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
       ? widget.environment
       : Environment.values.byName(appFlavor!);
   late final db = OdinDatabase.open(environment);
-  late Future<Map<String, int>> loading;
+  late Future<({Map<String, int> preferences, OdinAppearance appearance})>
+  loading;
 
   PictureInfo? _launchLogo;
   bool _workspaceReady = false;
 
-  Future<Map<String, int>> _load() async {
-    final (preferences, svg) = await (db.preferences(), OrbitLogo.loaded).wait;
+  Future<({Map<String, int> preferences, OdinAppearance appearance})>
+  _load() async {
+    final (preferences, svg) = await (
+      db.preferences(),
+      rootBundle.loadString('assets/odin-splash.svg'),
+    ).wait;
     final appearance = OdinAppearance.fromPreferences(preferences);
     unawaited(updatePlatformIdentity(appearance, environment));
-    final reduced =
-        preferences['reduced_motion'] == 1 ||
-        WidgetsBinding
-            .instance
-            .platformDispatcher
-            .accessibilityFeatures
-            .disableAnimations;
-    if (!reduced) {
-      final logo = await vg.loadPicture(
-        SvgStringLoader(
-          OrbitLogo.tinted(svg, appearance.accent, appearance.palette),
-        ),
-        null,
-      );
-      if (mounted) {
-        _launchLogo = logo;
-      } else {
-        logo.picture.dispose();
-      }
+    final logo = await vg.loadPicture(
+      SvgStringLoader(svg.replaceAll('#3fb950', colorHex(appearance.accent))),
+      null,
+    );
+    if (mounted) {
+      _launchLogo = logo;
+    } else {
+      logo.picture.dispose();
     }
-    return preferences;
+    return (preferences: preferences, appearance: appearance);
   }
 
   late final tasks = TaskRepository(db);
@@ -138,11 +132,10 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
+  Widget build(BuildContext context) => FutureBuilder(
     future: loading,
     builder: (context, result) {
-      if (result.data case final preferences?) {
-        final appearance = OdinAppearance.fromPreferences(preferences);
+      if (result.data case final data?) {
         return Stack(
           textDirection: TextDirection.ltr,
           fit: StackFit.expand,
@@ -152,9 +145,9 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
               today: today,
               tasks: tasks,
               trackers: trackers,
-              preferences: preferences,
+              preferences: data.preferences,
               save: db.save,
-              onReady: _launchLogo == null || _workspaceReady
+              onReady: _workspaceReady
                   ? null
                   : () => setState(() => _workspaceReady = true),
             ),
@@ -162,7 +155,7 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
               OdinBlink(
                 logo: logo,
                 ready: _workspaceReady,
-                appearance: appearance,
+                appearance: data.appearance,
               ),
           ],
         );
