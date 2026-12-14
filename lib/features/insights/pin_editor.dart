@@ -1,13 +1,13 @@
+import '../../app/adaptive_card_layout.dart';
+import '../../app/layout_card_actions.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../today/dashboard.dart';
-import '../today/dashboard_grid.dart';
-import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
-import '../goals/goal_editor.dart';
 import '../goals/goal_repository.dart';
 import 'analytics_panels.dart';
 import 'analytics_widget.dart';
@@ -165,7 +165,13 @@ class PinnedStatistics extends StatefulWidget {
     required this.openDay,
     this.openTrackerDay,
     this.draft,
-    this.onRearrange,
+    this.cards = const [],
+    this.order = const [],
+    this.onReorder,
+    this.onUnpin,
+    this.onResize,
+    this.onEnter,
+    this.enabled = true,
     super.key,
   });
   final Statistics statistics;
@@ -173,19 +179,35 @@ class PinnedStatistics extends StatefulWidget {
   final AnalyticsConfig config;
   final bool editing;
   final List<ChartPin>? draft;
-  final void Function(List<ChartPin> next, Set<String> initialIds)? onRearrange;
+  final List<LayoutCard> cards;
+  final List<String> order;
+  final ValueChanged<List<LayoutCardId>>? onReorder;
+  final ValueChanged<ChartPin>? onUnpin;
+  final void Function(LayoutCardId, PanelWidth)? onResize;
+  final VoidCallback? onEnter;
+  final bool enabled;
   final ValueChanged<DateTime> openDay;
   final ValueChanged<DateTime>? openTrackerDay;
 
   @override
-  State<PinnedStatistics> createState() => _PinnedStatisticsState();
+  PinnedStatisticsState createState() => PinnedStatisticsState();
 }
 
-class _PinnedStatisticsState extends State<PinnedStatistics> {
+class PinnedStatisticsState extends State<PinnedStatistics> {
   late Future<
     ({List<ChartPin> pins, List<AnalyticsWidgetDefinition> definitions})
   >
   loading = _load();
+
+  List<ChartPin>? readyPins;
+
+  Future<List<ChartPin>> prepare() async {
+    while (true) {
+      final current = loading;
+      final data = await current;
+      if (current == loading) return data.pins.where(_onPlatform).toList();
+    }
+  }
 
   Future<({List<ChartPin> pins, List<AnalyticsWidgetDefinition> definitions})>
   _load() async => (
@@ -212,6 +234,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
   void _refreshGoals() {
     if (mounted) {
       setState(() {
+        readyPins = null;
         loading = _load();
       });
     }
@@ -226,7 +249,10 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
   @override
   void didUpdateWidget(PinnedStatistics oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.editing && !widget.editing) loading = _load();
+    if (oldWidget.editing && !widget.editing) {
+      readyPins = null;
+      loading = _load();
+    }
   }
 
   @override
@@ -236,31 +262,61 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       if (snapshot.hasError) {
         return TextButton(
           onPressed: () => setState(() {
+            readyPins = null;
             loading = _load();
           }),
           child: const Text('Could not load pinned widgets. Retry'),
         );
       }
-      final stored = snapshot.data?.pins ?? const <ChartPin>[];
-      final ids = stored.map((pin) => pin.id).toSet();
-      final pins =
-          widget.draft?.where((pin) => ids.contains(pin.id)).toList() ?? stored;
+      final stored =
+          snapshot.data?.pins.where(_onPlatform).toList() ?? const <ChartPin>[];
+      if (snapshot.connectionState == ConnectionState.done) readyPins = stored;
+      final pins = widget.draft ?? stored;
       final definitions =
           snapshot.data?.definitions ?? const <AnalyticsWidgetDefinition>[];
-      return DashboardGrid([
-        for (final (index, pin) in pins.indexed)
-          if (_onPlatform(pin))
-            (
-              id: ValueKey(pin.id),
-              width: _width(pin, definitions),
-              child: _card(
-                context,
-                pin,
-                definitions,
-                _actions(pins, index, definitions, ids),
-              ),
+      final cards = {
+        for (final card in widget.cards) layoutId(card.id): card,
+        for (final pin in pins)
+          'pin:${pin.id}': LayoutCard(
+            id: (kind: CardKind.pin, value: pin.id),
+            title:
+                _definition(pin, definitions)?.displayTitle(
+                  resolveWidgetSource(
+                    widget.statistics,
+                    _definition(pin, definitions)!.sourceId,
+                  ),
+                ) ??
+                pin.metric.label,
+            family:
+                _definition(pin, definitions)?.view.layoutFamily ??
+                (pin.asMetric ? CardFamily.metric : CardFamily.chart),
+            minimumWidth: _definition(pin, definitions)?.measure.streak == true
+                ? 245
+                : 0,
+            width: pin.width,
+            child: _card(context, pin, definitions, _actions(pin, definitions)),
+            action: layoutRemove(
+              'Unpin',
+              () => widget.onUnpin?.call(pin),
+              icon: Icons.push_pin_outlined,
             ),
-      ]);
+          ),
+      };
+      final ids = {
+        for (final pin in pins)
+          if (!widget.order.contains('pin:${pin.id}')) 'pin:${pin.id}',
+        ...widget.order,
+        for (final card in widget.cards)
+          if (!widget.order.contains(layoutId(card.id))) layoutId(card.id),
+      };
+      return AdaptiveCardLayout(
+        [for (final id in ids) ?cards[id]],
+        editing: widget.editing,
+        enter: readyPins == null ? null : widget.onEnter,
+        enabled: widget.enabled,
+        reorder: widget.onReorder,
+        resize: widget.onResize,
+      );
     },
   );
 
@@ -268,15 +324,6 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     ChartPin pin,
     List<AnalyticsWidgetDefinition> definitions,
   ) => definitions.where((item) => item.id == pin.definitionId).firstOrNull;
-
-  PanelWidth _width(ChartPin pin, List<AnalyticsWidgetDefinition> definitions) {
-    final definition = _definition(pin, definitions);
-    if (definition == null || definition.view == WidgetView.metric) {
-      return pin.width;
-    }
-    if (!OdinLayout.windows) return PanelWidth.full;
-    return pin.width == PanelWidth.single ? PanelWidth.wide : pin.width;
-  }
 
   Widget _card(
     BuildContext context,
@@ -319,9 +366,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
         tracker?.title ??
         (pin.trackerId == null ? pin.metric.label : 'Tracker unavailable');
     Widget? child;
-    if (!widget.editing &&
-        pin.metric == PinMetric.reports &&
-        pin.trackerId == null) {
+    if (pin.metric == PinMetric.reports && pin.trackerId == null) {
       final data = stats.totals(span);
       if (data.expectedReports == 0 && data.reports == 0) {
         return const SizedBox.shrink();
@@ -431,6 +476,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       }
       if (mounted) {
         setState(() {
+          readyPins = null;
           loading = _load();
         });
       }
@@ -473,6 +519,7 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
       );
       if (mounted) {
         setState(() {
+          readyPins = null;
           loading = _load();
         });
       }
@@ -487,112 +534,26 @@ class _PinnedStatisticsState extends State<PinnedStatistics> {
     }
   }
 
-  Widget _actions(
-    List<ChartPin> pins,
-    int index,
-    List<AnalyticsWidgetDefinition> definitions,
-    Set<String> initialIds,
-  ) {
-    final pin = pins[index];
-    final definition = _definition(pin, definitions);
-    final earlier = pins.take(index).toList().lastIndexWhere(_onPlatform);
-    final later = pins.indexWhere(_onPlatform, index + 1);
-
-    return PopupMenuButton<String>(
-      tooltip: widget.editing
-          ? 'Customize pinned panel'
-          : 'Pinned panel options',
-      enabled: !busy,
-      itemBuilder: (_) => [
-        if (!widget.editing) ...[
-          if (definition == null && pin.definitionId == null)
-            const PopupMenuItem(value: 'repair', child: Text('Edit widget'))
-          else if (definition != null &&
-              definition.linkedGoal?.archived != true)
-            PopupMenuItem(
-              value: 'settings',
-              child: Text(
-                definition.linkedGoal == null ? 'Edit widget' : 'Edit goal',
-              ),
-            ),
+  Widget _actions(ChartPin pin, List<AnalyticsWidgetDefinition> definitions) =>
+      PopupMenuButton<String>(
+        tooltip: 'Pinned card options',
+        enabled: !busy,
+        itemBuilder: (_) => [
+          if ((pin.definitionId == null ||
+                  _definition(pin, definitions) != null) &&
+              _definition(pin, definitions)?.linkedGoal == null &&
+              !(pin.definitionId?.startsWith('standard:') ?? false))
+            const PopupMenuItem(value: 'edit', child: Text('Edit widget')),
           const PopupMenuItem(value: 'unpin', child: Text('Unpin from Today')),
-        ] else ...[
-          for (final width in PanelWidth.values)
-            if (definition == null ||
-                definition.view == WidgetView.metric ||
-                width != PanelWidth.single)
-              CheckedPopupMenuItem(
-                checked: pin.width == width,
-                value: width.name,
-                child: Text(width.label),
-              ),
-          PopupMenuItem(
-            value: 'earlier',
-            enabled: earlier >= 0,
-            child: const Text('Move earlier'),
-          ),
-          PopupMenuItem(
-            value: 'later',
-            enabled: later >= 0,
-            child: const Text('Move later'),
-          ),
-          const PopupMenuItem(value: 'remove', child: Text('Unpin')),
         ],
-      ],
-      onSelected: (action) async {
-        final next = [...pins];
-        switch (action) {
-          case 'earlier':
-            next[earlier] = pin;
-            next[index] = pins[earlier];
-          case 'later':
-            next[later] = pin;
-            next[index] = pins[later];
-          case 'settings':
-            if (definition?.linkedGoal case final goal?) {
-              try {
-                await editLinkedGoal(
-                  context,
-                  _goals,
-                  widget.statistics,
-                  goal,
-                  now: widget.now,
-                );
-              } catch (_) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Could not update goal.')),
-                  );
-                }
-              }
-              return;
-            }
-            await _editPinnedWidget(pin, definition!);
-            return;
-          case 'repair':
+        onSelected: (action) async {
+          if (action == 'unpin') {
+            await widget.config.unpinCard(pin.id, OdinLayout.windows);
+          } else if (pin.definitionId == null) {
             await _editLegacyPin(pin);
-            return;
-          case 'unpin':
-            setState(() => busy = true);
-            try {
-              await widget.config.unpinCard(pin.id, OdinLayout.windows);
-            } catch (_) {
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Could not unpin card.')),
-                );
-              }
-            } finally {
-              if (mounted) setState(() => busy = false);
-            }
-            return;
-          case 'remove':
-            next.removeAt(index);
-          default:
-            next[index] = pin.copyWith(width: PanelWidth.values.byName(action));
-        }
-        widget.onRearrange?.call(next, initialIds);
-      },
-    );
-  }
+          } else {
+            await _editPinnedWidget(pin, _definition(pin, definitions)!);
+          }
+        },
+      );
 }

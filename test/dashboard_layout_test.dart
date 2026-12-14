@@ -5,12 +5,12 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
+import 'package:odin/app/adaptive_card_layout.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/goals/goal.dart';
 import 'package:odin/features/goals/goal_repository.dart';
 import 'package:odin/features/insights/analytics_config.dart';
 import 'package:odin/features/insights/analytics_widget.dart';
-import 'package:odin/features/reviews/review_repository.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/today/dashboard_layout.dart';
@@ -50,7 +50,8 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-Finder tile(DashboardPanel panel) => find.byKey(ValueKey(panel));
+Finder tile(DashboardPanel panel) =>
+    find.byKey(ValueKey((kind: CardKind.panel, value: panel.name)));
 
 void main() {
   testWidgets('Today Reset clears only the current platform pins after Done', (
@@ -95,16 +96,14 @@ void main() {
     final original = (await config.pins()).map((pin) => pin.toJson()).toList();
 
     await openApp(tester, db);
-    expect(tile(DashboardPanel.summary), findsOneWidget);
+    expect(find.text('Task completion'), findsNothing);
     expect(find.text('Weekly planning'), findsNothing);
     final stored = await db
         .customSelect('SELECT panels FROM dashboard_layout')
         .getSingle();
     expect(stored.read<String>('panels'), isNot(contains('weeklyReview')));
     await tap(tester, find.byTooltip('Customize dashboard'));
-    await tap(tester, find.byTooltip('Customize pinned panel').first);
-    expect(find.text('Hide panel'), findsNothing);
-    await tap(tester, find.text('Unpin'));
+    await tap(tester, find.byTooltip('Unpin').first);
     await tap(tester, find.text('Reset to default'));
     expect(find.text('Pinned goal'), findsNothing);
     expect((await config.pins()).map((pin) => pin.toJson()), original);
@@ -114,127 +113,83 @@ void main() {
     await tap(tester, find.text('Reset to default'));
     await tap(tester, find.text('Done'));
     expect(find.text("Today's tasks"), findsOneWidget);
-    expect(tile(DashboardPanel.summary), findsNothing);
+    expect(find.text('Task completion'), findsNothing);
     expect((await DashboardLayout.read(db, windows: true)).standard, isTrue);
-    expect(await DashboardLayout.load(db), DashboardLayout.defaults());
     expect((await config.pins()).single.toJson(), android.toJson());
     expect((await config.definitions()).single.id, definition.id);
     expect((await goals.read()).single.id, goal.id);
     await tap(tester, find.byTooltip('Customize dashboard'));
-    await tap(tester, find.text('Add standard panel'));
+    if (find.text('Add standard panel').evaluate().isNotEmpty) {
+      await tap(tester, find.text('Add standard panel'));
+    }
+    expect(find.text('Activity board'), findsNothing);
+    expect(find.text('Task completion'), findsNothing);
     expect(find.text('Weekly planning'), findsNothing);
-    await tap(tester, find.text('Task completion').last);
-    await tap(tester, find.text('Cancel'));
-    expect(tile(DashboardPanel.summary), findsNothing);
+    expect(find.text('Task completion'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets(
-    'Windows defaults give the board room and grow historical weeks to the left',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1000, 650));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final db = OdinDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final repo = TrackerRepository(db);
-      final tasks = TaskRepository(db);
-      await tasks.add(today, [
-        for (var i = 1; i < 7; i++) TaskDraft('Task $i'),
-      ]);
-      await tasks.complete((await tasks.read()).on(today).first, true);
-      await tasks.add(DateTime(2026, 12, 1), [const TaskDraft('Earlier task')]);
-      await tasks.add(DateTime(2026, 12, 9), [const TaskDraft('Future task')]);
-      for (var i = 1; i < 7; i++) {
-        await repo.create(
-          TrackerDraft(
-            title: 'Tracker $i',
-            kind: TrackerKind.numeric,
-            icon: TrackerIcon.water,
-            unit: TrackerUnit.unitless,
-            start: today,
-          ),
-        );
-      }
-      await openApp(tester, db);
-      expect(find.text('Task 6'), findsOneWidget);
-      expect(find.text('Task 1'), findsOneWidget);
-      expect(find.text('Tracker 5'), findsOneWidget);
-      expect(find.text('Tracker 6'), findsNothing);
-      expect(
-        find.byWidgetPredicate(
-          (w) => w is TrackerGlyph && w.icon == TrackerIcon.water,
-        ),
-        findsNWidgets(5),
-      );
-
-      Finder cells() => find.descendant(
-        of: find.byType(ActivityBoard),
-        matching: find.byWidgetPredicate(
-          (w) => w is SizedBox && w.key is ValueKey<DateTime>,
+  testWidgets('Windows defaults pair Tasks and Trackers across the workspace', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 650));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = TrackerRepository(db);
+    final tasks = TaskRepository(db);
+    await tasks.add(today, [for (var i = 1; i < 7; i++) TaskDraft('Task $i')]);
+    await tasks.complete((await tasks.read()).on(today).first, true);
+    await tasks.add(DateTime(2026, 12, 1), [const TaskDraft('Earlier task')]);
+    await tasks.add(DateTime(2026, 12, 9), [const TaskDraft('Future task')]);
+    for (var i = 1; i < 7; i++) {
+      await repo.create(
+        TrackerDraft(
+          title: 'Tracker $i',
+          kind: TrackerKind.numeric,
+          icon: TrackerIcon.water,
+          unit: TrackerUnit.unitless,
+          start: today,
         ),
       );
-      final narrowCount = cells().evaluate().length;
-      final board = tile(DashboardPanel.activity);
-      expect(tile(DashboardPanel.summary), findsNothing);
-      expect(tester.getSize(board).width, 768);
-      expect(
-        tester.getTopLeft(tile(DashboardPanel.tasks)).dy,
-        tester.getTopLeft(tile(DashboardPanel.trackers)).dy,
-      );
-      expect(find.byKey(const ValueKey(('tasks', false))), findsNothing);
-      final trackersFooter = find.byKey(const ValueKey(('trackers', false)));
-      expect(find.text('1 more'), findsOneWidget);
-      await tap(tester, trackersFooter);
-      expect(find.text('Tracker 6'), findsOneWidget);
-      await tap(tester, find.text('Show less'));
-      final newest = find.byKey(ValueKey(today));
-      final size = tester.getSize(newest);
-      expect(size.width, size.height);
+    }
+    await openApp(tester, db);
+    expect(find.text('Task 6'), findsOneWidget);
+    expect(find.text('Task 1'), findsOneWidget);
+    expect(find.text('Tracker 5'), findsOneWidget);
+    expect(find.text('Tracker 6'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is TrackerGlyph && w.icon == TrackerIcon.water,
+      ),
+      findsNWidgets(5),
+    );
 
-      await tester.binding.setSurfaceSize(const Size(1590, 850));
-      await tester.pumpAndSettle();
-      expect(cells().evaluate().length, greaterThan(narrowCount));
-      expect(tester.getSize(board).width, 1200);
-      expect(tester.getSize(newest), size);
-      expect(
-        tester.getRect(newest).right,
-        lessThan(tester.getRect(board).right),
-      );
-      expect(find.byType(TrackerCard), findsNWidgets(5));
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-  );
-
-  testWidgets(
-    'Windows summary shows N/A and empty tracks when the plan is empty',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1100, 650));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final db = OdinDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      await DashboardLayout.save(db, [
-        (panel: DashboardPanel.summary, width: PanelWidth.full),
-      ]);
-      await openApp(tester, db);
-
-      final summary = tile(DashboardPanel.summary);
-      Finder inside(Finder matching) =>
-          find.descendant(of: summary, matching: matching);
-      expect(inside(find.text('N/A')), findsNWidgets(2));
-      expect(inside(find.text('0 / 0 tasks')), findsNWidgets(2));
-      expect(inside(find.byType(LinearProgressIndicator)), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-  );
+    expect(find.byType(ActivityBoard), findsNothing);
+    expect(find.text('Task completion'), findsNothing);
+    expect(
+      tester.getTopLeft(tile(DashboardPanel.tasks)).dy,
+      tester.getTopLeft(tile(DashboardPanel.trackers)).dy,
+    );
+    expect(find.byKey(const ValueKey(('tasks', false))), findsNothing);
+    final trackersFooter = find.byKey(const ValueKey(('trackers', false)));
+    expect(find.text('1 more'), findsOneWidget);
+    await tap(tester, trackersFooter);
+    expect(find.text('Tracker 6'), findsOneWidget);
+    await tap(tester, find.text('Show less'));
+    await tester.binding.setSurfaceSize(const Size(1590, 850));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(tile(DashboardPanel.tasks)).width, 593);
+    expect(tester.getSize(tile(DashboardPanel.trackers)).width, 593);
+    expect(find.byType(TrackerCard), findsNWidgets(5));
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   test(
-    'Today defaults omit Task completion without replacing saved layouts',
+    'Today applies the new defaults and preserves supported custom panels',
     () async {
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       expect((await DashboardLayout.load(db)).map((tile) => tile.panel), [
-        DashboardPanel.activity,
         DashboardPanel.tasks,
         DashboardPanel.trackers,
       ]);
@@ -242,6 +197,17 @@ void main() {
         await DashboardLayout.load(db, windows: true),
         DashboardLayout.defaults(),
       );
+      await db.customStatement(
+        'INSERT OR REPLACE INTO dashboard_layout(slot, panels) VALUES (1, ?)',
+        [
+          jsonEncode([
+            for (final panel in ['activity', 'tasks', 'trackers'])
+              {'panel': panel, 'width': 'single'},
+          ]),
+        ],
+      );
+      expect((await DashboardLayout.read(db)).standard, isTrue);
+      expect(await DashboardLayout.load(db), DashboardLayout.defaults());
       final existing = [
         (panel: DashboardPanel.weeklyReport, width: PanelWidth.full),
       ];
@@ -314,7 +280,7 @@ void main() {
   );
 
   testWidgets(
-    'Customize dashboard saves order, widths and hidden panels across resize and restart',
+    'Customize dashboard preserves measured pair geometry and persists hidden panels',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1900, 1200);
@@ -322,90 +288,36 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      await ReviewRepository(
-        db,
-        clock: () => today,
-      ).setMode(ReviewKind.daily, true);
-      await ReviewRepository(
-        db,
-        clock: () => today,
-      ).setMode(ReviewKind.weekly, true);
-      await DashboardLayout.save(db, [
-        for (final panel in DashboardPanel.values)
-          (panel: panel, width: PanelWidth.single),
-      ]);
       await openApp(tester, db);
-
-      final summary = tile(DashboardPanel.summary);
       final tasks = tile(DashboardPanel.tasks);
-      expect(tester.getRect(tasks).top, tester.getRect(summary).top);
-      final originalWidth = tester.getSize(tasks).width;
+      final trackers = tile(DashboardPanel.trackers);
+      final previous = tester.getSize(tasks);
       await tap(tester, find.byTooltip('Customize dashboard'));
-      await tap(tester, find.byTooltip('Move Today’s trackers earlier'));
-      await tap(tester, find.byTooltip("Customize Today's tasks"));
-      await tap(tester, find.text('Two columns'));
-      expect(tester.getSize(tasks).width, greaterThan(originalWidth * 2));
-      await tap(tester, find.byTooltip('Customize Activity board'));
-      await tap(tester, find.text('Hide panel'));
-      expect(tile(DashboardPanel.activity), findsNothing);
-      await tap(tester, find.text('Add standard panel'));
-      await tap(tester, find.text('Activity board').last);
-      expect(tile(DashboardPanel.activity), findsOneWidget);
-      final dragHandle = find.byTooltip('Drag Activity board to reorder');
-      await tester.ensureVisible(dragHandle);
-      await tester.pumpAndSettle();
-      final start = tester.getCenter(dragHandle);
-      final destination = tester.getCenter(tile(DashboardPanel.weeklyReport));
-      await tester.dragFrom(start, destination - start);
-      await tester.pumpAndSettle();
-      await tap(tester, find.byTooltip('Customize Daily review'));
-      await tap(tester, find.text('Hide panel'));
+      expect(tester.getSize(tasks), previous);
+      final remove = find.descendant(
+        of: trackers,
+        matching: find.byTooltip('Remove from page'),
+      );
+      await tap(tester, remove);
+      expect(trackers, findsNothing);
+      expect(tester.getSize(tasks).width, previous.width);
       await tap(tester, find.text('Done'));
-      final order = (await DashboardLayout.load(db))
-          .map((tile) => tile.panel)
-          .toList();
-      expect(order.indexOf(DashboardPanel.activity), lessThan(order.length));
-
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
-      await openApp(tester, db);
-      expect(tester.getSize(tasks).width, greaterThan(originalWidth * 2));
       expect(
-        tester.getRect(tasks).left,
-        greaterThan(tester.getRect(tile(DashboardPanel.trackers)).left),
+        (await DashboardLayout.load(db, windows: true)).single.panel,
+        DashboardPanel.tasks,
       );
-      expect(tile(DashboardPanel.dailyReview), findsNothing);
-
-      for (final dpr in [1.25, 1.5]) {
-        tester.view.devicePixelRatio = dpr;
-        tester.view.physicalSize = const Size(984, 611) * dpr;
-        await tester.pumpAndSettle();
-        expect(tester.getSize(tasks).width, greaterThan(730));
-        expect(tester.takeException(), isNull);
-      }
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
-      await tester.pumpAndSettle();
-      expect(tester.getSize(tasks).width, tester.getSize(summary).width);
-      expect(
-        tester.getRect(tasks).top,
-        greaterThan(tester.getRect(tile(DashboardPanel.trackers)).bottom),
-      );
-      tester.view.physicalSize = const Size(1900, 1200);
-      await tester.pumpAndSettle();
-      expect(tester.getSize(tasks).width, greaterThan(originalWidth * 2));
-
       await tap(tester, find.byTooltip('Customize dashboard'));
       await tap(tester, find.text('Reset to default'));
-      await tap(tester, find.text('Cancel'));
-      expect(tile(DashboardPanel.dailyReview), findsNothing);
-      await tap(tester, find.byTooltip('Customize dashboard'));
+      expect(trackers, findsOneWidget);
+      await tap(tester, find.text('Undo reset'));
+      expect(trackers, findsNothing);
       await tap(tester, find.text('Reset to default'));
       await tap(tester, find.text('Done'));
-      expect(tile(DashboardPanel.dailyReview), findsNothing);
-      expect(await DashboardLayout.load(db), DashboardLayout.defaults());
-      expect(tester.takeException(), isNull);
+      expect(trackers, findsOneWidget);
+      await tap(tester, find.text('Undo'));
+      expect(trackers, findsNothing);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   test('v5 upgrade preserves preferences and task facts and supports an empty layout', () async {

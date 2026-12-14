@@ -1,3 +1,5 @@
+import '../../app/adaptive_card_layout.dart';
+
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -68,7 +70,7 @@ class TrackerRow extends StatelessWidget {
           : null,
     );
     final menu = actions;
-    final trailing = menu.isEmpty && handle == null
+    final normal = menu.isEmpty && handle == null
         ? null
         : Row(
             mainAxisSize: MainAxisSize.min,
@@ -78,12 +80,32 @@ class TrackerRow extends StatelessWidget {
                   tooltip: 'Manage ${tracker.title}',
                   itemBuilder: (_) => [
                     for (final (i, item) in menu.indexed)
-                      PopupMenuItem(value: i, child: Text(item.label)),
+                      PopupMenuItem(
+                        value: i,
+                        child: Text(
+                          item.label,
+                          style: item.label.startsWith('Delete')
+                              ? TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                )
+                              : null,
+                        ),
+                      ),
                   ],
                   onSelected: (index) => menu[index].run(),
                 ),
               ?handle,
             ],
+          );
+    final slot = LayoutCardControls.of(context);
+    final trailing = slot?.actionWidth == null
+        ? normal
+        : SizedBox(
+            width: slot!.actionWidth,
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: slot.editing ? slot.controls : normal,
+            ),
           );
     if (tracker.kind.habit) {
       if (valueOnly) {

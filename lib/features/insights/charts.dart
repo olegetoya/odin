@@ -19,6 +19,22 @@ enum ChartKind {
 
 typedef ChartSeries = ({String name, List<double?> values});
 
+TextStyle metricTitleStyle(BuildContext context) => TextStyle(
+  color: context.odin.secondary,
+  fontSize: 14,
+  fontWeight: FontWeight.w600,
+);
+
+TextStyle? metricValueStyle(BuildContext context) => Theme.of(context)
+    .textTheme
+    .headlineSmall
+    ?.copyWith(
+      color: Theme.of(context).colorScheme.primary,
+      fontWeight: FontWeight.w600,
+    );
+
+const chartPlotHeight = 172.0;
+
 class MetricCard extends StatelessWidget {
   const MetricCard(
     this.label,
@@ -37,25 +53,13 @@ class MetricCard extends StatelessWidget {
   Widget build(BuildContext context) => Panel(
     label,
     titleAction: titleAction,
-    headerGap: compact ? 4 : 14,
-    titleStyle: compact
-        ? TextStyle(color: context.odin.secondary, fontSize: 14)
-        : null,
+    headerGap: 6,
+    titleStyle: metricTitleStyle(context),
     Column(
-      spacing: 4,
+      spacing: 6,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          value,
-          style:
-              (compact
-                      ? Theme.of(context).textTheme.headlineMedium
-                      : Theme.of(context).textTheme.headlineSmall)
-                  ?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: compact ? FontWeight.w600 : null,
-                  ),
-        ),
+        Text(value, style: metricValueStyle(context)),
         if (detail != null)
           Text(detail!, style: TextStyle(color: context.odin.secondary)),
       ],
@@ -352,8 +356,6 @@ class _DataChartState extends State<DataChart> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        if (!widget.compact && widget.unit.isNotEmpty)
-          Text(widget.unit, style: TextStyle(color: context.odin.secondary)),
         LayoutBuilder(
           builder: (context, box) {
             if (_width != box.maxWidth) {
@@ -376,7 +378,7 @@ class _DataChartState extends State<DataChart> {
               overlayChildBuilder: (context) =>
                   _tooltip(context, colors, display),
               child: SizedBox(
-                height: 172,
+                height: chartPlotHeight,
                 child: Stack(
                   children: [
                     Positioned.fill(
@@ -549,6 +551,11 @@ class _DataChartState extends State<DataChart> {
             spacing: 12,
             runSpacing: 4,
             children: [
+              if (widget.unit.isNotEmpty)
+                Text(
+                  widget.unit,
+                  style: TextStyle(color: context.odin.secondary, fontSize: 12),
+                ),
               for (final (i, series) in widget.series.indexed)
                 Text(
                   '${_seriesMarker(i)} ${series.name}',

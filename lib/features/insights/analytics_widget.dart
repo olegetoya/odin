@@ -1,3 +1,5 @@
+import '../../app/adaptive_card_layout.dart';
+
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -95,6 +97,10 @@ class WidgetSource {
         WidgetView.board,
     ];
   }
+
+  // The built-in Activity board also offers daily habits, reports and time.
+  bool get supportsActivityBoard =>
+      tracker != null || (general != null && general != GeneralSource.coverage);
 
   bool get additive => switch (tracker?.kind) {
     TrackerKind.counter || TrackerKind.duration || TrackerKind.limit => true,
@@ -923,3 +929,14 @@ DateTime _nextBucket(StatsPeriod period, DateTime date) => switch (period) {
   StatsPeriod.year => DateTime(date.year + 1),
   _ => localDay(date, 1),
 };
+
+extension WidgetViewLayout on WidgetView {
+  CardFamily get layoutFamily => switch (this) {
+    WidgetView.metric => CardFamily.metric,
+    WidgetView.line ||
+    WidgetView.bar ||
+    WidgetView.distribution => CardFamily.chart,
+    WidgetView.goal => CardFamily.goal,
+    WidgetView.board || WidgetView.comparison => CardFamily.solo,
+  };
+}

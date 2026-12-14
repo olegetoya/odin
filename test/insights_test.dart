@@ -1,3 +1,5 @@
+import 'package:odin/app/adaptive_card_layout.dart' show CardKind;
+
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -414,14 +416,13 @@ void main() {
         AnalyticsConfig.overviewDefaults(),
       );
 
-      await tap(find.byTooltip('Completed tasks chart options'));
+      await tap(find.byTooltip('Activity board options'));
       await tap(find.text('Pin to Today'));
-      await tap(find.widgetWithText(FilledButton, 'Pin to Today'));
       await tap(find.text('Today').first);
       expect(
         find.descendant(
           of: find.byType(PinnedStatistics),
-          matching: find.text('Completed tasks'),
+          matching: find.text('Activity board'),
         ),
         findsOneWidget,
       );
@@ -430,12 +431,60 @@ void main() {
       final definition = (await config.definitions()).single;
       expect(pin.definitionId, definition.id);
       expect(pin.period, StatsPeriod.last30);
-      expect(definition.view, WidgetView.bar);
+      expect(definition.view, WidgetView.board);
       expect(await config.placements(false), isEmpty);
-      await tap(find.byTooltip('Pinned panel options'));
+      await tap(find.byTooltip('Pinned card options'));
       await tap(find.text('Unpin from Today'));
       expect(await config.pins(), isEmpty);
-      expect(await config.definitions(), isEmpty);
+      expect((await config.definitions()).single.id, definition.id);
+      await tap(find.text('Statistics'));
+      await tap(find.byTooltip('Customize Statistics'));
+      await tap(find.text('Add standard panel'));
+      await tap(
+        find.widgetWithText(
+          PopupMenuItem<AnalyticsPanel>,
+          'Completed tasks chart',
+        ),
+      );
+      await tap(find.text('Done'));
+      expect(find.byTooltip('Completed tasks chart options'), findsOneWidget);
+      expect(find.byTooltip('Activity board options'), findsOneWidget);
+
+      Future<void> changeBoard({bool commit = true}) async {
+        await tap(find.byTooltip('Customize Statistics'));
+        final board = find.byKey(
+          const ValueKey((kind: CardKind.panel, value: 'board')),
+        );
+        if (board.evaluate().isEmpty) {
+          await tap(find.text('Add standard panel'));
+          await tap(
+            find.widgetWithText(
+              PopupMenuItem<AnalyticsPanel>,
+              'Activity board',
+            ),
+          );
+        } else {
+          await tap(
+            find.descendant(
+              of: board,
+              matching: find.byTooltip('Remove from page'),
+            ),
+          );
+        }
+        await tap(find.text(commit ? 'Done' : 'Cancel'));
+        expect(tester.takeException(), isNull);
+      }
+
+      await changeBoard(commit: false);
+      expect(find.byTooltip('Activity board options'), findsOneWidget);
+      for (var i = 0; i < 2; i++) {
+        await changeBoard();
+        expect(find.byTooltip('Activity board options'), findsNothing);
+        await changeBoard();
+        expect(find.byTooltip('Activity board options'), findsOneWidget);
+      }
+      await tap(find.byTooltip('Customize Statistics'));
+      await tap(find.text('Cancel'));
     },
   );
 
@@ -480,38 +529,24 @@ void main() {
       final first = tester.getRect(
         find.widgetWithText(MetricCard, 'Task completion'),
       );
-      final fourth = tester.getRect(
-        find.widgetWithText(MetricCard, 'Perfect days'),
-      );
+      expect(find.widgetWithText(MetricCard, 'Perfect days'), findsNothing);
       expect(find.widgetWithText(MetricCard, 'Completed tasks'), findsNothing);
       final adherence = tester.getRect(
         find.widgetWithText(MetricCard, 'Habit adherence'),
       );
-      expect(adherence.width, closeTo(fourth.width, .01));
-      expect(adherence.top, fourth.top);
-      if (desktop) {
-        expect(first.width, closeTo(fourth.width, .01));
-      } else {
-        expect(first.width, closeTo(2 * fourth.width + OdinLayout.gap, .01));
-      }
-      final trend = tester.getRect(
-        find
-            .ancestor(of: find.byType(DataChart), matching: find.byType(Panel))
-            .first,
+      expect(adherence.width, closeTo(first.width, .01));
+      expect(adherence.top, first.top);
+      expect(adherence.height, first.height);
+      final board = tester.getRect(
+        find.widgetWithText(Panel, 'Activity board'),
       );
       final habits = tester.getRect(
         find.widgetWithText(Panel, 'Habit performance'),
       );
-      if (desktop) {
-        expect(first.top, fourth.top);
-        expect(trend.top, habits.top);
-        expect(trend.height, habits.height);
-        expect(trend.width, closeTo(2 * habits.width, .01));
-      } else {
-        expect(fourth.top, greaterThan(first.top));
-        expect(habits.top, greaterThan(trend.top));
-        expect(trend.width, habits.width);
-      }
+      expect(board.top, greaterThan(first.bottom));
+      expect(habits.top, greaterThan(board.bottom));
+      expect(board.width, habits.width);
+      expect(find.byType(DataChart), findsNothing);
       expect(find.text('Habit ${desktop ? 5 : 3}'), findsOneWidget);
       expect(find.text('Habit ${desktop ? 6 : 4}'), findsNothing);
       final showAll = find.text('Show all');
@@ -525,6 +560,101 @@ void main() {
       TargetPlatform.android,
       TargetPlatform.windows,
     }),
+  );
+
+  test(
+    'Previous Statistics defaults upgrade and keep saved widget order',
+    () async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final config = AnalyticsConfig(db);
+      final defaults = AnalyticsConfig.overviewDefaults(windows: true);
+      final previous = [
+        (panel: AnalyticsPanel.completion, width: PanelWidth.single),
+        (panel: AnalyticsPanel.adherence, width: PanelWidth.single),
+        (panel: AnalyticsPanel.perfect, width: PanelWidth.single),
+        (panel: AnalyticsPanel.completedTrend, width: PanelWidth.single),
+        (panel: AnalyticsPanel.performance, width: PanelWidth.single),
+      ];
+      await config.saveOverview(true, previous);
+      final previousIds = [
+        for (final tile in previous) 'panel:${tile.panel.name}',
+      ];
+      final defaultIds = [
+        for (final tile in defaults) 'panel:${tile.panel.name}',
+      ];
+      await config.saveOverviewOrder(true, previousIds);
+      expect((await config.overview(true)).tiles, defaults);
+      expect(await config.overviewOrder(true), defaultIds);
+
+      AnalyticsWidgetDefinition definition(String id) =>
+          AnalyticsWidgetDefinition(
+            id: id,
+            title: id,
+            sourceId: GeneralSource.tasks.id,
+            view: WidgetView.metric,
+            measure: WidgetMeasure.total,
+          );
+      final a = definition('A');
+      final b = definition('B');
+      final c = definition('C');
+      await config.saveWidget(
+        a,
+        placeOnWindows: true,
+        pin: ChartPin.forWidget(a, true),
+      );
+      await config.saveWidget(
+        b,
+        placeOnWindows: true,
+        pin: ChartPin.forWidget(b, true),
+      );
+      await config.saveOverviewOrder(true, [
+        ...defaultIds,
+        'widget:A',
+        'widget:B',
+      ]);
+      await config.saveWidget(
+        c,
+        placeOnWindows: true,
+        pin: ChartPin.forWidget(c, true),
+      );
+      expect(await config.overviewOrder(true), [
+        ...defaultIds,
+        'widget:C',
+        'widget:A',
+        'widget:B',
+      ]);
+      await config.saveWidget(
+        a,
+        placeOnWindows: true,
+        pin: (await config.pinFor(
+          a.id,
+          true,
+        ))!.copyWith(period: StatsPeriod.year),
+      );
+      expect(await config.overviewOrder(true), [
+        ...defaultIds,
+        'widget:C',
+        'widget:A',
+        'widget:B',
+      ]);
+      expect((await config.pins()).map((pin) => pin.definitionId), [
+        'C',
+        'B',
+        'A',
+      ]);
+
+      await config.saveOverview(false, []);
+      await config.saveWidget(a, placeOnWindows: false);
+      await config.saveWidget(b, placeOnWindows: false);
+      expect(await config.overviewOrder(false), ['widget:B', 'widget:A']);
+      await config.deleteWidgets({c.id});
+      expect(await config.overviewOrder(true), [
+        ...defaultIds,
+        'widget:A',
+        'widget:B',
+      ]);
+    },
   );
 
   test('Older layouts retain ordering and compatible widths without duplicate panels', () async {
@@ -548,13 +678,11 @@ void main() {
     ]);
     expect((await config.overview(true)).tiles, [
       (panel: AnalyticsPanel.adherence, width: PanelWidth.single),
-      (panel: AnalyticsPanel.perfect, width: PanelWidth.single),
       (panel: AnalyticsPanel.completedTrend, width: PanelWidth.wide),
       (panel: AnalyticsPanel.completion, width: PanelWidth.full),
     ]);
     expect(await config.overviewOrder(true), [
       'panel:adherence',
-      'panel:perfect',
       'widget:custom-counter',
       'panel:completion',
       'panel:completedTrend',
@@ -650,15 +778,15 @@ void main() {
       'widget:study',
       'panel:completion',
     ]);
-    expect(await saved.overviewOrder(false), isEmpty);
+    expect(await saved.overviewOrder(false), ['widget:independent']);
     expect((await saved.placements(false)).single.id, duplicate.id);
     expect(
       (await saved.definitions()).map((item) => item.title),
       everyElement(definition.title),
     );
     expect((await saved.pins()).map((pin) => pin.toJson()), [
-      oldPin.toJson(),
       pin.toJson(),
+      oldPin.toJson(),
     ]);
     await saved.unpinWidget(definition.id, false);
     expect(await saved.pins(), hasLength(2));

@@ -1,3 +1,16 @@
+# Единый редактор раскладки · 14 декабря 2026
+
+- Фаза 1. Today, Calendar, Statistics, Goals и Trackers используют общий движок рядов. При ширине 1200 и промежутках 14 логических px Windows получает 289,5 / 593 / 1200 px. При 360 dp Android после боковых отступов 16 остаётся 328 dp, половина занимает 157 dp. Системный текст 130% переводит метрики на полную ширину при этой ширине экрана. Отступ Panel равен 18 px, высота области графика 172 px. Today измеряет обе панели и заполняет свободную высоту целыми строками. Calendar сохраняет ограничение сетки 392 px.
+- Фаза 2. Длительное нажатие сразу подхватывает карточку. Перестановка использует исходный порядок жеста, resize показывает допустимую ширину до отпускания. Cancel отбрасывает черновик, Done сохраняет его транзакцией. Черновой Undo восстанавливает состояние до Reset, обычный Undo проверяет сохранённые настройки и связанные записи.
+- Фаза 3. Закрепления Today входят в общий порядок. Statistics оставляет четыре стандартные панели, сохраняет Perfect days как расчёт и закрепляет Activity board и Completed tasks без диалога. Goals и Trackers оставляют архив отдельно. Подтверждённое удаление повторно проверяет связанные данные, а активный секундомер блокирует удаление трекера. Раскладка хранится в существующих настройках SQLite. Версия схемы и формат фактов сохранены.
+- Интерактивный HTML проверен в Chrome. Development Debug проверен на Windows с удержанием и перетаскиванием Today и на Android 13 с resize Statistics и текстом 130%. 24 целевых Flutter-теста прошли, анализ затронутого кода без замечаний. Тесты покрывают повторное удаление и восстановление Activity board, отмену жестов и черновика, архив, подтверждённое удаление и сохранность несвязанных записей. Сбой старой версии Statistics отдельно не воспроизводился. Физический Android и обновление подписанного APK не проверялись.
+
+# Default panels and widget ordering
+
+- Today defaults to tasks and trackers. Activity board is standard in Statistics and can be pinned to Today. Completed tasks remains available through Add standard panel.
+- New statistics, goals and pins are inserted in display order. Customize retains its active color during layout loading, and Trackers reserves the next-day arrow space on today.
+- Uses existing layout, goal and pin storage. SQLite schema and task/tracker persistence are unchanged. Targeted analysis and widget tests covered both platform layouts, ordering, pinning and date controls.
+
 # Calendar / Trackers, decision 12 (revision 2) - 14 December 2026
 
 - Calendar is a task planner with a session-owned selection and month cursor, chronological task groups, and review actions in Month. Older layouts retain supported panels.

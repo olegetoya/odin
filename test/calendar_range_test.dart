@@ -148,7 +148,7 @@ void main() {
       await tap(tester, find.text('Calendar').hitTestable().last);
       expectSpan(date(9), date(12));
       expect(find.text('January 2027'), findsOneWidget);
-      await tap(tester, find.text('Today').hitTestable().last);
+      await tap(tester, find.text('Statistics').hitTestable().last);
       await tap(tester, find.byKey(ValueKey(date(9))));
       expectSpan(date(9), date(9));
       expect(find.text('December 2026'), findsOneWidget);

@@ -1,25 +1,19 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart';
+
+import '../../app/adaptive_card_layout.dart';
+export '../../app/adaptive_card_layout.dart' show PanelWidth;
+
 import '../../core/persistence/database.dart';
 
 enum DashboardPanel {
   tasks("Today's tasks"),
   trackers('Today’s trackers'),
-  summary('Task completion'),
-  activity('Activity board'),
   dailyReview('Daily review'),
   weeklyReport('Weekly review');
 
   const DashboardPanel(this.label);
-  final String label;
-}
-
-enum PanelWidth {
-  single('Single column'),
-  wide('Two columns'),
-  full('Full row');
-
-  const PanelWidth(this.label);
   final String label;
 }
 
@@ -33,12 +27,11 @@ typedef DashboardSelection = ({
 abstract final class DashboardLayout {
   static const standardVersion = 3;
 
+  static String key(bool windows) =>
+      'today.panels.${windows ? 'windows' : 'android'}';
+
   static List<DashboardTile> defaults({bool windows = false}) => [
-    for (final panel in [
-      DashboardPanel.activity,
-      DashboardPanel.tasks,
-      DashboardPanel.trackers,
-    ])
+    for (final panel in [DashboardPanel.tasks, DashboardPanel.trackers])
       (panel: panel, width: PanelWidth.single),
   ];
 
@@ -56,9 +49,17 @@ abstract final class DashboardLayout {
       standard: true,
       offerUpgrade: false,
     );
-    final row = await db
-        .customSelect('SELECT panels FROM dashboard_layout WHERE slot = 1')
+    final local = await db
+        .customSelect(
+          'SELECT value AS panels FROM analytics_preferences WHERE name = ?',
+          variables: [Variable(key(windows))],
+        )
         .getSingleOrNull();
+    final row =
+        local ??
+        await db
+            .customSelect('SELECT panels FROM dashboard_layout WHERE slot = 1')
+            .getSingleOrNull();
     if (row == null) return standard;
     try {
       final stored = jsonDecode(row.read<String>('panels'));
@@ -70,6 +71,16 @@ abstract final class DashboardLayout {
       }
       final entries = stored is Map ? stored['tiles'] : stored;
       if (entries is! List) return standard;
+      const oldDefaults = ['activity', 'tasks', 'trackers'];
+      if (entries.length == oldDefaults.length &&
+          entries.indexed.every(
+            (entry) =>
+                entry.$2 is Map &&
+                entry.$2['panel'] == oldDefaults[entry.$1] &&
+                entry.$2['width'] == PanelWidth.single.name,
+          )) {
+        return standard;
+      }
       final seen = <DashboardPanel>{};
       final tiles = [
         for (final entry in entries)
@@ -88,9 +99,10 @@ abstract final class DashboardLayout {
               ),
       ];
       final selection = (tiles: tiles, standard: false, offerUpgrade: false);
-      if (entries.any(
-        (entry) => entry is Map && entry['panel'] == 'weeklyReview',
-      )) {
+      if (local == null &&
+          entries.any(
+            (entry) => entry is Map && entry['panel'] == 'weeklyReview',
+          )) {
         await db.customStatement(
           'UPDATE dashboard_layout SET panels = ? WHERE slot = 1 AND panels = ?',
           [
@@ -116,9 +128,13 @@ abstract final class DashboardLayout {
     OdinDatabase db,
     List<DashboardTile> tiles, {
     bool standard = false,
+    bool? windows,
   }) => db.customStatement(
-    'INSERT OR REPLACE INTO dashboard_layout(slot, panels) VALUES (1, ?)',
+    windows == null
+        ? 'INSERT OR REPLACE INTO dashboard_layout(slot, panels) VALUES (1, ?)'
+        : 'INSERT OR REPLACE INTO analytics_preferences(name, value) VALUES (?, ?)',
     [
+      if (windows != null) key(windows),
       jsonEncode(
         standard
             ? {'standardVersion': standardVersion}

@@ -270,10 +270,17 @@ class _WidgetEditorState extends State<_WidgetEditor>
     super.dispose();
   }
 
+  bool _supports(WidgetSource item, WidgetView view) =>
+      item.views.contains(view) ||
+      (view == WidgetView.board &&
+          item.supportsActivityBoard &&
+          (widget.directPin && widget.initialView == WidgetView.board ||
+              widget.existing?.view == WidgetView.board));
+
   void _selectSource(WidgetSource next) => setState(() {
     source = next;
     adjustment = null;
-    if (!next.views.contains(view)) {
+    if (!_supports(next, view)) {
       view = next.views.first;
       adjustment = 'Display changed to ${view.label} for this source.';
     }
@@ -587,15 +594,12 @@ class _WidgetEditorState extends State<_WidgetEditor>
                         child: WidgetVisualizationChoice(
                           item,
                           item == selected,
-                          (comparison ? activeSource : source)?.views.contains(
-                                    item,
-                                  ) !=
-                                  true
+                          activeSource == null || !_supports(activeSource, item)
                               ? null
                               : () => setState(() {
                                   if (view == WidgetView.comparison &&
                                       item != view) {
-                                    source = activeSource ?? source;
+                                    source = activeSource;
                                     measure = primary?.measure;
                                   } else if (item == WidgetView.comparison &&
                                       source != null &&

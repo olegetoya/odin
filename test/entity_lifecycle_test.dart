@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/goals/goal.dart';
 import 'package:odin/features/goals/goal_repository.dart';
@@ -57,6 +59,55 @@ Goal goalFor(Tracker tracker, String id, {double target = 20}) => Goal(
 );
 
 void main() {
+  testWidgets(
+    'Tracker Customize defers confirmed removal and preserves history on Cancel',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = TrackerRepository(db, clock: () => day(5));
+      final used = await create(repo, TrackerKind.counter, 'Read pages');
+      await repo.setValue(used.id, day(2), 7);
+      await tester.pumpWidget(
+        OdinApp(
+          today: day(5),
+          environment: Environment.production,
+          tasks: TaskRepository(db),
+          trackers: repo,
+          preferences: const {},
+          save: db.save,
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder find) async {
+        await tester.ensureVisible(find);
+        await tester.tap(find);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.byType(NavigationDestination).at(2));
+      await tap(find.byTooltip('Customize Trackers'));
+      await tap(find.byTooltip('Archive or delete'));
+      await tap(find.text('Delete'));
+      expect(find.textContaining('1 historical entry'), findsOneWidget);
+      await tap(find.widgetWithText(FilledButton, 'Delete'));
+      expect(find.text('Read pages'), findsNothing);
+      expect((await repo.read()).entry(used, day(2))?.value, 7);
+      await tap(find.text('Cancel'));
+      expect(find.text('Read pages'), findsOneWidget);
+      await tap(find.byTooltip('Customize Trackers'));
+      await tap(find.byTooltip('Archive or delete'));
+      await tap(find.text('Archive'));
+      await tap(find.text('Done'));
+      final archived = await repo.read();
+      expect(archived.trackers.single.archived, day(5));
+      expect(archived.entry(used, day(2))?.value, 7);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   test(
     'Tracker use distinguishes zero, deleted values, habits and midnight',
     () async {
@@ -105,6 +156,73 @@ void main() {
       expect(await db.customSelect('SELECT * FROM sync_outbox').get(), isEmpty);
     },
   );
+
+  test('Confirmed active tracker deletion rechecks history, timers and dependencies', () async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = TrackerRepository(db, clock: () => day(5));
+    final config = AnalyticsConfig(db);
+    final goals = GoalRepository(db);
+    final used = await create(repo, TrackerKind.duration, 'Used duration');
+    final retained = await create(repo, TrackerKind.counter, 'Another tracker');
+    await repo.setValue(used.id, day(2), 5);
+    await repo.setValue(retained.id, day(2), 12);
+    final item = AnalyticsWidgetDefinition(
+      id: 'linked',
+      title: 'Linked history',
+      sourceId: 'tracker:${used.id}',
+      view: WidgetView.metric,
+      measure: WidgetMeasure.total,
+    );
+    await config.saveWidget(
+      item,
+      placeOnWindows: true,
+      pin: ChartPin.forWidget(item, true),
+    );
+    await goals.save(
+      goalFor(used, 'duration-goal'),
+      windows: true,
+      todayPin: true,
+      place: true,
+    );
+    final first = await repo.deletionConsequences(used);
+    expect(first, contains('1 historical entry will be deleted.'));
+    expect(first.join(' '), contains('Linked history (pinned on Today)'));
+    final archived = (await repo.archive(used.id))!;
+    expect((await repo.read()).entry(used, day(2))?.value, 5);
+    expect(await repo.undo(archived), isTrue);
+    await repo.startDuration(used.id, day(5));
+    expect(
+      await repo.delete(used.id, archived: false, confirmedConsequences: first),
+      isFalse,
+    );
+    await repo.stopDuration(
+      used.id,
+      (await repo.read()).durationSessions[used.id]!,
+    );
+    await repo.setValue(used.id, day(3), 7);
+    expect(
+      await repo.delete(used.id, archived: false, confirmedConsequences: first),
+      isFalse,
+    );
+    expect((await repo.read()).entry(used, day(2))?.value, 5);
+    final refreshed = await repo.deletionConsequences(used);
+    expect(
+      await repo.delete(
+        used.id,
+        archived: false,
+        confirmedConsequences: refreshed,
+      ),
+      isTrue,
+    );
+    final after = await repo.read();
+    expect(after.trackers.single.id, retained.id);
+    expect(after.entry(retained, day(2))?.value, 12);
+    expect(after.entries[used.id], isNull);
+    expect(await config.definitions(), isEmpty);
+    expect(await config.pins(), isEmpty);
+    expect(await goals.read(), isEmpty);
+  });
 
   test('Restore preserves identity and excludes archive gaps from habit statistics', () async {
     final db = OdinDatabase(NativeDatabase.memory());

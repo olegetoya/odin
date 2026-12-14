@@ -2,12 +2,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/completion_checkbox.dart';
+import 'package:odin/features/insights/charts.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
-import 'package:odin/features/today/dashboard.dart';
-import 'package:odin/features/today/dashboard_layout.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
 final today = DateTime(2026, 12, 9);
@@ -19,15 +18,12 @@ Future<void> tap(WidgetTester tester, Finder target) async {
 
 void main() {
   testWidgets(
-    'Mobile summary shares complete, incomplete, partial and empty tracks',
+    'Statistics task completion still reflects empty, partial and complete plans',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(340, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final db = OdinDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      await DashboardLayout.save(db, [
-        (panel: DashboardPanel.summary, width: PanelWidth.full),
-      ]);
       final repo = TaskRepository(db, clock: () => today);
       await tester.pumpWidget(
         OdinApp(
@@ -40,30 +36,23 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final panel = find.byType(Summary);
-      final bars = find.descendant(
-        of: panel,
-        matching: find.byType(LinearProgressIndicator),
-      );
-      expect(
-        find.descendant(of: panel, matching: find.text('N/A')),
-        findsNWidgets(2),
-      );
-      expect(bars, findsNothing);
+      expect(find.text('Task completion'), findsNothing);
+      await tap(tester, find.byType(NavigationDestination).at(3));
+      final panel = find.widgetWithText(MetricCard, 'Task completion');
+      Finder value(String label) =>
+          find.descendant(of: panel, matching: find.text(label));
+      expect(value('N/A'), findsOneWidget);
       await repo.add(today, [const TaskDraft('One'), const TaskDraft('Two')]);
       await tester.pumpAndSettle();
-      Iterable<double?> values() =>
-          tester.widgetList<LinearProgressIndicator>(bars).map((w) => w.value);
-      expect(values(), [0, 0]);
-      expect(tester.getTopLeft(bars.first).dy, tester.getTopLeft(bars.last).dy);
+      expect(value('0%'), findsOneWidget);
       final items = (await repo.read()).on(today);
       await repo.complete(items.first, true);
       await tester.pumpAndSettle();
-      expect(values(), [.5, .5]);
+      expect(value('50%'), findsOneWidget);
       await repo.complete(items.last, true);
       await tester.pumpAndSettle();
-      expect(values(), [1, 1]);
-      expect(find.text('2 / 2 tasks'), findsNWidgets(2));
+      expect(value('100%'), findsOneWidget);
+      expect(value('2 / 2 tasks'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),

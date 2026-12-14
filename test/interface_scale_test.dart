@@ -9,7 +9,7 @@ import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/goals/goal.dart';
 import 'package:odin/features/goals/goal_repository.dart';
 import 'package:odin/features/insights/analytics_widget.dart';
-import 'package:odin/features/insights/charts.dart';
+import 'package:odin/features/today/dashboard.dart';
 import 'package:odin/features/settings/settings_section.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
@@ -188,16 +188,11 @@ void main() {
       await tap(find.text('Cancel'));
       await openPage(3);
       expect(find.text('Read every day'), findsOneWidget);
-      expect(find.text('Completed tasks'), findsOneWidget);
-      final chart = find.byType(DataChart);
-      await tester.ensureVisible(chart);
+      final board = find.byType(ActivityBoard);
+      expect(board, findsOneWidget);
+      await tester.ensureVisible(board);
       await tester.pumpAndSettle();
-      await tester.tapAt(
-        tester.getTopLeft(chart) + const Offset(120, 35) * factor,
-      );
-      await tester.pumpAndSettle();
-      final tooltip = find.byKey(const ValueKey('chart-tooltip'));
-      expect(tester.getRect(tooltip).right, lessThanOrEqualTo(size.width));
+      expect(tester.getRect(board).right, lessThanOrEqualTo(size.width));
       await tap(find.widgetWithText(OutlinedButton, 'Add'));
       expect(find.text('Statistic'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);

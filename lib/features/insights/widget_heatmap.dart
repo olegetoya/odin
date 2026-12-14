@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/layout.dart';
+import '../tasks/task_dialogs.dart' show timeOfDay;
 import '../../app/obsidian.dart';
 import '../../core/day.dart';
 import '../today/dashboard.dart';
@@ -19,18 +20,26 @@ class WidgetHeatmap extends StatelessWidget {
     this.source,
     this.range, {
     this.openDay,
+    this.titleAction,
     super.key,
   });
   final Statistics stats;
   final WidgetSource source;
   final DateSpan range;
   final ValueChanged<DateTime>? openDay;
+  final Widget? titleAction;
 
   @override
   Widget build(BuildContext context) {
     final elapsed = stats.elapsed(range);
     if (calendarDays(elapsed) == 0) {
-      return const Text('No elapsed dates in this period.');
+      return titleAction == null
+          ? const Text('No elapsed dates in this period.')
+          : Panel(
+              'Activity board',
+              const Text('No elapsed dates in this period.'),
+              titleAction: titleAction,
+            );
     }
     final item = source.tracker;
     final tracker = item == null ? null : stats.tracker(item, elapsed);
@@ -71,11 +80,29 @@ class WidgetHeatmap extends StatelessWidget {
         };
       } else {
         final planned = day.tasks.isNotEmpty;
-        noPlan = !planned;
+        noPlan =
+            !planned &&
+            (source.general == GeneralSource.taskRate ||
+                source.general == GeneralSource.tasks ||
+                source.general == GeneralSource.perfect);
         value = switch (source.general) {
           GeneralSource.taskRate =>
             planned ? day.completeTasks / day.tasks.length : null,
           GeneralSource.tasks => planned ? day.completeTasks.toDouble() : null,
+          GeneralSource.habitRate => fraction(
+            day.requiredHabits
+                .where(
+                  (habit) => stats.facts.trackers.value(habit, date) == true,
+                )
+                .length,
+            day.requiredHabits.length,
+          ),
+          GeneralSource.reports =>
+            day.completed
+                ? 1
+                : day.reviewRequired
+                ? 0
+                : null,
           GeneralSource.perfect =>
             planned
                 ? day.status(stats.today, stats.facts.history.firstUse) ==
@@ -95,7 +122,10 @@ class WidgetHeatmap extends StatelessWidget {
           ? noPlan
                 ? 'No plan'
                 : 'No data'
-          : source.general == GeneralSource.taskRate
+          : item?.kind == TrackerKind.time
+          ? timeOfDay(value.toInt()).format(context)
+          : source.general == GeneralSource.taskRate ||
+                source.general == GeneralSource.habitRate
           ? '${shortNumber(value * 100)}%'
           : shortNumber(value);
       return (
@@ -113,7 +143,14 @@ class WidgetHeatmap extends StatelessWidget {
 
     const legend =
         'Low to high · ◦ No data · – No plan · · Future · · F Frozen';
-    return PagedActivityBoard(stats, range, openDay, datum, legend);
+    return PagedActivityBoard(
+      stats,
+      range,
+      openDay,
+      datum,
+      legend,
+      titleAction: titleAction,
+    );
   }
 }
 
@@ -124,6 +161,7 @@ class PagedActivityBoard extends StatefulWidget {
     this.openDay,
     this.detailFor,
     this.legend, {
+    this.titleAction,
     super.key,
   });
   final Statistics stats;
@@ -131,6 +169,7 @@ class PagedActivityBoard extends StatefulWidget {
   final ValueChanged<DateTime>? openDay;
   final HeatDatum Function(DateTime) detailFor;
   final String legend;
+  final Widget? titleAction;
 
   @override
   State<PagedActivityBoard> createState() => _PagedActivityBoardState();
@@ -205,6 +244,7 @@ class _PagedActivityBoardState extends State<PagedActivityBoard> {
             selectedDates: range,
             detailFor: detailFor,
             legend: legend,
+            titleAction: widget.titleAction,
           ),
         ],
       );

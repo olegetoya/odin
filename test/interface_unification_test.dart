@@ -1,3 +1,4 @@
+import 'package:odin/app/adaptive_card_layout.dart' show CardKind;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -117,6 +118,10 @@ void main() {
         await tap(tester, find.byType(NavigationDestination).at(1));
       }
 
+      Finder remove(String name) => find.descendant(
+        of: find.byKey(ValueKey((kind: CardKind.panel, value: name))),
+        matching: find.byTooltip('Remove from page'),
+      );
       final month = find.byKey(const ValueKey('Calendar month'));
       final table = find.descendant(of: month, matching: find.byType(Table));
       final date = find.descendant(of: table, matching: find.text('10'));
@@ -126,20 +131,17 @@ void main() {
       expect(find.byTooltip('Repeating tasks'), findsNothing);
       expect(find.byTooltip('Day actions'), findsOneWidget);
       await tap(tester, find.byTooltip('Customize Calendar'));
-      await tap(tester, find.byTooltip('Customize Month'));
-      await tap(tester, find.text('Hide panel'));
+      await tap(tester, remove('month'));
       expect(month, findsNothing);
       await tap(tester, find.text('Add standard panel'));
       await tap(tester, find.text('Month'));
       expect(month, findsOneWidget);
-      await tap(tester, find.byTooltip('Customize Tasks'));
-      await tap(tester, find.text('Hide panel'));
+      await tap(tester, remove('tasks'));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('Tasks'), findsOneWidget);
       await tap(tester, find.byTooltip('Customize Calendar'));
-      await tap(tester, find.byTooltip('Customize Tasks'));
-      await tap(tester, find.text('Hide panel'));
+      await tap(tester, remove('tasks'));
       await tap(tester, find.text('Done'));
       expect(find.text('Tasks'), findsNothing);
       await tap(tester, find.byTooltip('Next month'));
@@ -148,11 +150,10 @@ void main() {
       await start();
       expect(find.text('Tasks'), findsNothing);
       await tap(tester, find.byTooltip('Customize Calendar'));
-      await tap(tester, find.byTooltip('Customize Month'));
-      await tap(tester, find.text('Hide panel'));
+      await tap(tester, remove('month'));
       await tap(tester, find.text('Done'));
       await start();
-      expect(month, findsOneWidget);
+      expect(month, findsNothing);
       await tap(tester, find.byTooltip('Customize Calendar'));
       await tap(tester, find.text('Reset to default'));
       await tap(tester, find.text('Done'));

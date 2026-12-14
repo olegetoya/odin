@@ -2,7 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'layout.dart';
-import 'obsidian.dart';
 import 'sticky_disclosure.dart';
 
 typedef PageFrame = Widget Function(Widget header, Widget body);
@@ -14,6 +13,8 @@ class PageControls extends StatelessWidget {
     this.leading,
     this.customize,
     this.cancel,
+    this.editing = false,
+    this.done,
     this.frame,
     super.key,
   });
@@ -21,7 +22,8 @@ class PageControls extends StatelessWidget {
   final Widget body;
   final Widget? leading;
   final String customizeLabel;
-  final VoidCallback? customize, cancel;
+  final VoidCallback? customize, cancel, done;
+  final bool editing;
   final PageFrame? frame;
 
   @override
@@ -30,15 +32,26 @@ class PageControls extends StatelessWidget {
       children: [
         IconButton(
           tooltip: customizeLabel,
-          icon: const Icon(Icons.tune),
+          icon: Icon(
+            Icons.tune,
+            color: editing
+                ? Theme.of(context).colorScheme.primary
+                : IconTheme.of(context).color,
+          ),
           onPressed: customize,
         ),
-        Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: leading,
+        if (editing) ...[
+          const Spacer(),
+          TextButton(onPressed: cancel, child: const Text('Cancel')),
+          const SizedBox(width: 4),
+          FilledButton(onPressed: done, child: const Text('Done')),
+        ] else
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: leading,
+            ),
           ),
-        ),
       ],
     );
     final content =
@@ -62,35 +75,16 @@ class PageControls extends StatelessWidget {
 }
 
 class CustomizeActions extends StatelessWidget {
-  const CustomizeActions(
-    this.title, {
-    this.options = const [],
-    this.cancel,
-    this.done,
-    super.key,
-  });
+  const CustomizeActions({required this.options, super.key});
 
-  final String title;
   final List<Widget> options;
-  final VoidCallback? cancel, done;
 
   @override
-  Widget build(BuildContext context) => Panel(
-    title,
-    Wrap(
-      spacing: 8,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        ...options,
-        CustomizeButton('Cancel', cancel),
-        FilledButton(
-          style: _customizeStyle,
-          onPressed: done,
-          child: const Text('Done'),
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 4,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: options,
   );
 }
 

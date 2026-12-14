@@ -1,3 +1,7 @@
+import '../../app/layout_reset_undo.dart';
+import '../../app/adaptive_card_layout.dart';
+import '../../app/layout_card_actions.dart';
+
 import 'dart:convert';
 
 import 'dart:math' as math;
@@ -16,7 +20,6 @@ import '../goals/goals_page.dart';
 import '../reviews/review_facts.dart';
 import '../tasks/task_dialogs.dart';
 import '../today/dashboard.dart';
-import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 import 'analytics_config.dart';
 import 'analytics_panels.dart';
@@ -72,19 +75,24 @@ class _InsightsPageState extends State<InsightsPage> {
   List<WidgetPlacement>? draftPlacements;
   List<String> order = [];
   List<String>? draftOrder;
-  bool hasLegacy = false;
   List<WidgetPlacement> placements = [];
   List<AnalyticsWidgetDefinition> definitions = [];
-  final draftDefinitions = <AnalyticsWidgetDefinition>[];
-  final draftPins = <String, ChartPin>{};
-  Iterable<AnalyticsWidgetDefinition> get allDefinitions => [
-    ...definitions,
-    ...draftDefinitions,
-  ];
   final goals = GlobalKey<GoalsSectionState>();
   late final goalRepository = GoalRepository(widget.db);
   bool galleryOpen = false;
-  bool overviewLegacy = false;
+  List<AnalyticsTile>? readyOverview;
+  bool widgetsReady = false;
+  final pendingDeletes = <String, Set<String>>{};
+  final reset =
+      LayoutDraft<
+        ({
+          List<AnalyticsTile> panels,
+          List<AnalyticsTile> hidden,
+          List<WidgetPlacement> placements,
+          List<String> order,
+          Map<String, Set<String>> deletes,
+        })
+      >();
   List<ChartPin> pins = [];
   late Future<void> widgetLoading = _loadWidgets();
 
@@ -116,20 +124,17 @@ class _InsightsPageState extends State<InsightsPage> {
       storedDefinitions,
       storedPins,
       storedOrder,
-      legacy,
     ) = await (
       config.placements(windows),
       config.hiddenPanels(windows),
       config.definitions(),
       config.pins(),
       config.overviewOrder(windows),
-      config.hasLegacyOverview(),
     ).wait;
     if (!mounted) return;
     setState(() {
       if (draftPlacements case final pending?) {
-        // Gallery writes are durable immediately, including during Customize.
-        // Merge those writes into the draft without replacing its other changes.
+        // Keep placement changes that arrive while the draft is open.
         final changed = {
           for (final item in [...placements, ...storedPlacements])
             if (placements.any((old) => old.id == item.id && !old.hidden) !=
@@ -138,6 +143,23 @@ class _InsightsPageState extends State<InsightsPage> {
                 ))
               item.id,
         };
+        final added = {
+          for (final item in storedPlacements)
+            if (!placements.any((old) => old.id == item.id))
+              'widget:${item.id}': item.id,
+        };
+        final nextDraftOrder = _orderedIds([
+          ...draft!,
+          ...?draftHiddenPanels,
+        ], pending);
+        final orderedAdditions = [
+          for (final key in storedOrder) ?added.remove(key),
+          ...added.values,
+        ];
+        for (final id in orderedAdditions.reversed) {
+          AnalyticsConfig.insertNewWidget(nextDraftOrder, id, draft!);
+        }
+        draftOrder = nextDraftOrder;
         draftPlacements = [
           for (final item in pending)
             if (!changed.contains(item.id)) item,
@@ -150,7 +172,6 @@ class _InsightsPageState extends State<InsightsPage> {
       definitions = storedDefinitions;
       pins = storedPins;
       order = storedOrder;
-      hasLegacy = legacy;
     });
   }
 
@@ -176,6 +197,8 @@ class _InsightsPageState extends State<InsightsPage> {
       frame: widget.frame,
       leading: _addMenu(),
       customizeLabel: 'Customize Statistics',
+      editing: draft != null,
+      done: draft == null || saving ? null : _saveLayout,
       customize: saving || draft != null ? null : _customize,
       cancel: draft == null || saving ? null : _cancelLayout,
       body: Column(
@@ -183,7 +206,17 @@ class _InsightsPageState extends State<InsightsPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (draftPlacements != null) _customizeActions(stats.totals(range)),
-          GoalsSection(goalRepository, stats, widget.today, key: goals),
+          GoalsSection(
+            goalRepository,
+            stats,
+            widget.today,
+            key: goals,
+            onCustomize: () {
+              if (readyOverview case final panels? when widgetsReady) {
+                _begin(panels);
+              }
+            },
+          ),
           Text('Statistics', style: Theme.of(context).textTheme.titleLarge),
           _periodControl(range),
           _overview(stats.totals(range)),
@@ -194,7 +227,7 @@ class _InsightsPageState extends State<InsightsPage> {
 
   Widget _addMenu() => Builder(
     builder: (context) => OutlinedButton(
-      onPressed: saving || galleryOpen
+      onPressed: saving || galleryOpen || draft != null
           ? null
           : () async {
               final anchor = context.findRenderObject()! as RenderBox;
@@ -228,7 +261,9 @@ class _InsightsPageState extends State<InsightsPage> {
                   ),
                 ],
               );
-              if (!mounted || goal == null || galleryOpen) return;
+              if (!mounted || goal == null || galleryOpen || draft != null) {
+                return;
+              }
               setState(() => galleryOpen = true);
               try {
                 if (goal) {
@@ -258,35 +293,40 @@ class _InsightsPageState extends State<InsightsPage> {
   void _cancelLayout() => setState(() {
     goals.currentState?.cancelLayout();
     draft = null;
-    draftDefinitions.clear();
-    draftPins.clear();
     draftHiddenPanels = null;
     draftPlacements = null;
     draftOrder = null;
+    pendingDeletes.clear();
+    reset.clear();
   });
 
   Future<void> _customize() async {
-    if (saving) return;
+    if (saving || galleryOpen) return;
     try {
-      final overview = await loading;
-      final current = saved ?? overview.tiles;
-      await (
-        widgetLoading,
-        goals.currentState?.prepareCustomize() ?? Future<void>.value(),
-      ).wait;
-      if (mounted && draft == null) {
-        setState(() {
-          overviewLegacy = overview.legacy;
-          goals.currentState?.customize();
-          draft = [...current];
-          draftPlacements = [...placements];
-          draftHiddenPanels = [...hiddenPanels];
-          draftOrder = _orderedIds([...current, ...hiddenPanels], placements);
-        });
+      final overviewLoad = loading;
+      final cardsLoad = widgetLoading;
+      final overview = await overviewLoad;
+      await cardsLoad;
+      await goals.currentState?.prepareCustomize();
+      if (mounted && overviewLoad == loading && cardsLoad == widgetLoading) {
+        _begin(saved ?? overview.tiles);
       }
     } catch (_) {
       _error('Could not load layout.');
     }
+  }
+
+  void _begin(List<AnalyticsTile> panels) {
+    if (saving || galleryOpen || draft != null) return;
+    setState(() {
+      final section = goals.currentState;
+      if (section != null && !section.ready) return;
+      section?.customize();
+      draft = [...panels];
+      draftPlacements = [...placements];
+      draftHiddenPanels = [...hiddenPanels];
+      draftOrder = _orderedIds([...panels, ...hiddenPanels], placements);
+    });
   }
 
   Widget _periodControl(DateSpan range) {
@@ -409,165 +449,72 @@ class _InsightsPageState extends State<InsightsPage> {
               )
             : const Center(child: CircularProgressIndicator());
       }
-      final tiles = draft ?? current;
-      return Column(
-        spacing: OdinLayout.gap,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (draft == null && saved == null && result.data?.legacy == true)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text('Using your previous Statistics layout.'),
-                TextButton(
-                  onPressed: saving
-                      ? null
-                      : () {
-                          setState(
-                            () => draft = AnalyticsConfig.overviewDefaults(),
-                          );
-                          _saveLayout();
-                        },
-                  child: const Text('Use new Overview'),
-                ),
-              ],
-            ),
-          _overviewGrid(tiles, data),
-        ],
-      );
+      readyOverview = current;
+      return _overviewGrid(draft ?? current, data);
     },
   );
 
-  Widget _customizeActions(PeriodStatistics data) => CustomizeActions(
-    'Customize Statistics',
-    cancel: saving ? null : _cancelLayout,
-    done: saving ? null : _saveLayout,
-    options: [
-      CustomizeButton(
-        'Add standard goal',
-        saving ? null : () => goals.currentState?.standardGoals(),
-      ),
-      StandardPanelMenu<AnalyticsPanel>(
-        enabled: !saving,
-        tooltip: 'Show or hide built-in Statistics panels',
-        onSelected: (panel) => _togglePanel(draft!, panel),
-        items: [
-          for (final panel in AnalyticsConfig.generalPanels)
-            if (panel != AnalyticsPanel.reports || _hasReports(data))
-              CheckedPopupMenuItem(
-                value: panel,
-                checked: draft!.any((tile) => tile.panel == panel),
-                child: Text(switch (panel) {
-                  AnalyticsPanel.board => 'Activity Board',
-                  AnalyticsPanel.completedTrend => 'Completed tasks chart',
-                  _ => panel.label,
-                }),
-              ),
-        ],
-      ),
-      CustomizeButton(
-        'Reset to default',
-        saving
-            ? null
-            : () => setState(() {
-                draft = AnalyticsConfig.overviewDefaults();
-                draftPlacements = placements
-                    .where((item) => item.hidden)
-                    .toList();
-                draftHiddenPanels = [];
-                draftOrder = [];
-              }),
-      ),
-      if (hasLegacy && !overviewLegacy)
-        TextButton(
-          onPressed: saving
+  Widget _customizeActions(PeriodStatistics data) {
+    final absent = AnalyticsConfig.generalPanels
+        .where(
+          (panel) =>
+              (panel != AnalyticsPanel.reports || _hasReports(data)) &&
+              !draft!.any((tile) => tile.panel == panel),
+        )
+        .toList();
+    return CustomizeActions(
+      options: [
+        if (absent.isNotEmpty)
+          StandardPanelMenu<AnalyticsPanel>(
+            enabled: !saving,
+            tooltip: 'Restore a built-in Statistics panel',
+            onSelected: (panel) => _togglePanel(draft!, panel),
+            items: [
+              for (final panel in absent)
+                PopupMenuItem(value: panel, child: Text(panel.label)),
+            ],
+          ),
+        CustomizeButton(
+          'Reset to default',
+          saving
               ? null
-              : () async {
-                  try {
-                    final previous = AnalyticsConfig.activeOverview(
-                      await config.layout(),
-                    );
-                    if (!mounted || draft == null) return;
-                    setState(() {
-                      draft = previous;
-                      draftHiddenPanels?.removeWhere(
-                        (item) =>
-                            previous.any((tile) => tile.panel == item.panel),
-                      );
-                      draftOrder = [
-                        for (final tile in previous) _panelId(tile.panel),
-                        for (final placement in draftPlacements!)
-                          _widgetId(placement.id),
-                      ];
-                    });
-                  } catch (_) {
-                    _error('Could not load previous layout.');
-                  }
-                },
-          child: const Text('Restore previous layout'),
+              : () => setState(() {
+                  reset.reset((
+                    panels: [...draft!],
+                    hidden: [...draftHiddenPanels!],
+                    placements: [...draftPlacements!],
+                    order: [...draftOrder!],
+                    deletes: {...pendingDeletes},
+                  ));
+                  draft = AnalyticsConfig.overviewDefaults(
+                    windows: OdinLayout.windows,
+                  );
+                  draftPlacements = [];
+                  draftHiddenPanels = [];
+                  draftOrder = [];
+                  pendingDeletes.clear();
+                  goals.currentState?.resetLayout();
+                }),
         ),
-    ],
-  );
-
-  bool _isStandard(List<AnalyticsTile> tiles) {
-    final defaults = AnalyticsConfig.overviewDefaults();
-    return tiles.length == defaults.length &&
-        tiles.indexed.every((entry) => entry.$2 == defaults[entry.$1]);
-  }
-
-  Widget _standardOverview(PeriodStatistics data) => LayoutBuilder(
-    builder: (context, box) {
-      final defaults = AnalyticsConfig.overviewDefaults();
-      final scale = MediaQuery.textScalerOf(context).scale(1);
-      final desktop = OdinLayout.windows && box.maxWidth >= 760 * scale;
-      final columns = box.maxWidth >= 310 * scale ? 2 : 1;
-      final chart = _panel(defaults[3].panel, data);
-      final habits = _panel(defaults[4].panel, data);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: OdinLayout.gap,
-        children: [
-          if (desktop)
-            ..._metricRows([
-              for (final tile in defaults.take(3)) _panel(tile.panel, data),
-            ], 3)
-          else ...[
-            _panel(defaults.first.panel, data),
-            ..._metricRows([
-              for (final tile in defaults.skip(1).take(2))
-                _panel(tile.panel, data),
-            ], columns),
-          ],
-          if (desktop)
-            EqualHeightPanels(
-              first: chart,
-              second: habits,
-              secondWidth: (box.maxWidth - OdinLayout.gap) / 3,
-            )
-          else ...[
-            chart,
-            habits,
-          ],
-        ],
-      );
-    },
-  );
-
-  Iterable<Widget> _metricRows(List<Widget> cards, int columns) sync* {
-    for (var index = 0; index < cards.length; index += columns) {
-      final row = cards.skip(index).take(columns);
-      yield IntrinsicHeight(
-        child: Row(
-          spacing: OdinLayout.gap,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final card in row) Expanded(child: card),
-            for (var unused = row.length; unused < columns; unused++)
-              const Spacer(),
-          ],
-        ),
-      );
-    }
+        if (reset.canUndoReset)
+          CustomizeButton(
+            'Undo reset',
+            saving
+                ? null
+                : () => setState(() {
+                    final snapshot = reset.undoReset()!;
+                    draft = snapshot.panels;
+                    draftHiddenPanels = snapshot.hidden;
+                    draftPlacements = snapshot.placements;
+                    draftOrder = snapshot.order;
+                    pendingDeletes
+                      ..clear()
+                      ..addAll(snapshot.deletes);
+                    goals.currentState?.undoReset();
+                  }),
+          ),
+      ],
+    );
   }
 
   Future<void> _addWidget() async {
@@ -616,13 +563,18 @@ class _InsightsPageState extends State<InsightsPage> {
       final current = await config.placements(windows);
       final previous = _placementFor(current, existing.id);
       if (previous != null && !previous.hidden) return null;
-      final next = AnalyticsConfig.visiblyPlace(
-        current,
-        existing,
-        visible: true,
-      );
-      final added = _placementFor(next, existing.id)!;
-      await config.savePlacements(windows, next);
+      if (previous == null) {
+        await config.saveWidget(existing, placeOnWindows: windows);
+      } else {
+        await config.savePlacements(windows, [
+          for (final item in current)
+            if (item.id == existing.id) item.copyWith(hidden: false) else item,
+        ]);
+      }
+      final added = _placementFor(
+        await config.placements(windows),
+        existing.id,
+      )!;
       return () => config.db.transaction(() async {
         final placements = await config.placements(windows);
         final actual = _placementFor(placements, existing.id);
@@ -637,33 +589,65 @@ class _InsightsPageState extends State<InsightsPage> {
           for (final item in placements)
             if (item.id != existing.id) item else ?previous,
         ]);
+        if (previous == null) {
+          await config.saveOverviewOrder(windows, [
+            for (final key in await config.overviewOrder(windows))
+              if (key != _widgetId(existing.id)) key,
+          ]);
+        }
         return true;
       });
     });
   }
 
   Future<void> _removeWidget(String id) async {
+    final linked = (await config.pins())
+        .where((pin) => pin.definitionId == id)
+        .map((pin) => pin.id)
+        .toSet();
+    if (!mounted) return;
+    final session = draft;
+    final confirmed = await confirmEntityDeletion(
+      context,
+      entity: 'widget',
+      permanent: true,
+      consequences: linked.isEmpty
+          ? null
+          : 'Linked cards will be unpinned from Today.',
+    );
+    if (!mounted || !confirmed || session != draft) return;
     if (draftPlacements case final pending?) {
-      setState(
-        () => draftPlacements = pending.where((item) => item.id != id).toList(),
-      );
+      setState(() {
+        pendingDeletes[id] = linked;
+        draftPlacements = pending.where((item) => item.id != id).toList();
+      });
       return;
     }
-    final keep = pins.any((pin) => pin.definitionId == id)
-        ? await choosePinnedCardFate(
-            context,
-            entity: 'widget',
-            action: 'Remove',
-          )
-        : true;
-    if (!mounted || keep == null) return;
     await _withRemovalUndo(() async {
-      final removal = await config.removeWidgets(OdinLayout.windows, {
-        id,
-      }, removeToday: !keep);
+      final removal = await config.db.transaction(() async {
+        await _checkLinkedPins({id: linked});
+        return config.removeWidgets(OdinLayout.windows, {
+          id,
+        }, removeToday: true);
+      });
       if (mounted) await (widgetLoading = _loadWidgets());
       return removal;
     });
+  }
+
+  Future<void> _checkLinkedPins(Map<String, Set<String>> expected) async {
+    if (expected.isEmpty) return;
+    final current = await config.pins();
+    for (final entry in expected.entries) {
+      final linked = current
+          .where((pin) => pin.definitionId == entry.key)
+          .map((pin) => pin.id)
+          .toSet();
+      if (!linked.containsAll(entry.value) ||
+          !entry.value.containsAll(linked)) {
+        throw StateError('The linked cards changed before deletion.');
+      }
+    }
   }
 
   Future<void> _withRemovalUndo(
@@ -786,27 +770,24 @@ class _InsightsPageState extends State<InsightsPage> {
   ) async {
     final hidden = draftHiddenPanels ?? hiddenPanels;
     final visible = layout.where((tile) => tile.panel == panel).firstOrNull;
-    final removed = hidden.where((tile) => tile.panel == panel).firstOrNull;
     final nextHidden = [
       for (final tile in hidden)
         if (tile.panel != panel) tile,
       ?visible,
     ];
     final next = [
+      if (visible == null)
+        (
+          panel: panel,
+          width: AnalyticsConfig.standardWidth(panel, OdinLayout.windows),
+        ),
       for (final tile in layout)
         if (tile.panel != panel) tile,
-      if (visible == null) removed ?? (panel: panel, width: PanelWidth.single),
     ];
-    final nextOrder = _orderedIds([
-      ...layout,
-      ...hidden,
-      if (visible == null && removed == null) next.last,
-    ], draftPlacements ?? placements);
-    next.sort(
-      (a, b) => nextOrder
-          .indexOf(_panelId(a.panel))
-          .compareTo(nextOrder.indexOf(_panelId(b.panel))),
-    );
+    final key = _panelId(panel);
+    final nextOrder = _orderedIds(next, draftPlacements ?? placements)
+      ..remove(key);
+    if (visible == null) nextOrder.insert(0, key);
     if (draft != null) {
       setState(() {
         draft = next;
@@ -880,55 +861,28 @@ class _InsightsPageState extends State<InsightsPage> {
   }
 
   Future<void> _editWidget({
-    String? sourceId,
-    ChartKind? chart,
-    WidgetView? view,
-    AnalyticsWidgetDefinition? existing,
-    WidgetPlacement? placement,
-    bool directPin = false,
+    required AnalyticsWidgetDefinition existing,
+    required WidgetPlacement placement,
   }) async {
     if (saving) return;
-    final existingPin = existing == null
-        ? null
-        : await config.pinFor(existing.id, OdinLayout.windows);
+    final existingPin = await config.pinFor(existing.id, OdinLayout.windows);
     if (!mounted) return;
     final edit = await editAnalyticsWidget(
       context,
       stats,
       span,
       period,
-      sourceId: sourceId,
-      chart: chart,
-      initialView: view,
       existing: existing,
       placement: placement,
       todayPin: existingPin,
-      fixedPresetCalculation: existing == null || _isCanonicalPreset(existing),
-      directPin: directPin,
+      fixedPresetCalculation: _isCanonicalPreset(existing),
     );
     if (!mounted || edit == null) return;
     final definition = edit.definition;
     final pin = edit.pin;
-    final draftIndex = draftDefinitions.indexWhere(
-      (item) => item.id == definition.id,
-    );
-    final place = existing == null && !directPin;
-    if (draftPlacements != null && (place || draftIndex >= 0)) {
-      setState(() {
-        if (draftIndex >= 0) {
-          draftDefinitions[draftIndex] = definition;
-        } else {
-          draftDefinitions.add(definition);
-          draftPlacements!.add(WidgetPlacement.forDefinition(definition));
-        }
-        if (pin != null) draftPins[definition.id] = pin;
-      });
-      return;
-    }
     await _writeWidgets(
       () => config.saveWidget(
         definition,
-        placeOnWindows: place ? OdinLayout.windows : null,
         pin: pin,
         unpinOnWindows: existingPin != null && pin == null
             ? OdinLayout.windows
@@ -959,220 +913,140 @@ class _InsightsPageState extends State<InsightsPage> {
     }
   }
 
-  Future<void> _changePlacements(List<WidgetPlacement> next) async {
-    if (draftPlacements != null) {
-      setState(() => draftPlacements = next);
-    } else {
-      await _writeWidgets(
-        () => config.savePlacements(OdinLayout.windows, next),
-      );
-    }
-  }
-
   String _panelId(AnalyticsPanel panel) => 'panel:${panel.name}';
   String _widgetId(String id) => 'widget:$id';
 
   List<String> _orderedIds(
     List<AnalyticsTile> tiles,
     List<WidgetPlacement> current,
-  ) {
-    final remaining = {
-      for (final tile in tiles) _panelId(tile.panel),
-      for (final placement in current) _widgetId(placement.id),
-    };
-    return [
-      for (final id in draftOrder ?? order)
-        if (remaining.remove(id)) id,
-      ...remaining,
-    ];
-  }
-
-  void _moveOverview(String id, int offset) => setState(() {
-    final current = _orderedIds(draft!, draftPlacements!);
-    final index = current.indexOf(id);
-    current.insert(index + offset, current.removeAt(index));
-    final visible = current.toSet();
-    final iterator = current.iterator;
-    draftOrder = [
-      for (final item in _orderedIds([
-        ...draft!,
-        ...?draftHiddenPanels,
-      ], draftPlacements!))
-        if (visible.contains(item) && iterator.moveNext())
-          iterator.current
-        else
-          item,
-    ];
-  });
-
-  List<PopupMenuEntry<String>> _moveMenu(String id) {
-    final current = _orderedIds(draft!, draftPlacements!);
-    final index = current.indexOf(id);
-    return [
-      PopupMenuItem(
-        value: 'earlier',
-        enabled: index > 0,
-        child: const Text('Move earlier'),
-      ),
-      PopupMenuItem(
-        value: 'later',
-        enabled: index + 1 < current.length,
-        child: const Text('Move later'),
-      ),
-    ];
-  }
-
-  List<PanelWidth> _widths(bool metric) => [
-    if (metric) PanelWidth.single,
-    if (OdinLayout.windows) PanelWidth.wide,
-    PanelWidth.full,
-  ];
+  ) => AnalyticsConfig.orderedIds(tiles, current, draftOrder ?? order);
 
   Widget _overviewGrid(List<AnalyticsTile> tiles, PeriodStatistics data) =>
       FutureBuilder(
         future: widgetLoading,
         builder: (context, result) {
+          widgetsReady =
+              !result.hasError &&
+              result.connectionState == ConnectionState.done;
+          if (result.hasError) {
+            return TextButton(
+              onPressed: () => setState(() => widgetLoading = _loadWidgets()),
+              child: const Text('Could not load saved widgets. Retry'),
+            );
+          }
           final current = draftPlacements ?? placements;
-          final ids = _orderedIds(tiles, current);
-          final standard =
-              draft == null &&
-              _isStandard(tiles) &&
-              tiles.indexed.every(
-                (entry) => ids[entry.$1] == _panelId(entry.$2.panel),
-              );
-          final cards =
-              <String, ({Widget child, PanelWidth width, bool compact})>{
-                if (!standard)
-                  for (final (index, tile) in tiles.indexed)
-                    _panelId(tile.panel): (
-                      width: tile.width,
-                      compact: tile.panel.compact,
-                      child: draft == null
-                          ? _panel(tile.panel, data)
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _panelControls(index, tile),
-                                IgnorePointer(child: _panel(tile.panel, data)),
-                              ],
-                            ),
-                    ),
-                for (final (index, placement) in current.indexed)
-                  if (!placement.hidden || draftPlacements != null)
-                    _widgetId(placement.id): _overviewCard(current, index),
-              };
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: OdinLayout.gap,
-            children: [
-              if (standard) _standardOverview(data),
-              if (result.hasError)
-                TextButton(
-                  onPressed: () => setState(() {
-                    widgetLoading = _loadWidgets();
-                  }),
-                  child: const Text('Could not load saved widgets. Retry'),
+          final visible = tiles
+              .where(
+                (tile) =>
+                    tile.panel != AnalyticsPanel.reports || _hasReports(data),
+              )
+              .toList();
+          final cards = <String, LayoutCard>{
+            for (final tile in visible)
+              _panelId(tile.panel): LayoutCard(
+                id: (kind: CardKind.panel, value: tile.panel.name),
+                title: tile.panel.label,
+                width: tile.width,
+                family: switch (tile.panel) {
+                  AnalyticsPanel.completion ||
+                  AnalyticsPanel.adherence ||
+                  AnalyticsPanel.reports => CardFamily.metric,
+                  AnalyticsPanel.completedTrend => CardFamily.chart,
+                  _ => CardFamily.solo,
+                },
+                child: _panel(tile.panel, data),
+                action: layoutRemove(
+                  'Remove from page',
+                  () => _togglePanel(draft!, tile.panel),
                 ),
-              if (cards.isNotEmpty)
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final scale = MediaQuery.textScalerOf(context).scale(1);
-                    final columns =
-                        OdinLayout.windows && box.maxWidth >= 760 * scale
-                        ? 4
-                        : box.maxWidth >= 310 * scale
-                        ? 2
-                        : 1;
-                    return Wrap(
-                      spacing: OdinLayout.gap,
-                      runSpacing: OdinLayout.gap,
-                      children: [
-                        for (final id in ids)
-                          if (cards[id] case final card?)
-                            SizedBox(
-                              key: ValueKey(id),
-                              width: _cardWidth(
-                                box.maxWidth,
-                                columns,
-                                card.width,
-                                card.compact,
-                              ),
-                              child: card.child,
-                            ),
-                      ],
-                    );
-                  },
-                ),
-            ],
+              ),
+            for (final placement in current)
+              if (!placement.hidden)
+                _widgetId(placement.id): _overviewCard(placement),
+          };
+          return AdaptiveCardLayout(
+            [for (final id in _orderedIds(visible, current)) ?cards[id]],
+            editing: draft != null,
+            enabled: !saving && !galleryOpen,
+            enter: widgetsReady ? () => _begin(tiles) : null,
+            reorder: (ids) => setState(() {
+              final ordered = ids
+                  .map(
+                    (id) => id.kind == CardKind.panel
+                        ? 'panel:${id.value}'
+                        : _widgetId(id.value),
+                  )
+                  .toList();
+              draftOrder = [
+                ...ordered,
+                for (final id in _orderedIds([
+                  ...draft!,
+                  ...draftHiddenPanels!,
+                ], current))
+                  if (!ordered.contains(id)) id,
+              ];
+            }),
+            resize: (id, width) => setState(() {
+              if (id.kind == CardKind.panel) {
+                final index = draft!.indexWhere(
+                  (tile) => tile.panel.name == id.value,
+                );
+                draft![index] = (panel: draft![index].panel, width: width);
+              } else {
+                final index = draftPlacements!.indexWhere(
+                  (item) => item.id == id.value,
+                );
+                draftPlacements![index] = draftPlacements![index].copyWith(
+                  width: width,
+                );
+              }
+            }),
           );
         },
       );
 
-  ({Widget child, PanelWidth width, bool compact}) _overviewCard(
-    List<WidgetPlacement> current,
-    int index,
-  ) {
-    final placement = current[index];
-    final definition = allDefinitions
+  LayoutCard _overviewCard(WidgetPlacement placement) {
+    final definition = definitions
         .where((item) => item.id == placement.id)
         .firstOrNull;
-    final menu = definition == null
-        ? null
-        : _savedMenu(definition, current, index);
-    final card = definition == null
-        ? Panel(
-            'Widget unavailable',
-            TextButton(
-              onPressed: () => _changePlacements([...current]..removeAt(index)),
-              child: const Text('Remove'),
-            ),
-          )
-        : placement.hidden
-        ? Panel(
-            _definitionTitle(definition),
-            const Text('Hidden'),
-            titleAction: menu,
-          )
-        : AnalyticsWidgetCard(
-            definition,
-            stats,
-            placement.resolve(definition, stats, span),
-            placement.effectivePeriod(definition, period),
-            placementPeriod: placement.period,
-            placementRange: placement.range,
-            followsPage: placement.followPage,
-            actions: menu,
-            openDay: widget.openDay,
-            openTrackerDay: widget.openTrackerDay,
-          );
-    return (
-      child: card,
+    final title = definition == null
+        ? 'Widget unavailable'
+        : _definitionTitle(definition);
+    return LayoutCard(
+      id: (kind: CardKind.statistic, value: placement.id),
+      title: title,
       width: placement.width,
-      compact: definition?.view == WidgetView.metric,
+      family: definition?.view.layoutFamily ?? CardFamily.solo,
+      minimumWidth: definition?.measure.streak == true ? 245 : 0,
+      child: definition == null
+          ? const Panel(
+              'Widget unavailable',
+              Text('Use Customize to remove this placement.'),
+            )
+          : AnalyticsWidgetCard(
+              definition,
+              stats,
+              placement.resolve(definition, stats, span),
+              placement.effectivePeriod(definition, period),
+              placementPeriod: placement.period,
+              placementRange: placement.range,
+              followsPage: placement.followPage,
+              actions: _savedMenu(definition, placement),
+              openDay: widget.openDay,
+              openTrackerDay: widget.openTrackerDay,
+            ),
+      action: layoutRemove(
+        'Delete widget',
+        () => _removeWidget(placement.id),
+        icon: Icons.delete_outline,
+      ),
     );
-  }
-
-  double _cardWidth(
-    double available,
-    int columns,
-    PanelWidth width,
-    bool compact,
-  ) {
-    if (width == PanelWidth.full || columns == 1 || columns == 2 && !compact) {
-      return available;
-    }
-    final units = width == PanelWidth.single && compact ? 1 : 2;
-    return (available + OdinLayout.gap) * units / columns - OdinLayout.gap;
   }
 
   Widget _savedMenu(
     AnalyticsWidgetDefinition definition,
-    List<WidgetPlacement> current,
-    int index,
+    WidgetPlacement placement,
   ) {
-    final placement = current[index];
-    final id = _widgetId(placement.id);
-    final editing = draftPlacements != null;
     final pin = pins
         .where(
           (pin) =>
@@ -1180,26 +1054,23 @@ class _InsightsPageState extends State<InsightsPage> {
               pin.onPlatform(OdinLayout.windows),
         )
         .firstOrNull;
+    final effective = placement.effectivePeriod(definition, period);
     return PopupMenuButton<String>(
       tooltip: '${_definitionTitle(definition)} options',
       enabled: !saving,
       itemBuilder: (_) => [
-        if (!editing) ...[
-          const PopupMenuItem(value: 'edit', child: Text('Edit widget')),
-          PopupMenuItem(
-            value: 'pin',
-            child: Text(pin == null ? 'Pin to Today' : 'Unpin from Today'),
+        const PopupMenuItem(value: 'edit', child: Text('Edit widget')),
+        PopupMenuItem(
+          value: 'pin',
+          child: Text(pin == null ? 'Pin to Today' : 'Unpin from Today'),
+        ),
+        PopupMenuItem(
+          value: 'remove',
+          child: Text(
+            'Delete widget',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        ] else ...[
-          for (final width in _widths(definition.view == WidgetView.metric))
-            CheckedPopupMenuItem(
-              value: width.name,
-              checked: placement.width == width,
-              child: Text(width.label),
-            ),
-          ..._moveMenu(id),
-        ],
-        const PopupMenuItem(value: 'remove', child: Text('Remove')),
+        ),
       ],
       onSelected: (action) async {
         switch (action) {
@@ -1211,126 +1082,98 @@ class _InsightsPageState extends State<InsightsPage> {
                 definition,
                 OdinLayout.windows,
                 pinned: pin == null,
+                placement: pin != null
+                    ? null
+                    : _pinPlacement(
+                        definition,
+                        effective,
+                        placement.resolve(definition, stats, span),
+                      ),
               ),
             );
-          case 'earlier':
-          case 'later':
-            _moveOverview(id, action == 'earlier' ? -1 : 1);
           case 'remove':
             await _removeWidget(placement.id);
-          default:
-            final next = [...current];
-            next[index] = placement.copyWith(
-              width: PanelWidth.values.byName(action),
-            );
-            await _changePlacements(next);
         }
       },
     );
   }
 
-  Widget _panelControls(int index, AnalyticsTile tile) => Material(
-    color: context.odin.raised,
-    child: Row(
-      children: [
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            tile.panel.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        PopupMenuButton<String>(
-          tooltip: 'Customize ${tile.panel.label}',
-          enabled: !saving,
-          onSelected: (action) {
-            switch (action) {
-              case 'earlier':
-              case 'later':
-                _moveOverview(
-                  _panelId(tile.panel),
-                  action == 'earlier' ? -1 : 1,
-                );
-              case 'hide':
-                _togglePanel(draft!, tile.panel);
-              default:
-                setState(
-                  () => draft![index] = (
-                    panel: tile.panel,
-                    width: PanelWidth.values.byName(action),
-                  ),
-                );
-            }
-          },
-          itemBuilder: (_) => [
-            ..._moveMenu(_panelId(tile.panel)),
-            for (final width in _widths(tile.panel.compact))
-              CheckedPopupMenuItem(
-                value: width.name,
-                checked: width == tile.width,
-                child: Text(width.label),
-              ),
-            const PopupMenuItem(value: 'hide', child: Text('Hide panel')),
-          ],
-        ),
-      ],
-    ),
-  );
+  ChartPin _pinPlacement(
+    AnalyticsWidgetDefinition definition,
+    StatsPeriod effective,
+    DateSpan resolved,
+  ) {
+    final pin = ChartPin.forWidget(definition, OdinLayout.windows);
+    return selectedAnchor != null || effective == StatsPeriod.custom
+        ? pin.copyWith(period: StatsPeriod.custom, range: resolved)
+        : pin.copyWith(period: effective);
+  }
+
+  Future<void> _pinStandard(AnalyticsPanel panel, String sourceId) async {
+    final source = resolveWidgetSource(stats, sourceId);
+    final view = panel == AnalyticsPanel.board
+        ? WidgetView.board
+        : WidgetView.bar;
+    if (source == null) return;
+    final definition = AnalyticsWidgetDefinition(
+      id: 'standard:${panel.name}',
+      sourceId: sourceId,
+      view: view,
+      measure: source.measures(view).first,
+      title: panel == AnalyticsPanel.board
+          ? 'Activity board'
+          : 'Completed tasks',
+    );
+    await _writeWidgets(
+      () => config.db.transaction(() async {
+        if (await config.pinFor(definition.id, OdinLayout.windows) == null) {
+          await config.saveWidget(
+            definition,
+            pin: _pinPlacement(definition, period, span),
+          );
+        }
+      }),
+    );
+  }
 
   Future<void> _saveLayout() async {
     if (saving || draft == null) return;
     final layout = [...draft!];
-    final newDefinitions = [
-      for (final definition in draftDefinitions)
-        if (draftPins.containsKey(definition.id) ||
-            (draftPlacements ?? []).any(
-              (placement) => placement.id == definition.id && !placement.hidden,
-            ))
-          definition,
-    ];
-    final pendingIds = draftDefinitions.map((item) => item.id).toSet();
-    final keptIds = newDefinitions.map((item) => item.id).toSet();
-    final nextPlacements = draftPlacements == null
-        ? null
-        : [
-            for (final item in draftPlacements!)
-              if (!pendingIds.contains(item.id) || keptIds.contains(item.id))
-                item,
-          ];
-    final removed = nextPlacements == null
-        ? <String>{}
-        : {
-            for (final item in placements)
-              if (!item.hidden &&
-                  !nextPlacements.any(
-                    (next) => next.id == item.id && !next.hidden,
-                  ))
-                item.id,
-          };
-    final nextHidden = draftHiddenPanels;
-    final nextOrder = draftOrder == null
-        ? null
-        : _orderedIds([...layout, ...?nextHidden], nextPlacements!);
+    final nextPlacements = [...draftPlacements!];
+    final removed = {...pendingDeletes};
+    final windows = OdinLayout.windows;
+    final undo =
+        reset.canUndoReset &&
+            removed.isEmpty &&
+            !(goals.currentState?.hasPendingActions ?? false)
+        ? LayoutResetUndo(config.db, [
+            config.overviewKey(windows),
+            config.overviewOrderKey(windows),
+            config.hiddenPanelKey(windows),
+            config.placementsKey(windows),
+            'goals.placements.${AnalyticsConfig.platformName(windows)}',
+          ], guardSources: true)
+        : null;
+    final nextHidden = [...draftHiddenPanels!];
+    final nextOrder = _orderedIds([...layout, ...nextHidden], nextPlacements);
     setState(() => saving = true);
     try {
       await _withRemovalUndo(() async {
         final removal = await config.db.transaction(() async {
+          await undo?.start();
           await config.saveOverview(OdinLayout.windows, layout);
-          if (nextHidden != null) {
-            await config.saveHiddenPanels(OdinLayout.windows, nextHidden);
-          }
-          if (nextPlacements == null) return null;
+          await config.saveHiddenPanels(windows, nextHidden);
+          await _checkLinkedPins(removed);
           final removal = await config.removeWidgets(
             OdinLayout.windows,
-            removed,
+            removed.keys.toSet(),
+            removeToday: true,
+            deleteSource: true,
           );
-          for (final definition in newDefinitions) {
-            await config.saveWidget(definition, pin: draftPins[definition.id]);
-          }
-          await config.savePlacements(OdinLayout.windows, nextPlacements);
-          await config.saveOverviewOrder(OdinLayout.windows, nextOrder ?? []);
+          await config.savePlacements(windows, nextPlacements);
+          await config.saveOverviewOrder(windows, nextOrder);
           await goals.currentState?.saveLayout();
+          await undo?.finish();
           return removal;
         });
         if (mounted) {
@@ -1341,6 +1184,22 @@ class _InsightsPageState extends State<InsightsPage> {
         }
         return removal;
       });
+      if (mounted && undo != null && draft == null) {
+        await offerCreationUndo(context, 'Layout reset', () async {
+          if (!mounted || draft != null || saving || !await undo.restore()) {
+            return false;
+          }
+          if (mounted) {
+            setState(() {
+              saved = null;
+              loading = config.overview(windows);
+              widgetLoading = _loadWidgets();
+            });
+            goalRepository.changes.value++;
+          }
+          return true;
+        });
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -1366,14 +1225,9 @@ class _InsightsPageState extends State<InsightsPage> {
       detail:
           '${data.dailyDone + data.weeklyMet} / ${data.dailyDue + data.weeklyDue} daily marks + weekly goals',
     ),
-    AnalyticsPanel.perfect => MetricCard(
-      'Perfect days',
-      '${data.perfect}',
-      compact: true,
-      detail: 'of ${data.days} elapsed days',
-    ),
     AnalyticsPanel.completedTrend => Panel(
       'Completed tasks',
+      detail: spanLabel(context, span),
       taskTrend(context, stats, span, ChartKind.bar, compact: true),
       titleAction: _widgetMenu(AnalyticsPanel.completedTrend),
       trailingTitleAction: true,
@@ -1400,32 +1254,34 @@ class _InsightsPageState extends State<InsightsPage> {
         (report) => report.completedAt != null,
       );
 
-  Widget _widgetMenu(AnalyticsPanel panel) => PopupMenuButton<String>(
-    tooltip: '${panel.label} options',
-    itemBuilder: (_) => [
-      if (panel == AnalyticsPanel.completedTrend)
-        const PopupMenuItem(value: 'pin', child: Text('Pin to Today')),
-      const PopupMenuItem(value: 'remove', child: Text('Remove')),
-    ],
-    onSelected: (action) async {
-      switch (action) {
-        case 'pin':
-          await _editWidget(
-            sourceId: GeneralSource.tasks.id,
-            chart: ChartKind.bar,
-            directPin: true,
-          );
-        case 'remove':
-          final current = saved ?? (await loading).tiles;
-          if (!mounted) return;
-          try {
-            await _togglePanel(current, panel);
-          } catch (_) {
-            _error('Could not save layout.');
+  Widget _widgetMenu(AnalyticsPanel panel, {String? boardSource}) =>
+      PopupMenuButton<String>(
+        tooltip: '${panel.label} options',
+        itemBuilder: (_) => [
+          if ((panel == AnalyticsPanel.completedTrend || boardSource != null) &&
+              !pins.any(
+                (pin) =>
+                    pin.definitionId == 'standard:${panel.name}' &&
+                    pin.onPlatform(OdinLayout.windows),
+              ))
+            const PopupMenuItem(value: 'pin', child: Text('Pin to Today')),
+          const PopupMenuItem(value: 'remove', child: Text('Remove')),
+        ],
+        onSelected: (action) async {
+          switch (action) {
+            case 'pin':
+              await _pinStandard(panel, boardSource ?? GeneralSource.tasks.id);
+            case 'remove':
+              final current = saved ?? (await loading).tiles;
+              if (!mounted) return;
+              try {
+                await _togglePanel(current, panel);
+              } catch (_) {
+                _error('Could not save layout.');
+              }
           }
-      }
-    },
-  );
+        },
+      );
 
   Widget _performance({bool showMenu = true}) => Panel(
     'Habit performance',
@@ -1494,6 +1350,14 @@ class _InsightsPageState extends State<InsightsPage> {
         )
         .toList();
     final selected = available.contains(metric) ? metric : _Heat.completion;
+    final source = switch (selected) {
+      _Heat.completion => GeneralSource.taskRate.id,
+      _Heat.count => GeneralSource.tasks.id,
+      _Heat.habits => GeneralSource.habitRate.id,
+      _Heat.perfect => GeneralSource.perfect.id,
+      _Heat.reports => GeneralSource.reports.id,
+      _Heat.tracker => WidgetSource.tracker(tracker).id,
+    };
     final boardSpan = span;
     final maxCount = selected == _Heat.count
         ? stats.facts.tasks
@@ -1538,6 +1402,7 @@ class _InsightsPageState extends State<InsightsPage> {
           (date) => _cell(selected, date, maxCount, boardSpan),
           '· Future   — No plan   ◦ No data   F Frozen\n'
           '$scale · Hold a cell for details',
+          titleAction: _widgetMenu(AnalyticsPanel.board, boardSource: source),
         ),
       ],
     );

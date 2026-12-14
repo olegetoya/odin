@@ -1,3 +1,8 @@
+import '../../app/layout_reset_undo.dart';
+import '../../app/undo.dart';
+import '../../app/adaptive_card_layout.dart';
+import '../../app/layout_card_actions.dart';
+
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -20,8 +25,6 @@ import '../tasks/task.dart';
 import '../tasks/task_panel.dart';
 import '../trackers/day_menu.dart';
 import '../today/dashboard.dart' show percent;
-import '../today/dashboard_grid.dart';
-import '../today/dashboard_layout.dart';
 import '../trackers/tracker.dart';
 
 import 'calendar_day_status.dart';
@@ -127,7 +130,7 @@ class _CalendarPageState extends State<CalendarPage> {
 
   String get _layoutKey =>
       'calendar.layout.${OdinLayout.windows ? 'windows' : 'android'}';
-  late final Future<List<_CalendarTile>?> _loading = _readLayout();
+  late Future<List<_CalendarTile>?> _loading = _readLayout();
   List<_CalendarTile>? _saved, _draft;
   bool _standardDraft = false;
   bool _saving = false;
@@ -159,7 +162,7 @@ class _CalendarPageState extends State<CalendarPage> {
                   PanelWidth.single,
             ),
       ];
-      return tiles.isEmpty ? null : tiles;
+      return tiles.isEmpty && entries.isNotEmpty ? null : tiles;
     } on FormatException {
       return null;
     }
@@ -167,28 +170,54 @@ class _CalendarPageState extends State<CalendarPage> {
 
   Future<void> _saveLayout() async {
     final tiles = [..._draft!];
-    final standard = _standardDraft || tiles.isEmpty;
+    final standard = _standardDraft;
     setState(() => _saving = true);
     try {
-      await workspace.tasks.db.customStatement(
-        'INSERT OR REPLACE INTO analytics_preferences(name, value) VALUES (?, ?)',
-        [
-          _layoutKey,
-          jsonEncode(
-            standard
-                ? null
-                : [
-                    for (final tile in tiles)
-                      {'panel': tile.panel.name, 'width': tile.width.name},
-                  ],
-          ),
-        ],
-      );
+      final db = workspace.tasks.db;
+      final undo = reset.canUndoReset
+          ? LayoutResetUndo(db, [_layoutKey])
+          : null;
+      await db.transaction(() async {
+        await undo?.start();
+        await workspace.tasks.db.customStatement(
+          'INSERT OR REPLACE INTO analytics_preferences(name, value) VALUES (?, ?)',
+          [
+            _layoutKey,
+            jsonEncode(
+              standard
+                  ? null
+                  : [
+                      for (final tile in tiles)
+                        {'panel': tile.panel.name, 'width': tile.width.name},
+                    ],
+            ),
+          ],
+        );
+        await undo?.finish();
+      });
       if (mounted) {
         setState(() {
           _saved = standard ? _defaults() : tiles;
           _draft = null;
+          reset.clear();
         });
+        if (undo != null) {
+          await offerCreationUndo(context, 'Layout reset', () async {
+            if (!mounted ||
+                _draft != null ||
+                _saving ||
+                !await undo.restore()) {
+              return false;
+            }
+            if (mounted) {
+              setState(() {
+                _saved = null;
+                _loading = _readLayout();
+              });
+            }
+            return true;
+          });
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -209,11 +238,16 @@ class _CalendarPageState extends State<CalendarPage> {
             entry.$2.width == PanelWidth.single,
       );
 
-  void _cancelLayout() => setState(() => _draft = null);
+  final reset = LayoutDraft<List<_CalendarTile>>();
 
-  void _move(int from, int to) => setState(() {
-    _standardDraft = false;
-    _draft!.insert(to, _draft!.removeAt(from));
+  void _cancelLayout() => setState(() {
+    _draft = null;
+    reset.clear();
+  });
+
+  void _begin(List<_CalendarTile> stored) => setState(() {
+    _standardDraft = _usingDefault(stored);
+    _draft = [...stored];
   });
 
   Widget _editor(List<_CalendarTile> tiles) {
@@ -221,9 +255,6 @@ class _CalendarPageState extends State<CalendarPage> {
       (panel) => !tiles.any((tile) => tile.panel == panel),
     );
     return CustomizeActions(
-      'Customize Calendar',
-      cancel: _saving ? null : _cancelLayout,
-      done: _saving ? null : _saveLayout,
       options: [
         if (hidden.isNotEmpty)
           StandardPanelMenu<_CalendarPanel>(
@@ -231,7 +262,7 @@ class _CalendarPageState extends State<CalendarPage> {
             enabled: !_saving,
             onSelected: (panel) => setState(() {
               _standardDraft = false;
-              tiles.add((panel: panel, width: PanelWidth.single));
+              tiles.insert(0, (panel: panel, width: PanelWidth.single));
             }),
             items: [
               for (final panel in hidden)
@@ -243,111 +274,22 @@ class _CalendarPageState extends State<CalendarPage> {
           _saving
               ? null
               : () => setState(() {
+                  reset.reset([...tiles]);
                   _standardDraft = true;
                   _draft = _defaults();
                 }),
         ),
-      ],
-    );
-  }
-
-  Widget _editablePanel(_CalendarTile tile, Widget child) {
-    final index = _draft!.indexOf(tile);
-    final label = tile.panel.label;
-    return DragTarget<_CalendarPanel>(
-      onWillAcceptWithDetails: (event) => !_saving && event.data != tile.panel,
-      onAcceptWithDetails: (event) =>
-          _move(_draft!.indexWhere((item) => item.panel == event.data), index),
-      builder: (context, candidates, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Material(
-            color: candidates.isEmpty
-                ? context.odin.raised
-                : Theme.of(context).colorScheme.primary.withValues(alpha: .18),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                if (!_saving && _draft!.length > 1)
-                  Draggable<_CalendarPanel>(
-                    data: tile.panel,
-                    feedback: Material(
-                      color: context.odin.raised,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(label),
-                      ),
-                    ),
-                    child: Tooltip(
-                      message: 'Drag $label to reorder',
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 12,
-                        ),
-                        child: Icon(
-                          Icons.drag_indicator,
-                          color: context.odin.secondary,
-                          size: 18,
-                        ),
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Move $label earlier',
-                  onPressed: _saving || index == 0
-                      ? null
-                      : () => _move(index, index - 1),
-                  icon: const Icon(Icons.arrow_upward, size: 18),
-                ),
-                IconButton(
-                  tooltip: 'Move $label later',
-                  onPressed: _saving || index + 1 == _draft!.length
-                      ? null
-                      : () => _move(index, index + 1),
-                  icon: const Icon(Icons.arrow_downward, size: 18),
-                ),
-                PopupMenuButton<String>(
-                  enabled: !_saving,
-                  tooltip: 'Customize $label',
-                  onSelected: (action) => setState(() {
-                    _standardDraft = false;
-                    if (action == 'hide') {
-                      _draft!.removeAt(index);
-                    } else {
-                      _draft![index] = (
-                        panel: tile.panel,
-                        width: PanelWidth.values.byName(action),
-                      );
-                    }
+        if (reset.canUndoReset)
+          CustomizeButton(
+            'Undo reset',
+            _saving
+                ? null
+                : () => setState(() {
+                    _draft = reset.undoReset()!;
+                    _standardDraft = _usingDefault(_draft!);
                   }),
-                  itemBuilder: (_) => [
-                    if (OdinLayout.windows)
-                      for (final width in PanelWidth.values)
-                        CheckedPopupMenuItem(
-                          checked: tile.width == width,
-                          value: width.name,
-                          child: Text(width.label),
-                        ),
-                    const PopupMenuItem(
-                      value: 'hide',
-                      child: Text('Hide panel'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
           ),
-          ExcludeFocus(child: IgnorePointer(child: child)),
-        ],
-      ),
+      ],
     );
   }
 
@@ -384,6 +326,16 @@ class _CalendarPageState extends State<CalendarPage> {
     setState(() => selection.monthCursor = result.start);
   }
 
+  Future<void> _customize() async {
+    try {
+      final saved = _saved ?? await _loading ?? _defaults();
+      if (!mounted || _draft != null || _saving) return;
+      _begin(saved);
+    } catch (_) {
+      // Keep the editor closed if the stored layout could not be read.
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _loading,
@@ -398,24 +350,28 @@ class _CalendarPageState extends State<CalendarPage> {
       return PageControls(
         frame: widget.frame,
         customizeLabel: 'Customize Calendar',
-        customize:
-            draft == null && snapshot.connectionState == ConnectionState.done
-            ? () => setState(() {
-                _standardDraft = _usingDefault(saved);
-                _draft = [...saved];
-              })
-            : null,
+        editing: draft != null,
+        done: draft == null || _saving ? null : _saveLayout,
+        customize: draft == null && !snapshot.hasError ? _customize : null,
         cancel: draft != null
             ? (_saving ? null : _cancelLayout)
             : (!selection.automatic || selection.monthCursor != null
                   ? _clear
                   : null),
-        body: _calendar(draft ?? saved),
+        body: snapshot.hasError
+            ? TextButton(
+                onPressed: () => setState(() => _loading = _readLayout()),
+                child: const Text('Could not load calendar layout. Retry'),
+              )
+            : _calendar(
+                draft ?? saved,
+                snapshot.connectionState == ConnectionState.done,
+              ),
       );
     },
   );
 
-  Widget _calendar(List<_CalendarTile> tiles) {
+  Widget _calendar(List<_CalendarTile> tiles, bool ready) {
     final activeRange = range;
     final editing = _draft != null;
     Widget panel(_CalendarPanel id, double width) => switch (id) {
@@ -430,33 +386,41 @@ class _CalendarPageState extends State<CalendarPage> {
         key: ValueKey((selection.revision, activeRange)),
       ),
     };
-    return LayoutBuilder(
-      builder: (context, box) {
-        final split =
-            OdinLayout.windows &&
-            box.maxWidth >= OdinLayout.pairBreakpoint &&
-            !_usingDefault(tiles);
-        return Column(
-          spacing: OdinLayout.gap,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (editing) _editor(tiles),
-            DashboardGrid([
-              for (final tile in tiles)
-                (
-                  id: ValueKey(tile.panel),
-                  width: split ? tile.width : PanelWidth.full,
-                  child: LayoutBuilder(
-                    builder: (_, box) {
-                      final child = panel(tile.panel, box.maxWidth);
-                      return editing ? _editablePanel(tile, child) : child;
-                    },
-                  ),
+    return Column(
+      spacing: OdinLayout.gap,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (editing) _editor(tiles),
+        AdaptiveCardLayout(
+          [
+            for (final tile in tiles)
+              LayoutCard(
+                id: (kind: CardKind.panel, value: tile.panel.name),
+                title: tile.panel.label,
+                child: LayoutBuilder(
+                  builder: (_, box) => panel(tile.panel, box.maxWidth),
                 ),
-            ]),
+                action: layoutRemove(
+                  'Remove from page',
+                  () => setState(() {
+                    _standardDraft = false;
+                    _draft!.remove(tile);
+                  }),
+                ),
+              ),
           ],
-        );
-      },
+          editing: editing,
+          enabled: !_saving,
+          enter: ready ? () => _begin(tiles) : null,
+          reorder: (ids) => setState(() {
+            _standardDraft = false;
+            _draft = [
+              for (final id in ids)
+                tiles.firstWhere((tile) => tile.panel.name == id.value),
+            ];
+          }),
+        ),
+      ],
     );
   }
 

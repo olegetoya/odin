@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -352,7 +354,16 @@ class TrackerRepository {
     final pins = await config.pins();
     String pinned(String id) =>
         pins.any((pin) => pin.definitionId == id) ? ' (pinned on Today)' : '';
+    final entries = await db
+        .customSelect(
+          'SELECT COUNT(*) AS count FROM tracker_entries WHERE tracker_id = ? AND deleted = 0',
+          variables: [Variable(tracker.id)],
+        )
+        .getSingle();
+    final count = entries.read<int>('count');
     return [
+      if (count > 0)
+        '${count == 1 ? '1 historical entry' : '$count historical entries'} will be deleted.',
       for (final definition in await config.definitions())
         if (definition.referencesTracker(tracker.id))
           '${definition.title.isEmpty ? '${tracker.title} \u00b7 ${definition.view.label}' : definition.title}${pinned(definition.id)}: '
@@ -366,7 +377,11 @@ class TrackerRepository {
     ];
   }
 
-  Future<bool> delete(String id, {required bool archived}) async {
+  Future<bool> delete(
+    String id, {
+    required bool archived,
+    List<String>? confirmedConsequences,
+  }) async {
     final analytics = AnalyticsConfig(db);
     final goals = GoalRepository(db);
     final deleted = await db.transaction(() async {
@@ -375,7 +390,13 @@ class TrackerRepository {
         return false;
       }
       if (await _running(id) != null) return false;
-      if (!archived && (await read()).wasUsed(_tracker(row))) return false;
+      final tracker = _tracker(row);
+      if (confirmedConsequences != null) {
+        final current = await deletionConsequences(tracker);
+        if (!listEquals(current, confirmedConsequences)) return false;
+      } else if (!archived && (await read()).wasUsed(tracker)) {
+        return false;
+      }
 
       final remove = <String>{};
       for (final widget in await analytics.definitions()) {
@@ -450,6 +471,16 @@ class TrackerRepository {
     }
     return active;
   });
+
+  Future<List<String>> defaultActiveOrder() async => [
+    for (final row
+        in await db
+            .customSelect(
+              'SELECT id FROM trackers WHERE deleted = 0 AND archived_day IS NULL ORDER BY rowid',
+            )
+            .get())
+      row.read<String>('id'),
+  ];
 
   Future<String?> reorderActive(List<String> ids) => _reorder((active) {
     final byId = {for (final row in active) row['id']: row};

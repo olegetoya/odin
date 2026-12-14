@@ -1,3 +1,5 @@
+import 'adaptive_card_layout.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -226,12 +228,24 @@ class Panel extends StatelessWidget {
             children: [titleText, count],
           )
         : titleText;
-    final action = titleAction;
-    final content = Material(type: MaterialType.transparency, child: child);
+    final slot = LayoutCardControls.of(context);
+    final action = slot?.editing == true ? slot?.controls : titleAction;
+    final compactHeader = slot?.compactHeader ?? false;
+    final reserved = slot?.actionWidth != null && !compactHeader;
+    final actionWidth = slot?.actionWidth ?? 0;
+    final content = LayoutCardControls(
+      editing: false,
+      controls: null,
+      child: Material(type: MaterialType.transparency, child: child),
+    );
     final header = Padding(
       padding: EdgeInsets.only(bottom: headerGap),
       child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minimumHeaderHeight),
+        constraints: BoxConstraints(
+          minHeight: reserved
+              ? minimumHeaderHeight.clamp(48, double.infinity)
+              : minimumHeaderHeight,
+        ),
         child: Align(
           alignment: AlignmentDirectional.centerStart,
           heightFactor: 1,
@@ -240,7 +254,23 @@ class Panel extends StatelessWidget {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (action == null)
+              if (compactHeader)
+                heading
+              else if (reserved)
+                Row(
+                  children: [
+                    Expanded(child: heading),
+                    if (actionWidth > 0)
+                      SizedBox(
+                        width: actionWidth,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: action,
+                        ),
+                      ),
+                  ],
+                )
+              else if (action == null)
                 heading
               else
                 Row(
@@ -268,9 +298,11 @@ class Panel extends StatelessWidget {
         if (expandContent) Expanded(child: content) else content,
       ],
     );
-    return Container(
+    final panel = Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(inset),
+      padding: compactHeader
+          ? const EdgeInsets.fromLTRB(inset, 34, inset, inset)
+          : const EdgeInsets.all(inset),
       decoration: BoxDecoration(
         color: context.odin.surface,
         border: Border.all(
@@ -280,9 +312,13 @@ class Panel extends StatelessWidget {
         borderRadius: BorderRadius.circular(4),
       ),
       child: buildPreview != null
-          ? Material(
-              type: MaterialType.transparency,
-              child: buildPreview!(header),
+          ? LayoutCardControls(
+              editing: false,
+              controls: null,
+              child: Material(
+                type: MaterialType.transparency,
+                child: buildPreview!(header),
+              ),
             )
           : footer == null
           ? body
@@ -297,6 +333,19 @@ class Panel extends StatelessWidget {
                   footer!,
               ],
             ),
+    );
+    if (!compactHeader) return panel;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        panel,
+        if (action != null)
+          Positioned(
+            top: 0,
+            right: 2,
+            child: SizedBox(height: 34, child: action),
+          ),
+      ],
     );
   }
 }

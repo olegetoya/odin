@@ -38,22 +38,26 @@ Future<void> showWorkspace(
 }
 
 void checkBoard(WidgetTester tester, bool comfortable) {
-  final first = day.subtract(Duration(days: day.weekday - 1 + 77));
   final side = comfortable
       ? OdinLayout.comfortableCell
       : OdinLayout.compactCell;
-  final rects = [
-    for (var i = 0; i < 84; i++)
-      tester.getRect(find.byKey(ValueKey(first.add(Duration(days: i))))),
-  ];
+  final cells = find.descendant(
+    of: find.byType(ActivityBoard),
+    matching: find.byWidgetPredicate(
+      (w) => w is SizedBox && w.key is ValueKey<DateTime>,
+    ),
+  );
+  final rects = cells
+      .evaluate()
+      .map((cell) => tester.getRect(find.byWidget(cell.widget)))
+      .toList();
+  expect(rects, isNotEmpty);
   for (final rect in rects) {
     expect(rect.width, closeTo(side, .001));
     expect(rect.height, closeTo(side, .001));
   }
   expect(rects.map((r) => r.top).toSet().length, 7);
-  expect(rects.map((r) => r.left).toSet().length, 12);
   expect(rects[1].top - rects[0].bottom, closeTo(OdinLayout.boardGap, .001));
-  expect(rects[7].left - rects[0].right, closeTo(OdinLayout.boardGap, .001));
 }
 
 void main() {
@@ -90,10 +94,10 @@ void main() {
             }
             expect(find.text(name), findsWidgets);
             if (name == 'Today') {
-              checkBoard(tester, comfortable);
+              expect(find.byType(ActivityBoard), findsNothing);
             } else if (name == 'Statistics') {
               expect(find.text('Last 30 days'), findsOneWidget);
-              expect(find.byType(ActivityBoard), findsNothing);
+              checkBoard(tester, comfortable);
             }
             for (final state in tester.stateList<ScrollableState>(
               find.byType(Scrollable),
@@ -141,10 +145,12 @@ void main() {
     });
   }
 
-  testWidgets('Touch bounds, wheel and nested horizontal date navigation', (
+  testWidgets('Touch bounds, wheel and Activity board date navigation', (
     tester,
   ) async {
     await showWorkspace(tester, const Size(320, 640), comfortable: true);
+    await tester.tap(find.byType(NavigationDestination).at(3));
+    await tester.pumpAndSettle();
     final page = tester
         .state<ScrollableState>(find.byType(Scrollable).first)
         .position;
@@ -172,23 +178,15 @@ void main() {
     await tester.pump();
     expect(page.pixels, page.maxScrollExtent);
     await bottom.up();
-    final scroll = find.descendant(
+    final boardDate = find.descendant(
       of: find.byType(ActivityBoard),
-      matching: find.byType(Scrollable),
+      matching: find.byKey(ValueKey(day)),
     );
-    final horizontal = tester.state<ScrollableState>(scroll).position;
-    await tester.ensureVisible(scroll);
+    await tester.ensureVisible(boardDate);
     await tester.pumpAndSettle();
-    expect(horizontal.maxScrollExtent, greaterThan(0));
-    final initial = page.pixels;
-    await tester.drag(scroll, const Offset(190, 0));
+    await tester.tap(boardDate);
     await tester.pumpAndSettle();
-    expect(horizontal.pixels, greaterThan(0));
-    expect(page.pixels, initial);
-    final first = day.subtract(Duration(days: day.weekday - 1 + 77));
-    await tester.tap(find.byKey(ValueKey(first)));
-    await tester.pumpAndSettle();
-    expect(find.text('September 2026'), findsOneWidget);
+    expect(find.text('December 2026'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

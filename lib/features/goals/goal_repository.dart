@@ -62,9 +62,8 @@ class GoalRepository {
     bool place = false,
     bool requireExisting = false,
   }) async {
-    final current = (await read())
-        .where((item) => item.id == goal.id)
-        .firstOrNull;
+    final goals = await read();
+    final current = goals.where((item) => item.id == goal.id).firstOrNull;
     if (current?.archived == true || (requireExisting && current == null)) {
       return;
     }
@@ -74,12 +73,17 @@ class GoalRepository {
           : goal.update({'achievedAt': current.achievedAt?.toIso8601String()}),
     );
     if (windows == null) return;
-    if (place) {
-      final layout = await placements(windows);
-      if (!layout.any((item) => item.id == goal.id)) {
-        await _savePlacements(windows, [
-          ...layout,
+    if (place && current == null) {
+      for (final platform in [windows, !windows]) {
+        final layout = await placements(platform);
+        final known = {for (final item in layout) item.id};
+        await _savePlacements(platform, [
           WidgetPlacement(id: goal.id, width: PanelWidth.full),
+          ...layout.where((item) => item.id != goal.id),
+          // Older active goals may have been displayed without an explicit placement.
+          for (final other in goals)
+            if (!other.archived && !known.contains(other.id))
+              WidgetPlacement(id: other.id, width: PanelWidth.full),
         ]);
       }
     }
@@ -149,11 +153,22 @@ class GoalRepository {
     changes.value++;
   }
 
-  Future<bool> delete(String id, DateTime now, {required bool archived}) async {
+  Future<bool> delete(
+    String id,
+    DateTime now, {
+    required bool archived,
+    Set<String>? confirmedPins,
+  }) async {
     final deleted = await db.transaction(() async {
       final current = (await read()).where((goal) => goal.id == id).firstOrNull;
       if (current == null || current.archived != archived) return false;
-      if (!current.archived) {
+      if (confirmedPins != null) {
+        final linked = (await _config.pins())
+            .where((pin) => pin.definitionId == id)
+            .map((pin) => pin.id)
+            .toSet();
+        if (!setEquals(linked, confirmedPins)) return false;
+      } else if (!current.archived) {
         final facts = ReviewFacts(
           await TaskRepository(db).read(),
           await TrackerRepository(db).read(),
@@ -295,6 +310,7 @@ class GoalRepository {
         await _store(
           addition.goal,
           windows: windows,
+          place: !addition.goal.archived,
           todayPin: addition.today,
           todayPlacement: addition.placement,
         );

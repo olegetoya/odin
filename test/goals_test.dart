@@ -70,6 +70,57 @@ void main() {
   Future<Statistics> stats(DateTime time) async =>
       Statistics(await workspace.read(), time);
 
+  test(
+    'New goals and pins prepend while edits and archives preserve order',
+    () async {
+      Goal goal(String id) => Goal(
+        id: id,
+        title: id,
+        sourceId: GeneralSource.tasks.id,
+        start: day(0),
+        target: 20,
+        measure: WidgetMeasure.total,
+      );
+      final old = goal('old');
+      await goals.save(old);
+      final first = goal('first');
+      final latest = goal('latest');
+      await goals.create(first, windows: true, todayPin: true);
+      final undo = await goals.create(latest, windows: true, todayPin: true);
+      for (final windows in [false, true]) {
+        expect((await goals.placements(windows)).map((item) => item.id), [
+          'latest',
+          'first',
+          'old',
+        ]);
+      }
+      await goals.save(
+        first.update({'title': 'Edited'}),
+        windows: true,
+        place: true,
+        todayPin: true,
+        requireExisting: true,
+      );
+      expect((await goals.placements(true)).map((item) => item.id), [
+        'latest',
+        'first',
+        'old',
+      ]);
+      final config = AnalyticsConfig(db);
+      expect((await config.pins()).map((pin) => pin.definitionId), [
+        'latest',
+        'first',
+      ]);
+      expect(await undo(), isTrue);
+      await goals.archive(old, await stats(day(3)), day(3));
+      expect((await goals.placements(true)).map((item) => item.id), ['first']);
+      expect(
+        (await goals.read()).where((goal) => goal.archived).single.id,
+        old.id,
+      );
+    },
+  );
+
   test('20 goal templates and the approved eight-kind chart matrix', () async {
     const expected = [
       [true, false, false, false, true, true],
@@ -429,7 +480,7 @@ void main() {
   );
 
   testWidgets(
-    'Goals gallery opens a template editor with no guessed target or dates',
+    'Goals gallery stays available and Customize omits the standard goal menu',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -462,68 +513,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Customize Statistics'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add standard goal'));
+      expect(find.text('Add standard goal'), findsNothing);
+      expect(find.text('Done'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.text('Standard goal templates'), findsOneWidget);
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is Tooltip && w.message == 'Set goal for Completed tasks',
-        ),
-      );
-      await tester.pumpAndSettle();
-      final submit = find.widgetWithText(FilledButton, 'Create');
-      expect(find.text('New goal'), findsOneWidget);
-      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-      expect(find.textContaining('Start · '), findsOneWidget);
-      expect(find.text('What to track'), findsNothing);
-      expect(find.text('Calculate'), findsNothing);
-      expect(find.text('Pin to Today'), findsNothing);
-      expect(find.text('Set end date'), findsOneWidget);
-      expect(find.text('Target condition'), findsNothing);
-      final target = find.widgetWithText(TextField, 'Target');
-      Future<void> tap(Finder finder) async {
-        await tester.ensureVisible(finder);
-        await tester.tap(finder);
-        await tester.pumpAndSettle();
-      }
-
-      Future<void> configure() async {
-        await tap(find.text('No end date'));
-        await tester.ensureVisible(target);
-        await tester.enterText(target, '25');
-        await tester.pumpAndSettle();
-        expect(find.text('Pin to Statistics'), findsNothing);
-        await tap(submit);
-      }
-
-      final config = AnalyticsConfig(db);
-      await configure();
       expect(await goals.read(), isEmpty);
-      await tap(find.text('Cancel'));
-      expect(await goals.read(), isEmpty);
-      expect(await config.pins(), isEmpty);
-      await tap(find.byTooltip('Customize Statistics'));
-      await tap(find.text('Add standard goal'));
-      await tap(
-        find.byWidgetPredicate(
-          (w) => w is Tooltip && w.message == 'Set goal for Completed tasks',
-        ),
-      );
-      await configure();
-      await tap(find.text('Done'));
-      expect((await goals.read()).single.target, 25);
-      expect((await goals.read()).single.sourceId, GeneralSource.tasks.id);
-      final id = (await goals.read()).single.id;
-      expect(await config.pins(), isEmpty);
-      await tap(find.byTooltip('Manage goal'));
-      expect(find.text('Delete'), findsOneWidget);
-      await tap(find.text('Pin to Today'));
-      expect((await config.pins()).single.definitionId, id);
-      await tap(find.byTooltip('Manage goal'));
-      await tap(find.text('Edit goal'));
-      expect(find.text('What to track'), findsOneWidget);
-      await tap(find.widgetWithText(FilledButton, 'Save changes'));
-      expect((await config.pins()).single.definitionId, id);
       expect(tester.takeException(), isNull);
     },
   );
@@ -671,19 +665,23 @@ void main() {
       expect(find.text('Three study hours'), findsOneWidget);
       final reachedCard = card('reached');
       await tap(find.byTooltip('Customize Statistics'));
-      expect(
-        tester
-            .widget<IconButton>(
-              find.byWidgetPredicate(
-                (widget) =>
-                    widget is IconButton &&
-                    widget.tooltip == 'Move Ten study hours earlier',
-              ),
-            )
-            .onPressed,
-        isNull,
-      );
-      await tap(find.byTooltip('Move Three study hours earlier'));
+      Future<void> swapGoals(Finder source, Finder target) async {
+        final handle = find.descendant(
+          of: source,
+          matching: find.byTooltip('Drag to reorder · Arrow keys when focused'),
+        );
+        await tester.ensureVisible(handle);
+        await tester.pumpAndSettle();
+        final drag = await tester.startGesture(tester.getCenter(handle));
+        await drag.moveBy(const Offset(0, 20));
+        await tester.pump();
+        await drag.moveTo(tester.getCenter(target));
+        await tester.pumpAndSettle();
+        await drag.up();
+        await tester.pumpAndSettle();
+      }
+
+      await swapGoals(workingCard, reachedCard);
       expect(
         tester.getTopLeft(reachedCard).dy,
         lessThan(tester.getTopLeft(workingCard).dy),
@@ -697,21 +695,7 @@ void main() {
       await tap(find.text('Hide archived'));
       expect(find.text('Ten study hours'), findsOneWidget);
       await tap(find.byTooltip('Customize Statistics'));
-      final handle = find.descendant(
-        of: workingCard,
-        matching: find.byType(ReorderableDragStartListener),
-      );
-      final drag = await tester.startGesture(tester.getCenter(handle));
-      await drag.moveBy(const Offset(0, 20));
-      await tester.pump();
-      final distance = tester.getSize(reachedCard).height;
-      for (var step = 0; step < 8; step++) {
-        await drag.moveBy(Offset(0, distance / 8));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await tester.pumpAndSettle();
-      await drag.up();
-      await tester.pumpAndSettle();
+      await swapGoals(workingCard, reachedCard);
       expect(
         tester.getTopLeft(reachedCard).dy,
         lessThan(tester.getTopLeft(workingCard).dy),

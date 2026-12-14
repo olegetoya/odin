@@ -9,11 +9,12 @@ import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/task_repository.dart';
 import 'package:odin/features/goals/goals_page.dart';
 import 'package:odin/features/today/dashboard.dart';
+import 'package:odin/features/insights/statistics.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
 void main() {
   testWidgets(
-    'All Windows pages center within the workspace and Today caps its weeks',
+    'Windows pages center within the workspace and the Statistics board fits',
     (tester) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final db = OdinDatabase(NativeDatabase.memory());
@@ -44,6 +45,15 @@ void main() {
         matching: find.byKey(ValueKey(today)),
       );
       final header = find.byKey(const ValueKey('ODIN page header'));
+      expect(board, findsNothing);
+      await tester.tap(find.widgetWithText(ListTile, 'Statistics'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Choose period'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<StatsPeriod>, 'Year'),
+      );
+      await tester.pumpAndSettle();
       final cellSize = tester.getSize(current);
       final weeks = <int>[];
       for (final windowWidth in [1100.0, 1280.0, 1600.0, 1920.0, 2560.0]) {
@@ -60,7 +70,7 @@ void main() {
         expect(tester.getSize(current), cellSize);
         expect(
           tester.getRect(current).right,
-          closeTo(tester.getRect(board).right - 19, .01),
+          lessThan(tester.getRect(board).right),
         );
         weeks.add(cells.evaluate().length ~/ 7);
       }

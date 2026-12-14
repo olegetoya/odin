@@ -1,29 +1,36 @@
+import '../../app/adaptive_card_layout.dart';
+import '../../app/layout_card_actions.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
 import '../../app/entity_dialogs.dart';
 import '../../app/layout.dart';
 import '../../app/page_controls.dart';
-import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
 import '../../app/sticky_disclosure.dart';
 import '../../core/day.dart';
 import '../insights/analytics_config.dart';
-import '../insights/analytics_widget_editor.dart' show AnalyticsDialog;
 import '../insights/analytics_widget.dart';
 import '../insights/statistics.dart';
 import '../insights/widget_gallery.dart';
-import '../today/dashboard_layout.dart';
 import 'goal.dart';
 import 'goal_card.dart';
 import 'goal_editor.dart';
 import 'goal_repository.dart';
 
 class GoalsSection extends StatefulWidget {
-  const GoalsSection(this.repository, this.stats, this.now, {super.key});
+  const GoalsSection(
+    this.repository,
+    this.stats,
+    this.now, {
+    this.onCustomize,
+    super.key,
+  });
   final GoalRepository repository;
   final Statistics stats;
   final DateTime now;
+  final VoidCallback? onCustomize;
 
   @override
   State<GoalsSection> createState() => GoalsSectionState();
@@ -38,10 +45,19 @@ class GoalsSectionState extends State<GoalsSection> {
   AnalyticsConfig get config => AnalyticsConfig(repository.db);
   List<WidgetPlacement> placements = [];
   List<WidgetPlacement>? draft;
-  final additions = <GoalEdit>[];
   bool busy = false;
+  bool ready = false;
+  final pending = <String, ({Goal goal, Set<String> pins, bool? keep})>{};
+  final reset =
+      LayoutDraft<
+        ({
+          List<WidgetPlacement> order,
+          Map<String, ({Goal goal, Set<String> pins, bool? keep})> pending,
+        })
+      >();
   bool showArchived = false;
   bool showMore = false;
+  final activeLayout = GlobalKey();
   late Future<void> loading;
 
   @override
@@ -62,6 +78,7 @@ class GoalsSectionState extends State<GoalsSection> {
   void _refresh() {
     if (mounted) {
       setState(() {
+        ready = false;
         loading = _load();
       });
     }
@@ -75,9 +92,18 @@ class GoalsSectionState extends State<GoalsSection> {
     ).wait;
     if (!mounted) return;
     setState(() {
+      if (draft case final pending?) {
+        final added = layout.where(
+          (item) =>
+              !goals.any((goal) => goal.id == item.id) &&
+              !pending.any((previous) => previous.id == item.id),
+        );
+        draft = [...added, ...pending];
+      }
       goals = definitions;
       pins = savedPins;
       placements = _layout(definitions, layout);
+      ready = true;
     });
   }
 
@@ -93,9 +119,8 @@ class GoalsSectionState extends State<GoalsSection> {
         WidgetPlacement(id: goal.id, width: PanelWidth.full),
   ];
 
-  List<WidgetPlacement> get current => draft == null
-      ? placements
-      : _layout([...goals, ...additions.map((edit) => edit.goal)], draft!);
+  List<WidgetPlacement> get current =>
+      draft == null ? placements : _layout(goals, draft!);
 
   Future<void> _run(Future<void> Function() work) async {
     if (busy) return;
@@ -118,7 +143,6 @@ class GoalsSectionState extends State<GoalsSection> {
     Goal? existing,
     WidgetSource? source,
     WidgetMeasure? measure,
-    bool staged = false,
   }) async {
     CreationUndo? undo;
     final pin = existing == null
@@ -132,7 +156,7 @@ class GoalsSectionState extends State<GoalsSection> {
       source: source,
       measure: measure,
       todayPin: pin,
-      persist: existing != null || staged
+      persist: existing != null
           ? null
           : (edit) async => undo = await repository.create(
               edit.goal.reconcile(stats, widget.now),
@@ -156,7 +180,6 @@ class GoalsSectionState extends State<GoalsSection> {
       });
       return null;
     }
-    if (staged && draft != null) setState(() => additions.add(result));
     return undo;
   }
 
@@ -213,62 +236,6 @@ class GoalsSectionState extends State<GoalsSection> {
     open: () => _edit(source: source, measure: template.measure),
   );
 
-  static const _generalSources = [
-    GeneralSource.tasks,
-    GeneralSource.taskRate,
-    GeneralSource.perfect,
-  ];
-
-  Future<void> standardGoals() async {
-    final template =
-        await showDialog<({WidgetSource source, WidgetMeasure measure})>(
-          context: context,
-          builder: (context) => AnalyticsDialog(
-            title: 'Standard goal templates',
-            width: 460,
-            content: Column(
-              children: _generalTemplates((source, measure) {
-                Navigator.pop(context, (source: source, measure: measure));
-              }),
-            ),
-            actions: const [],
-          ),
-        );
-    if (!mounted || template == null || draft == null) return;
-    await _edit(
-      source: template.source,
-      measure: template.measure,
-      staged: true,
-    );
-  }
-
-  List<Widget> _generalTemplates(
-    void Function(WidgetSource, WidgetMeasure) choose,
-  ) => [
-    for (final general in _generalSources)
-      for (final template in goalTemplates(WidgetSource.general(general)))
-        GalleryEntryRow(
-          (
-            name: template.label,
-            description: WidgetSource.general(general).unit(template.measure),
-            icon: Icons.adjust,
-            value: null,
-            added: false,
-            presetKey: null,
-            toggle: () async {
-              choose(WidgetSource.general(general), template.measure);
-              return null;
-            },
-            open: () async {
-              choose(WidgetSource.general(general), template.measure);
-              return null;
-            },
-          ),
-          goalTemplate: true,
-          run: (action) => action(),
-        ),
-  ];
-
   GalleryTemplates _templates() => (
     active: [
       for (final tracker in stats.facts.trackers.trackers)
@@ -292,7 +259,6 @@ class GoalsSectionState extends State<GoalsSection> {
   );
   Widget _menu(Goal goal) {
     final status = goal.evaluate(stats).status;
-    final used = goal.wasUsed(stats);
     final pinned = pins.any(
       (pin) => pin.definitionId == goal.id && pin.onPlatform(windows),
     );
@@ -307,10 +273,14 @@ class GoalsSectionState extends State<GoalsSection> {
         ),
         if (status == GoalStatus.expired)
           const PopupMenuItem(value: 'extend', child: Text('Extend deadline')),
-        if (used)
-          const PopupMenuItem(value: 'archive', child: Text('Archive'))
-        else
-          const PopupMenuItem(value: 'delete', child: Text('Delete')),
+        const PopupMenuItem(value: 'archive', child: Text('Archive')),
+        PopupMenuItem(
+          value: 'delete',
+          child: Text(
+            'Delete',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
       ],
       onSelected: (action) async {
         switch (action) {
@@ -329,49 +299,76 @@ class GoalsSectionState extends State<GoalsSection> {
           case 'delete':
             await _delete(goal);
           case 'archive':
-            final keep = pins.any((pin) => pin.definitionId == goal.id)
-                ? await choosePinnedCardFate(
-                    context,
-                    entity: 'goal',
-                    action: 'Archive',
-                  )
-                : true;
-            if (mounted && keep != null) {
-              await _run(
-                () => repository.archive(
-                  goal,
-                  stats,
-                  widget.now,
-                  keepToday: keep,
-                ),
-              );
-            }
+            await _archive(goal);
         }
       },
     );
   }
 
-  Future<void> _delete(Goal goal) async {
-    final pinned = pins.any((pin) => pin.definitionId == goal.id);
+  Set<String> _linked(List<ChartPin> placements, Goal goal) => placements
+      .where((pin) => pin.definitionId == goal.id)
+      .map((pin) => pin.id)
+      .toSet();
+
+  Future<void> _archive(Goal goal, {bool defer = false}) async {
+    final session = draft;
+    final linked = _linked(await config.pins(), goal);
+    if (!mounted || session != draft) return;
+    final keep = linked.isNotEmpty
+        ? await choosePinnedCardFate(context, entity: 'goal', action: 'Archive')
+        : true;
+    if (!mounted || keep == null || session != draft) return;
+    if (defer) {
+      setState(() => pending[goal.id] = (goal: goal, pins: linked, keep: keep));
+    } else {
+      await _run(
+        () => repository.db.transaction(() async {
+          await _checkPins(goal, linked);
+          await repository.archive(goal, stats, widget.now, keepToday: keep);
+        }),
+      );
+    }
+  }
+
+  Future<void> _checkPins(Goal goal, Set<String> expected) async {
+    final linked = _linked(await config.pins(), goal);
+    if (!linked.containsAll(expected) || !expected.containsAll(linked)) {
+      throw StateError('Pinned cards changed. Confirm the goal action again.');
+    }
+  }
+
+  Future<void> _delete(Goal goal, {bool defer = false}) async {
+    final session = draft;
+    final linked = _linked(await config.pins(), goal);
+    if (!mounted || session != draft) return;
     final confirmed = await confirmEntityDeletion(
       context,
       entity: 'goal',
       permanent: goal.archived,
-      consequences: pinned
+      consequences: linked.isNotEmpty
           ? 'This goal is pinned to Today. Deleting it will also remove its pinned card.'
           : null,
     );
-    if (!mounted || !confirmed) return;
-    await _run(() async {
-      if (!await repository.delete(
-        goal.id,
-        widget.now,
-        archived: goal.archived,
-      )) {
-        throw StateError('The goal changed before deletion.');
-      }
-    });
+    if (!mounted || !confirmed || session != draft) return;
+    if (defer) {
+      setState(() => pending[goal.id] = (goal: goal, pins: linked, keep: null));
+    } else {
+      await _run(() => _deleteConfirmed(goal, linked));
+    }
   }
+
+  Future<void> _deleteConfirmed(Goal goal, Set<String> linked) async {
+    if (!await repository.delete(
+      goal.id,
+      widget.now,
+      archived: goal.archived,
+      confirmedPins: linked,
+    )) {
+      throw StateError('The goal changed before deletion.');
+    }
+  }
+
+  bool get hasPendingActions => pending.isNotEmpty;
 
   Future<void> prepareCustomize() => loading;
 
@@ -379,23 +376,55 @@ class GoalsSectionState extends State<GoalsSection> {
 
   Future<void> saveLayout() async {
     if (draft == null) return;
-    await repository.savePlacements(
-      windows,
-      current,
-      additions: [...additions],
-    );
+    await repository.db.transaction(() async {
+      final currentGoals = await repository.read();
+      for (final item in pending.values) {
+        if (item.keep case final keep?) {
+          if (!currentGoals.any(
+            (goal) => goal.id == item.goal.id && !goal.archived,
+          )) {
+            throw StateError('The goal changed before archiving.');
+          }
+          await _checkPins(item.goal, item.pins);
+          await repository.archive(
+            item.goal,
+            stats,
+            widget.now,
+            keepToday: keep,
+          );
+        } else {
+          await _deleteConfirmed(item.goal, item.pins);
+        }
+      }
+      await repository.savePlacements(
+        windows,
+        current.where((item) => !pending.containsKey(item.id)).toList(),
+      );
+    });
   }
 
   void cancelLayout() => setState(() {
     draft = null;
-    additions.clear();
+    pending.clear();
+    reset.clear();
   });
 
-  void _move(int from, int to) => setState(() {
-    final next = [...current];
-    next.insert(to, next.removeAt(from));
-    draft = next;
+  void resetLayout() => setState(() {
+    reset.reset((order: [...draft!], pending: {...pending}));
+    draft = _layout(goals, []);
+    pending.clear();
   });
+
+  void undoReset() {
+    final snapshot = reset.undoReset();
+    if (snapshot == null) return;
+    setState(() {
+      draft = snapshot.order;
+      pending
+        ..clear()
+        ..addAll(snapshot.pending);
+    });
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<void>(
@@ -408,7 +437,7 @@ class GoalsSectionState extends State<GoalsSection> {
         );
       }
       final active = {
-        for (final goal in [...goals, ...additions.map((edit) => edit.goal)])
+        for (final goal in goals)
           if (!goal.archived) goal.id: goal,
       };
       final archived = goals
@@ -417,30 +446,49 @@ class GoalsSectionState extends State<GoalsSection> {
           .reversed
           .toList();
       final layout = current
-          .where((item) => active.containsKey(item.id))
+          .where(
+            (item) =>
+                active.containsKey(item.id) && !pending.containsKey(item.id),
+          )
           .toList();
       final cards = [
-        for (final (index, placement) in layout.indexed)
+        for (final placement in layout)
           if (active[placement.id] case final goal?)
-            GoalCard(
-              goal,
-              stats,
-              key: ValueKey(goal.id),
-              actions: draft == null
-                  ? _menu(goal)
-                  : ListOrderActions(
-                      title: goal.evaluate(stats).title,
-                      index: index,
-                      length: layout.length,
-                      onMove: busy ? null : (to) => _move(index, to),
-                    ),
+            LayoutCard(
+              id: (kind: CardKind.goal, value: goal.id),
+              title: goal.evaluate(stats).title,
+              child: GoalCard(
+                goal,
+                stats,
+                actions: _menu(goal),
+                key: ValueKey(goal.id),
+              ),
+              action: layoutManagement((action) {
+                switch (action) {
+                  case LayoutEntityAction.archive:
+                    _archive(goal, defer: true);
+                  case LayoutEntityAction.delete:
+                    _delete(goal, defer: true);
+                }
+              }),
             ),
       ];
-      if (cards.isEmpty && archived.isEmpty) return const SizedBox.shrink();
-      Widget activeList(Iterable<Widget> items) => Column(
-        spacing: OdinLayout.gap,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: items.toList(),
+      if (cards.isEmpty && archived.isEmpty && draft == null) {
+        return const SizedBox.shrink();
+      }
+      Widget activeList(Iterable<LayoutCard> items) => AdaptiveCardLayout(
+        items.toList(),
+        key: activeLayout,
+        editing: draft != null,
+        enabled: !busy,
+        enter: ready ? widget.onCustomize : null,
+        reorder: (ids) => setState(() {
+          final byId = {for (final item in current) item.id: item};
+          draft = [
+            for (final id in ids) byId[id.value]!,
+            for (final id in pending.keys) ?byId[id],
+          ];
+        }),
       );
       void toggleMore() => setState(() => showMore = !showMore);
       return Padding(
@@ -450,42 +498,22 @@ class GoalsSectionState extends State<GoalsSection> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('Goals', style: Theme.of(context).textTheme.titleLarge),
-            if (draft == null) ...[
-              if (showMore && cards.length > 3)
-                StickyDisclosure(
-                  body: activeList(cards),
-                  collapse: toggleMore,
-                  footer: (collapse) =>
-                      DisclosureButton('Show less', true, collapse),
-                )
-              else ...[
-                ...cards.take(3),
-                if (cards.length > 3)
-                  DisclosureButton(
-                    'Show more (${cards.length - 3})',
-                    false,
-                    toggleMore,
-                  ),
-              ],
-            ] else
-              ReorderableListView(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                buildDefaultDragHandles: false,
-                onReorderItem: (from, to) {
-                  if (!busy) _move(from, to);
-                },
-                children: [
-                  for (final (index, card) in cards.indexed)
-                    Padding(
-                      key: card.key,
-                      padding: EdgeInsets.only(
-                        bottom: index + 1 == cards.length ? 0 : OdinLayout.gap,
-                      ),
-                      child: card,
-                    ),
-                ],
-              ),
+            if (draft == null && showMore && cards.length > 3)
+              StickyDisclosure(
+                body: activeList(cards),
+                collapse: toggleMore,
+                footer: (collapse) =>
+                    DisclosureButton('Show less', true, collapse),
+              )
+            else ...[
+              activeList(draft == null ? cards.take(3) : cards),
+              if (draft == null && cards.length > 3)
+                DisclosureButton(
+                  'Show more (${cards.length - 3})',
+                  false,
+                  toggleMore,
+                ),
+            ],
             if (archived.isNotEmpty)
               ArchiveDisclosure(
                 showArchived,

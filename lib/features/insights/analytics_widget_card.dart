@@ -70,7 +70,8 @@ class AnalyticsWidgetCard extends StatelessWidget {
     final title = definition.displayTitle(source);
     final view = definition.view;
     if (source == null ||
-        !source.views.contains(view) ||
+        (!source.views.contains(view) &&
+            !(view == WidgetView.board && source.supportsActivityBoard)) ||
         (!source.measures(view).contains(definition.measure) &&
             !(view == WidgetView.metric &&
                 definition.measure == WidgetMeasure.count))) {
@@ -78,6 +79,15 @@ class AnalyticsWidgetCard extends StatelessWidget {
         title,
         const Text('This source or visualization is unavailable.'),
         borderColor: previewOutline ?? context.odin.border,
+        titleAction: actions,
+      );
+    }
+    if (view == WidgetView.board && definition.id == 'standard:board') {
+      return WidgetHeatmap(
+        stats,
+        source,
+        range,
+        openDay: source.tracker == null ? openDay : openTrackerDay ?? openDay,
         titleAction: actions,
       );
     }
@@ -116,8 +126,7 @@ class AnalyticsWidgetCard extends StatelessWidget {
                     ? source.value(stats, range, definition.measure)
                     : value,
               ),
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(color: Theme.of(context).colorScheme.primary),
+              style: metricValueStyle(context),
             ),
           if (definition.metricComparison && !definition.measure.streak)
             _comparison(
@@ -127,6 +136,10 @@ class AnalyticsWidgetCard extends StatelessWidget {
               definition.measure,
               compact: true,
             ),
+          Text(
+            spanLabel(context, range),
+            style: TextStyle(color: context.odin.secondary),
+          ),
         ],
       ),
       WidgetView.line || WidgetView.bar => DataChart(
@@ -212,7 +225,13 @@ class AnalyticsWidgetCard extends StatelessWidget {
     return Panel(
       title,
       body,
-      detail: definition.measure == WidgetMeasure.currentStreak
+      titleStyle: view == WidgetView.metric ? metricTitleStyle(context) : null,
+      headerGap: 6,
+      detail:
+          view == WidgetView.metric &&
+              definition.measure != WidgetMeasure.currentStreak
+          ? null
+          : definition.measure == WidgetMeasure.currentStreak
           ? range.end.isBefore(stats.today)
                 ? 'Streak as of ${spanLabel(context, (start: range.end, end: range.end))}'
                 : 'Current streak'
@@ -236,7 +255,6 @@ class AnalyticsWidgetCard extends StatelessWidget {
             )
           : actions,
       trailingTitleAction: true,
-      headerGap: 8,
     );
   }
 }
@@ -277,7 +295,6 @@ Widget _distribution(
   spacing: 8,
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
-    Text('${data.numbers.length} recorded values'),
     histogram(
       data.numbers.map((entry) => entry.value).toList(),
       unit,
@@ -285,6 +302,7 @@ Widget _distribution(
       rating: rating,
       selectionScope: selectionScope,
     ),
+    Text('${data.numbers.length} recorded values'),
   ],
 );
 

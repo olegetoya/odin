@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/persistence/database.dart';
 import '../../core/record_id.dart';
-import '../today/dashboard_layout.dart';
+import '../../app/adaptive_card_layout.dart';
 import 'analytics_widget.dart';
 import 'charts.dart';
 import 'statistics.dart';
@@ -78,13 +78,14 @@ class ChartPin {
   final String? unavailableChart, definitionId, platform;
 
   ChartPin copyWith({
+    String? id,
     PanelWidth? width,
     StatsPeriod? period,
     DateSpan? range,
     String? definitionId,
     String? platform,
   }) => ChartPin(
-    id: id,
+    id: id ?? this.id,
     period: period ?? this.period,
     chart: chart,
     trackerId: trackerId,
@@ -337,23 +338,101 @@ class AnalyticsConfig {
     [key, jsonEncode(values)],
   );
 
-  static List<AnalyticsTile> overviewDefaults() => [
+  static PanelWidth standardWidth(AnalyticsPanel panel, bool windows) =>
+      switch (panel) {
+        AnalyticsPanel.completion || AnalyticsPanel.adherence =>
+          windows ? PanelWidth.wide : PanelWidth.single,
+        AnalyticsPanel.reports => PanelWidth.single,
+        _ => PanelWidth.full,
+      };
+
+  static List<AnalyticsTile> overviewDefaults({bool windows = false}) => [
     for (final panel in [
       AnalyticsPanel.completion,
       AnalyticsPanel.adherence,
-      AnalyticsPanel.perfect,
-      AnalyticsPanel.completedTrend,
+      AnalyticsPanel.board,
       AnalyticsPanel.performance,
     ])
-      (panel: panel, width: PanelWidth.single),
+      (panel: panel, width: standardWidth(panel, windows)),
   ];
+
+  static bool _previousDefault(List<AnalyticsTile> tiles) =>
+      tiles.map((tile) => tile.panel).toList().join(',') ==
+      [
+        AnalyticsPanel.completion,
+        AnalyticsPanel.adherence,
+        AnalyticsPanel.completedTrend,
+        AnalyticsPanel.performance,
+      ].join(',');
+
+  static bool _legacyDefault(List<AnalyticsTile> tiles) {
+    final legacy = defaults();
+    return tiles.length == legacy.length &&
+        tiles.indexed.every((entry) => entry.$2 == legacy[entry.$1]);
+  }
+
+  static List<AnalyticsTile> _currentOverview(
+    List<Object?> raw, {
+    bool legacy = false,
+    required bool windows,
+  }) {
+    final stored = _tiles(raw);
+    final tiles = activeOverview(stored);
+    final oldDefaults = [
+      AnalyticsPanel.completion,
+      AnalyticsPanel.adherence,
+      AnalyticsPanel.perfect,
+      AnalyticsPanel.board,
+      AnalyticsPanel.performance,
+    ];
+    final knownDefault =
+        stored.length == oldDefaults.length &&
+        stored.indexed.every(
+          (entry) => entry.$2.panel == oldDefaults[entry.$1],
+        );
+    return knownDefault ||
+            _previousDefault(tiles) ||
+            (legacy && _legacyDefault(stored))
+        ? overviewDefaults(windows: windows)
+        : tiles;
+  }
+
+  static List<String> orderedIds(
+    List<AnalyticsTile> panels,
+    List<WidgetPlacement> widgets,
+    List<String> savedOrder,
+  ) {
+    final remaining = {
+      for (final panel in panels) 'panel:${panel.panel.name}',
+      for (final widget in widgets) 'widget:${widget.id}',
+    };
+    return [
+      for (final id in savedOrder)
+        if (remaining.remove(id)) id,
+      ...remaining,
+    ];
+  }
+
+  static void insertNewWidget(
+    List<String> order,
+    String id,
+    List<AnalyticsTile> visiblePanels,
+  ) {
+    final panels = {
+      for (final tile in visiblePanels)
+        if (overviewDefaults().any((standard) => standard.panel == tile.panel))
+          'panel:${tile.panel.name}',
+    };
+    final key = 'widget:$id';
+    order.remove(key);
+    order.insert(order.lastIndexWhere(panels.contains) + 1, key);
+  }
 
   static const generalPanels = [
     AnalyticsPanel.completion,
     AnalyticsPanel.completedTrend,
     AnalyticsPanel.adherence,
     AnalyticsPanel.performance,
-    AnalyticsPanel.perfect,
     AnalyticsPanel.board,
     AnalyticsPanel.reports,
   ];
@@ -361,7 +440,6 @@ class AnalyticsConfig {
   static const _summaryPanels = [
     AnalyticsPanel.completion,
     AnalyticsPanel.adherence,
-    AnalyticsPanel.perfect,
   ];
 
   static Iterable<AnalyticsPanel> _activePanels(
@@ -397,28 +475,58 @@ class AnalyticsConfig {
     return raw == null ? defaults() : _tiles(raw);
   }
 
-  String _overviewKey(bool windows) =>
+  String overviewKey(bool windows) =>
       windows ? 'overview.windows.v1' : 'overview.android.v1';
 
   Future<({List<AnalyticsTile> tiles, bool legacy})> overview(
     bool windows,
   ) async {
-    final current = await _read(_overviewKey(windows));
+    final current = await _read(overviewKey(windows));
     if (current != null) {
-      return (tiles: activeOverview(_tiles(current)), legacy: false);
+      return (
+        tiles: _currentOverview(current, windows: windows),
+        legacy: false,
+      );
     }
     final old = await _read('layout');
     return old == null
-        ? (tiles: overviewDefaults(), legacy: false)
-        : (tiles: activeOverview(_tiles(old)), legacy: true);
+        ? (tiles: overviewDefaults(windows: windows), legacy: false)
+        : (
+            tiles: _currentOverview(old, legacy: true, windows: windows),
+            legacy: true,
+          );
   }
 
   Future<bool> hasLegacyOverview() async => await _read('layout') != null;
 
-  String _orderKey(bool windows) => 'overview.order.${platformName(windows)}';
+  String todayOrderKey(bool windows) => 'today.order.${platformName(windows)}';
+
+  Future<List<String>> todayOrder(bool windows) async =>
+      (await _read(todayOrderKey(windows)) ?? []).whereType<String>().toList();
+
+  Future<void> saveTodayOrder(bool windows, List<String> order) =>
+      _save(todayOrderKey(windows), order);
+
+  String overviewOrderKey(bool windows) =>
+      'overview.order.${platformName(windows)}';
 
   Future<List<String>> overviewOrder(bool windows) async {
-    final raw = (await _read(_orderKey(windows)) ?? []).whereType<String>();
+    var raw = (await _read(overviewOrderKey(windows)) ?? [])
+        .whereType<String>();
+    const previousChart = {'panel:completedTrend', 'panel:trend'};
+    if (raw.any(previousChart.contains)) {
+      final current = await _read(overviewKey(windows));
+      final stored = current ?? await _read('layout');
+      if (stored != null) {
+        final tiles = _tiles(stored);
+        if (_previousDefault(activeOverview(tiles)) ||
+            (current == null && _legacyDefault(tiles))) {
+          raw = raw.map(
+            (id) => previousChart.contains(id) ? 'panel:board' : id,
+          );
+        }
+      }
+    }
     final labels = {
       for (final panel in AnalyticsPanel.values) 'panel:${panel.name}': panel,
     };
@@ -437,27 +545,27 @@ class AnalyticsConfig {
   }
 
   Future<void> saveOverviewOrder(bool windows, List<String> order) =>
-      _save(_orderKey(windows), order);
+      _save(overviewOrderKey(windows), order);
 
   Future<void> saveOverview(bool windows, List<AnalyticsTile> layout) =>
-      _save(_overviewKey(windows), [
+      _save(overviewKey(windows), [
         for (final tile in layout)
           {'panel': tile.panel.name, 'width': tile.width.name},
       ]);
 
-  String _hiddenPanelKey(bool windows) =>
+  String hiddenPanelKey(bool windows) =>
       'overview.hidden.${platformName(windows)}';
 
   Future<List<AnalyticsTile>> hiddenPanels(bool windows) async =>
-      activeOverview(_tiles(await _read(_hiddenPanelKey(windows)) ?? []));
+      activeOverview(_tiles(await _read(hiddenPanelKey(windows)) ?? []));
 
   Future<void> saveHiddenPanels(bool windows, List<AnalyticsTile> layout) =>
-      _save(_hiddenPanelKey(windows), [
+      _save(hiddenPanelKey(windows), [
         for (final tile in layout)
           {'panel': tile.panel.name, 'width': tile.width.name},
       ]);
 
-  List<AnalyticsTile> _tiles(List<Object?> raw) {
+  static List<AnalyticsTile> _tiles(List<Object?> raw) {
     final seen = <AnalyticsPanel>{};
     return [
       for (final item in raw.whereType<Map>())
@@ -528,17 +636,17 @@ class AnalyticsConfig {
     ]);
   }
 
-  String _placementsKey(bool windows) =>
+  String placementsKey(bool windows) =>
       'widget.placements.${platformName(windows)}';
 
   Future<List<WidgetPlacement>> placements(bool windows) async => [
-    for (final item in await _read(_placementsKey(windows)) ?? [])
+    for (final item in await _read(placementsKey(windows)) ?? [])
       if (WidgetPlacement.parse(item) case final WidgetPlacement placement)
         placement,
   ];
 
   Future<void> savePlacements(bool windows, List<WidgetPlacement> placements) =>
-      _save(_placementsKey(windows), [
+      _save(placementsKey(windows), [
         for (final placement in placements) placement.toJson(),
       ]);
 
@@ -574,8 +682,14 @@ class AnalyticsConfig {
     bool windows,
     Set<String> ids, {
     bool removeToday = false,
+    bool deleteSource = false,
   }) async {
-    final result = await _removeWidgets(windows, ids, removeToday: removeToday);
+    final result = await _removeWidgets(
+      windows,
+      ids,
+      removeToday: removeToday,
+      deleteSource: deleteSource,
+    );
     if (result?.removedPins.isNotEmpty == true) notifyPinsChanged();
     return result;
   }
@@ -584,6 +698,7 @@ class AnalyticsConfig {
     bool windows,
     Set<String> ids, {
     required bool removeToday,
+    required bool deleteSource,
   }) => db.transaction(() async {
     final before = {
       for (final platform in [windows, !windows])
@@ -613,7 +728,7 @@ class AnalyticsConfig {
               definition.linkedGoal == null &&
               removed.contains(definition.id) &&
               !pinned.contains(definition.id) &&
-              !live.contains(definition.id),
+              (deleteSource || !live.contains(definition.id)),
         )
         .toList();
     final orphanIds = orphaned.map((definition) => definition.id).toSet();
@@ -728,10 +843,18 @@ class AnalyticsConfig {
       if (placeOnWindows != null) {
         final current = await placements(placeOnWindows);
         if (!current.any((placement) => placement.id == definition.id)) {
+          final visible = (await overview(placeOnWindows)).tiles;
+          final order = orderedIds(
+            [...visible, ...await hiddenPanels(placeOnWindows)],
+            current,
+            await overviewOrder(placeOnWindows),
+          );
+          insertNewWidget(order, definition.id, visible);
           await savePlacements(placeOnWindows, [
-            ...current,
             WidgetPlacement.forDefinition(definition),
+            ...current,
           ]);
+          await saveOverviewOrder(placeOnWindows, order);
         }
       }
       if (updatePlacement != null && placementOnWindows != null) {
@@ -753,6 +876,7 @@ class AnalyticsConfig {
         await removeTodayPins(
           unpinOnWindows,
           (item) => item.definitionId == definition.id,
+          retainDefinitions: true,
         );
       }
     });
@@ -779,6 +903,7 @@ class AnalyticsConfig {
         await removeTodayPins(
           windows,
           (pin) => pin.definitionId == definition.id,
+          retainDefinitions: true,
         );
       }
     });
@@ -795,7 +920,7 @@ class AnalyticsConfig {
               (item.platform == null || item.platform == pin.platform)),
     );
     if (index < 0) {
-      current.add(pin);
+      current.insert(0, pin);
     } else {
       current[index] = pin;
     }
@@ -803,32 +928,43 @@ class AnalyticsConfig {
   }
 
   Future<void> unpinWidget(String id, bool windows) async {
-    await removeTodayPins(windows, (pin) => pin.definitionId == id);
+    await removeTodayPins(
+      windows,
+      (pin) => pin.definitionId == id,
+      retainDefinitions: true,
+    );
     notifyPinsChanged();
   }
 
   Future<void> unpinCard(String pinId, bool windows) async {
-    await removeTodayPins(windows, (pin) => pin.id == pinId);
+    await removeTodayPins(
+      windows,
+      (pin) => pin.id == pinId,
+      retainDefinitions: true,
+    );
     notifyPinsChanged();
   }
 
-  Future<void> removeTodayPins(bool windows, bool Function(ChartPin) matches) =>
-      db.transaction(() async {
-        final removed = <String>{};
-        final remaining = <ChartPin>[];
-        for (final pin in await pins()) {
-          if (!pin.onPlatform(windows) || !matches(pin)) {
-            remaining.add(pin);
-            continue;
-          }
-          if (pin.definitionId case final id?) removed.add(id);
-          if (pin.platform == null) {
-            remaining.add(pin.copyWith(platform: platformName(!windows)));
-          }
-        }
-        await savePins(remaining);
-        await deleteOrphanedWidgets(removed);
-      });
+  Future<void> removeTodayPins(
+    bool windows,
+    bool Function(ChartPin) matches, {
+    bool retainDefinitions = false,
+  }) => db.transaction(() async {
+    final removed = <String>{};
+    final remaining = <ChartPin>[];
+    for (final pin in await pins()) {
+      if (!pin.onPlatform(windows) || !matches(pin)) {
+        remaining.add(pin);
+        continue;
+      }
+      if (pin.definitionId case final id?) removed.add(id);
+      if (pin.platform == null) {
+        remaining.add(pin.copyWith(platform: platformName(!windows)));
+      }
+    }
+    await savePins(remaining);
+    if (!retainDefinitions) await deleteOrphanedWidgets(removed);
+  });
 
   Future<void> deleteOrphanedWidgets(Set<String> candidates) async {
     if (candidates.isEmpty) return;
@@ -875,6 +1011,6 @@ class AnalyticsConfig {
   Future<void> savePins(List<ChartPin> pins) =>
       _save('pins', pins.map((pin) => pin.toJson()).toList());
   Future<void> addPin(ChartPin pin) => db.transaction(() async {
-    await savePins([...(await pins()), pin]);
+    await savePins([pin, ...await pins()]);
   });
 }

@@ -345,9 +345,14 @@ void main() {
     await tester.tap(nav.at(2));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    final datePicker = find.byTooltip('Go to date');
+    final pickerPosition = tester.getCenter(datePicker);
+    expect(find.byTooltip('Next day').hitTestable(), findsNothing);
     await tester.tap(find.byTooltip('Previous day'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getCenter(datePicker), pickerPosition);
+    expect(find.byTooltip('Next day').hitTestable(), findsOneWidget);
     expect(find.byType(TrackerRow), findsNWidgets(TrackerKind.values.length));
     final pastTime = tester.widget<TrackerTimeControl>(
       find.byType(TrackerTimeControl).first,
@@ -443,16 +448,7 @@ void main() {
     await tester.tap(nav.at(2));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('20.12.2026'), findsOneWidget);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.byWidgetPredicate(
-              (widget) => widget is IconButton && widget.tooltip == 'Next day',
-            ),
-          )
-          .onPressed,
-      isNull,
-    );
+    expect(find.byTooltip('Next day').hitTestable(), findsNothing);
     expect((await trackers.read()).durationSessions[duration.id], isNotNull);
     expect(tester.takeException(), isNull);
   });

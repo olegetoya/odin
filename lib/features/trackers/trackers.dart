@@ -1,3 +1,6 @@
+import '../../app/adaptive_card_layout.dart';
+import '../../app/layout_card_actions.dart';
+
 import 'dart:math' as math;
 
 import 'package:intl/intl.dart';
@@ -10,10 +13,8 @@ import '../../core/day.dart';
 import '../../app/page_controls.dart';
 import '../../app/entity_dialogs.dart';
 import '../../app/obsidian.dart';
-import '../../app/reorder_handle.dart';
 import '../../app/undo.dart';
 import 'tracker.dart';
-import 'tracker_card.dart';
 import 'tracker_editor.dart';
 import 'tracker_icon_picker.dart';
 import 'tracker_repository.dart';
@@ -45,6 +46,12 @@ class _TrackersPageState extends State<TrackersPage> {
   bool showArchived = false;
   List<String>? draft;
   bool saving = false;
+  final pending = <String, (Tracker, List<String>?)>{};
+  final reset =
+      LayoutDraft<
+        ({List<String> order, Map<String, (Tracker, List<String>?)> pending})
+      >();
+
   TrackerRepository get repository => widget.repository;
 
   DateTime? _localSelection;
@@ -82,18 +89,73 @@ class _TrackersPageState extends State<TrackersPage> {
     await runChange(context, () => repository.create(draft));
   }
 
-  void _cancel() => setState(() => draft = null);
-
-  void _move(int from, int to) => setState(() {
-    draft!.insert(to, draft!.removeAt(from));
+  void _cancel() => setState(() {
+    draft = null;
+    pending.clear();
+    reset.clear();
   });
+
+  void _begin() => setState(
+    () => draft = [
+      for (final tracker in widget.data.trackers)
+        if (tracker.archived == null) tracker.id,
+    ],
+  );
+
+  Future<void> _resetLayout() async {
+    final session = draft;
+    try {
+      final order = await repository.defaultActiveOrder();
+      if (!mounted || saving || session == null || !identical(session, draft)) {
+        return;
+      }
+      setState(() {
+        reset.reset((order: [...session], pending: {...pending}));
+        draft = order;
+        pending.clear();
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not reset tracker order.')),
+        );
+      }
+    }
+  }
 
   Future<void> _save() async {
     final order = [...draft!];
+    final offerResetUndo = reset.canUndoReset && pending.isEmpty;
     setState(() => saving = true);
     try {
-      await repository.reorderActive(order);
-      if (mounted) _cancel();
+      final operation = await repository.db.transaction(() async {
+        for (final (tracker, confirmation) in pending.values) {
+          if (confirmation == null) {
+            if (await repository.archive(tracker.id) == null) {
+              throw StateError('The tracker changed before archiving.');
+            }
+          } else if (!await repository.delete(
+            tracker.id,
+            archived: false,
+            confirmedConsequences: confirmation,
+          )) {
+            throw StateError('The tracker changed before deletion.');
+          }
+        }
+        return repository.reorderActive(order);
+      });
+      if (mounted) {
+        _cancel();
+        if (offerResetUndo && operation != null) {
+          await offerCreationUndo(
+            context,
+            'Layout reset',
+            () => draft != null
+                ? Future.value(false)
+                : repository.undo(operation),
+          );
+        }
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -131,7 +193,7 @@ class _TrackersPageState extends State<TrackersPage> {
             ),
           ),
         )
-      else if (widget.data.wasUsed(tracker))
+      else ...[
         (
           label: 'Archive',
           run: () => runChange(
@@ -139,14 +201,31 @@ class _TrackersPageState extends State<TrackersPage> {
             () => repository.archive(tracker.id),
             undo: (message: 'Tracker archived', restore: repository.undo),
           ),
-        )
-      else
+        ),
         (label: 'Delete', run: () => _delete(tracker)),
+      ],
     ],
   );
 
-  Future<void> _delete(Tracker tracker) async {
+  void _manage(Tracker tracker, LayoutEntityAction action) {
+    if (widget.data.durationSessions.containsKey(tracker.id)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Use Stop to save the running session first.'),
+        ),
+      );
+      return;
+    }
+    if (action == LayoutEntityAction.delete) {
+      _delete(tracker, defer: true);
+    } else {
+      setState(() => pending[tracker.id] = (tracker, null));
+    }
+  }
+
+  Future<void> _delete(Tracker tracker, {bool defer = false}) async {
     final messenger = ScaffoldMessenger.of(context);
+    final session = draft;
     try {
       final consequences = await repository.deletionConsequences(tracker);
       if (!mounted) return;
@@ -156,10 +235,15 @@ class _TrackersPageState extends State<TrackersPage> {
         permanent: tracker.archived != null,
         consequences: consequences.isEmpty ? null : consequences.join('\n'),
       );
-      if (!mounted || !confirmed) return;
+      if (!mounted || !confirmed || session != draft) return;
+      if (defer) {
+        setState(() => pending[tracker.id] = (tracker, consequences));
+        return;
+      }
       if (!await repository.delete(
         tracker.id,
         archived: tracker.archived != null,
+        confirmedConsequences: consequences,
       )) {
         throw StateError('The tracker changed before deletion.');
       }
@@ -179,7 +263,9 @@ class _TrackersPageState extends State<TrackersPage> {
       for (final tracker in widget.data.trackers)
         if (tracker.archived == null) tracker.id: tracker,
     };
-    final arranged = order?.where(active.containsKey).toList();
+    final arranged = order
+        ?.where((id) => active.containsKey(id) && !pending.containsKey(id))
+        .toList();
     final arranging = arranged != null;
     final archived = widget.data.trackers
         .where((tracker) => tracker.archived != null)
@@ -196,81 +282,94 @@ class _TrackersPageState extends State<TrackersPage> {
     return PageControls(
       frame: widget.frame,
       leading: AddPageItem('Add tracker', arranging ? null : _edit),
-      customize: arranging
-          ? null
-          : () => setState(() => draft = active.keys.toList()),
+      customize: arranging ? null : _begin,
       cancel: arranging && !saving ? _cancel : null,
       customizeLabel: 'Customize Trackers',
+      editing: arranged != null,
+      done: arranged == null || saving ? null : _save,
       body: Column(
         spacing: 10,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (arranging)
             CustomizeActions(
-              'Customize Trackers',
-              cancel: saving ? null : _cancel,
-              done: saving ? null : _save,
+              options: [
+                CustomizeButton(
+                  'Reset to default',
+                  saving ? null : _resetLayout,
+                ),
+                if (reset.canUndoReset)
+                  CustomizeButton(
+                    'Undo reset',
+                    saving
+                        ? null
+                        : () => setState(() {
+                            final snapshot = reset.undoReset()!;
+                            draft = snapshot.order;
+                            pending
+                              ..clear()
+                              ..addAll(snapshot.pending);
+                          }),
+                  ),
+              ],
             ),
-          if (!arranging)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: context.odin.surface,
-                border: Border.all(color: context.odin.border),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: _DateNavigation(
-                previousLabel: 'Previous day',
-                nextLabel: 'Next day',
-                label: date,
-                semanticsLabel: past ? 'Past date, $date' : null,
-                color: past ? dateInk : null,
-                previous: day == DateTime(1)
-                    ? null
-                    : () => _select(localDay(day, -1)),
-                next: past ? () => _select(localDay(day, 1)) : null,
-                jump: _jump,
-              ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.odin.surface,
+              border: Border.all(color: context.odin.border),
+              borderRadius: BorderRadius.circular(4),
             ),
-          if (arranging ? active.isEmpty : visible.isEmpty)
+            child: _DateNavigation(
+              previousLabel: 'Previous day',
+              nextLabel: 'Next day',
+              hideDisabledNext: true,
+              label: date,
+              semanticsLabel: past ? 'Past date, $date' : null,
+              color: past ? dateInk : null,
+              previous: arranging || day == DateTime(1)
+                  ? null
+                  : () => _select(localDay(day, -1)),
+              next: !arranging && past ? () => _select(localDay(day, 1)) : null,
+              jump: arranging ? null : _jump,
+            ),
+          ),
+          if (arranging ? arranged.isEmpty : visible.isEmpty)
             Text(
               arranging || !past
                   ? 'No active trackers.'
                   : 'No trackers for this date.',
             )
-          else if (arranged == null)
-            for (final tracker in visible) _row(tracker)
           else
-            ReorderableListView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              buildDefaultDragHandles: false,
-              onReorderItem: (from, to) {
-                if (!saving) {
-                  _move(
-                    order!.indexOf(arranged[from]),
-                    order.indexOf(arranged[to]),
-                  );
-                }
-              },
-              children: [
-                for (final (index, id) in arranged.indexed)
-                  TrackerCard(
-                    key: ValueKey(id),
-                    tracker: active[id]!,
-                    onTrackersPage: true,
-                    actions: ListOrderActions(
-                      title: active[id]!.title,
-                      index: index,
-                      length: arranged.length,
-                      onMove: saving
-                          ? null
-                          : (to) => _move(
-                              order!.indexOf(id),
-                              order.indexOf(arranged[to]),
-                            ),
+            AdaptiveCardLayout(
+              [
+                for (final tracker
+                    in arranged == null
+                        ? visible
+                        : arranged.map((id) => active[id]!))
+                  LayoutCard(
+                    id: (kind: CardKind.tracker, value: tracker.id),
+                    title: tracker.title,
+                    editable: tracker.archived == null,
+                    child: _row(tracker),
+                    action: layoutManagement(
+                      (action) => _manage(tracker, action),
                     ),
                   ),
               ],
+              editing: arranging,
+              enabled: !saving,
+              enter: _begin,
+              reorder: (ids) => setState(() {
+                final ordered = ids.map((id) => id.value).iterator;
+                final visible = ids.map((id) => id.value).toSet();
+                draft = [
+                  for (final id in order!)
+                    if (visible.contains(id) && ordered.moveNext())
+                      ordered.current
+                    else
+                      id,
+                ];
+              }),
             ),
           ArchiveDisclosure(
             showArchived,
@@ -352,12 +451,14 @@ class _DateNavigation extends StatelessWidget {
     required this.jump,
     this.color,
     this.semanticsLabel,
+    this.hideDisabledNext = false,
   });
 
   final String previousLabel, nextLabel, label;
   final VoidCallback? previous, next, jump;
   final Color? color;
   final String? semanticsLabel;
+  final bool hideDisabledNext;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -375,10 +476,16 @@ class _DateNavigation extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.w600, color: color),
         ),
       ),
-      IconButton(
-        tooltip: nextLabel,
-        onPressed: next,
-        icon: const Icon(Icons.chevron_right),
+      Visibility(
+        visible: !hideDisabledNext || next != null,
+        maintainState: true,
+        maintainAnimation: true,
+        maintainSize: true,
+        child: IconButton(
+          tooltip: nextLabel,
+          onPressed: next,
+          icon: const Icon(Icons.chevron_right),
+        ),
       ),
       IconButton(
         tooltip: 'Go to date',
