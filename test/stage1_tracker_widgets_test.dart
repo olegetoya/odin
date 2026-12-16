@@ -350,7 +350,7 @@ void main() {
           unit: kind.units.first,
           icon: TrackerIcon.check,
           start: start,
-          limit: kind == TrackerKind.limit ? 3 : null,
+          limit: kind.threshold ? 3 : null,
         ),
       );
       final before = (await repo.read()).trackers.last;
@@ -372,7 +372,7 @@ void main() {
       final name = find.byType(TextFormField).first;
       final completion = find.byKey(const ValueKey('completion XP'));
       final weeklyXp = find.byKey(const ValueKey('weekly XP'));
-      final limit = find.byKey(const ValueKey('daily limit'));
+      final limit = find.byKey(ValueKey('daily ${kind.label.toLowerCase()}'));
       final target = find.byType(DropdownButtonFormField<int>);
       final save = find.text('Save');
       await tap(tester, open);
@@ -386,13 +386,14 @@ void main() {
       await tap(tester, find.textContaining('Icon ·'));
       await tap(tester, find.bySemanticsLabel(TrackerIcon.book.label));
       await tap(tester, find.text('Select icon'));
-      if (kind.habit) await tester.enterText(completion, '17');
+      expect(completion, findsNothing);
+      expect(weeklyXp, findsNothing);
       if (kind == TrackerKind.weekly) {
         await tap(tester, target);
         await tap(tester, find.text('4').hitTestable());
-        await tester.enterText(weeklyXp, '34');
       }
-      if (kind == TrackerKind.limit) await tester.enterText(limit, '2');
+      final threshold = kind == TrackerKind.minimum ? '4' : '2';
+      if (kind.threshold) await tester.enterText(limit, threshold);
       await tap(tester, save);
       expect(find.text('Increase daily limit?'), findsNothing);
       expect(find.text('Edit tracker'), findsNothing);
@@ -405,12 +406,10 @@ void main() {
       await tap(tester, open);
       expect(find.text(nextName), findsOneWidget);
       expect(find.textContaining(TrackerIcon.book.label), findsOneWidget);
-      if (kind.habit) expect(find.text('17'), findsOneWidget);
       if (kind == TrackerKind.weekly) {
         expect(find.text('4'), findsOneWidget);
-        expect(find.text('34'), findsOneWidget);
       }
-      if (kind == TrackerKind.limit) expect(find.text('2'), findsOneWidget);
+      if (kind.threshold) expect(find.text(threshold), findsOneWidget);
       await tap(tester, find.text('Cancel'));
     }
   });

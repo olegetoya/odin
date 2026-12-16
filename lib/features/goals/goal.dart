@@ -62,6 +62,12 @@ List<GoalTemplate> goalTemplates(WidgetSource source) => [
       (WidgetMeasure.limitRate, 'Within limit'),
       (WidgetMeasure.bestStreak, 'Within-limit streak'),
     ],
+    (_, TrackerKind.minimum) => [
+      (WidgetMeasure.total, 'Total amount'),
+      (WidgetMeasure.average, 'Average amount'),
+      (WidgetMeasure.limitRate, 'Target adherence'),
+      (WidgetMeasure.bestStreak, 'Target streak'),
+    ],
     _ => const <(WidgetMeasure, String)>[],
   })
     (measure: measure, label: label),
@@ -107,7 +113,7 @@ class Goal {
     required this.start,
     this.end,
     this.title = '',
-    this.upper = false,
+    bool upper = false,
     this.period = GoalPeriod.month,
     this.ring = false,
     this.achievedAt,
@@ -115,7 +121,8 @@ class Goal {
     this.finalResult,
     this.legacyReason,
     this.legacyPeriod,
-  }) : id = id ?? newRecordId();
+  }) : upper = upper && !measure.percentage && !measure.streak,
+       id = id ?? newRecordId();
 
   final String id, title;
   final String? sourceId;
@@ -129,12 +136,13 @@ class Goal {
   final String? legacyReason;
   final StatsPeriod? legacyPeriod;
 
-  bool get early =>
+  static bool completesEarly(WidgetMeasure measure, {required bool upper}) =>
       !upper &&
       (measure.streak ||
           measure == WidgetMeasure.total ||
           measure == WidgetMeasure.positive ||
           measure == WidgetMeasure.individualCompletions);
+  bool get early => completesEarly(measure, upper: upper);
   bool get maintenance => end == null && !early;
   bool get archived => archivedAt != null;
 
@@ -285,7 +293,7 @@ class Goal {
       return null;
     }
     if (source.tracker case final Tracker tracker when measure.streak) {
-      if (tracker.kind == TrackerKind.limit) {
+      if (tracker.kind.threshold) {
         return source.limitStreak(stats, elapsed, best: true);
       }
       final data = stats.tracker(tracker, elapsed, includeProgress: false);

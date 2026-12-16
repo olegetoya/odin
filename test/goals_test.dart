@@ -160,7 +160,7 @@ void main() {
       final tracker = await create(
         kind,
         target: kind == TrackerKind.weekly ? 2 : null,
-        limit: kind == TrackerKind.limit ? 5 : null,
+        limit: kind.threshold ? 5 : null,
       );
       final source = WidgetSource.tracker(tracker);
       expect(
@@ -789,7 +789,6 @@ void main() {
       }
 
       Future<void> enterTarget(String amount) async {
-        await tap(find.text('No end date'));
         final target = find.widgetWithText(TextField, 'Target');
         await tester.ensureVisible(target);
         await tester.enterText(target, amount);
@@ -922,7 +921,7 @@ void main() {
           await create(
             kind,
             target: kind == TrackerKind.weekly ? 2 : null,
-            limit: kind == TrackerKind.limit ? 5 : null,
+            limit: kind.threshold ? 5 : null,
           ),
         ),
     ];
@@ -931,7 +930,7 @@ void main() {
       for (final source in sources)
         for (final template in goalTemplates(source)) (source, template),
     ];
-    expect(variants, hasLength(20));
+    expect(variants, hasLength(24));
 
     Future<void> tap(Finder finder) async {
       await tester.ensureVisible(finder);
@@ -967,7 +966,7 @@ void main() {
       expect(find.text('Calculate'), findsNothing);
       expect(find.text('Pin to Today'), findsNothing);
       expect(find.textContaining('Start · '), findsOneWidget);
-      expect(find.text('Set end date'), findsOneWidget);
+      expect(find.text('Set end date (optional)'), findsOneWidget);
       final allowsUpper = goalAllowsUpper(source, template.measure);
       expect(
         find.text('Target condition'),
@@ -984,7 +983,6 @@ void main() {
       final submit = find.widgetWithText(FilledButton, 'Create');
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
 
-      await tap(find.text('No end date'));
       final maintenance =
           !template.measure.streak &&
           (!const [
@@ -1000,6 +998,8 @@ void main() {
       await tester.ensureVisible(target);
       await tester.enterText(target, '2');
       await tester.pumpAndSettle();
+      expect(find.byType(GoalCard), findsNothing);
+      await tap(find.text('Live preview'));
       final preview = tester.widget<GoalCard>(find.byType(GoalCard));
       expect(preview.previewOutline, const Color(0xff53d5e6));
       expect(preview.goal.evaluate(snapshot).title, contains(source.title));
@@ -1017,6 +1017,63 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets(
+    'An existing goal can clear its deadline and preview a ring without data',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final tracker = await create(TrackerKind.minimum, limit: 5);
+      final snapshot = await stats(day(3));
+      final goal = Goal(
+        sourceId: WidgetSource.tracker(tracker).id,
+        measure: WidgetMeasure.average,
+        target: 5,
+        start: day(0),
+        end: day(9),
+        ring: true,
+        title: 'A long title for a recurring Minimum goal',
+      );
+      GoalEdit? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async =>
+                    result = await editGoal(context, snapshot, existing: goal),
+                child: const Text('Edit deadline'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Edit deadline'));
+      await tester.pumpAndSettle();
+      final clear = find.byTooltip('Clear end date');
+      await tester.ensureVisible(clear);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      expect(find.text('Set end date (optional)'), findsOneWidget);
+      expect(find.text('Calendar period'), findsOneWidget);
+      await tester.tap(find.text('Live preview'));
+      await tester.pumpAndSettle();
+      final ring = tester.widget<CircularProgressIndicator>(
+        find.byType(CircularProgressIndicator),
+      );
+      expect(ring.value, 0);
+      expect(
+        find.bySemanticsLabel('Goal progress unavailable'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(result?.goal.end, isNull);
+      expect(result?.goal.maintenance, isTrue);
+      expect(result?.goal.evaluate(snapshot).value, isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets('One goal has the same Bar and Ring geometry at each width', (
     tester,
@@ -1070,18 +1127,15 @@ void main() {
         expect(ring, bar, reason: '$width px at scale $scale');
         expect(find.text('130% used'), findsOneWidget);
         final indicator = find.byType(CircularProgressIndicator);
-        if (width >= 600) expect(indicator, findsOneWidget);
-        if (indicator.evaluate().isEmpty) {
-          expect(find.byType(LinearProgressIndicator), findsOneWidget);
-          continue;
-        }
+        expect(indicator, findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
         final circle = tester.getRect(indicator);
         if (width >= 1200 && scale == 1) {
           expect(circle.width, 112, reason: '$width px');
           expect(ring.right - circle.right, 33);
         } else {
-          expect(circle.width, inInclusiveRange(48, 112));
-          expect(ring.right - circle.right, inInclusiveRange(19, 33));
+          expect(circle.width, inInclusiveRange(32, 112));
+          expect(ring.right - circle.right, inInclusiveRange(18, 33));
         }
         expect(
           find.bySemanticsLabel('Goal progress, 130% used'),
@@ -1102,6 +1156,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(343, 800));
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(tester.view.resetPadding);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
       OdinApp(
@@ -1121,6 +1176,18 @@ void main() {
       tester.getSize(label('Statistics')).height,
       lessThanOrEqualTo(tester.getSize(label('Trackers')).height),
     );
+    expect(tester.getSize(bar).height, 64);
+    for (final safeArea in [24.0, 48.0]) {
+      tester.view.padding = FakeViewPadding(
+        bottom: safeArea * tester.view.devicePixelRatio,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(bar).height, 64 + safeArea);
+      expect(
+        tester.getBottomLeft(label('Statistics')).dy,
+        lessThanOrEqualTo(tester.getRect(bar).bottom - safeArea),
+      );
+    }
     expect(tester.takeException(), isNull);
   });
 
@@ -1156,7 +1223,6 @@ void main() {
       }
 
       await tap(find.text('Open goal editor'));
-      await tap(find.text('No end date'));
       final target = find.widgetWithText(TextField, 'Target');
       await tester.ensureVisible(target);
       await tester.enterText(target, '2:75');

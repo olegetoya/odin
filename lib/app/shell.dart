@@ -413,6 +413,8 @@ class _OdinAppState extends State<OdinApp> {
             bottomNavigationBar: desktop || page == _settingsPage
                 ? null
                 : NavigationBar(
+                    height: 64,
+                    labelPadding: EdgeInsets.zero,
                     selectedIndex: page,
                     onDestinationSelected: navigate,
                     destinations: [

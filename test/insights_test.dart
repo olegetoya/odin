@@ -11,6 +11,7 @@ import 'package:odin/app/obsidian.dart';
 import 'package:odin/app/shell.dart';
 import 'package:odin/core/day.dart';
 import 'package:odin/core/persistence/database.dart';
+import 'package:odin/features/goals/goal.dart';
 import 'package:odin/features/insights/analytics_config.dart';
 import 'package:odin/features/insights/analytics_panels.dart';
 import 'package:odin/features/insights/analytics_widget.dart';
@@ -42,7 +43,7 @@ TrackerDraft draft(TrackerKind kind, {int target = 1, String? title}) =>
       unit: kind.units.first,
       start: monday,
       target: target,
-      limit: kind == TrackerKind.limit ? 10 : null,
+      limit: kind.threshold ? 10 : null,
     );
 
 void main() {
@@ -232,6 +233,113 @@ void main() {
     final missing = Statistics(await workspace.read(), clock);
     expect(source.value(missing, dates(8, 8), WidgetMeasure.currentStreak), 0);
   });
+
+  test(
+    'Minimum evaluates zero, equality, gaps and historical thresholds',
+    () async {
+      final db = OdinDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      var clock = day(0);
+      final repo = TrackerRepository(db, clock: () => clock);
+      final workspace = ReviewWorkspace(
+        TaskRepository(db),
+        repo,
+        ReviewRepository(db),
+      );
+      TrackerDraft minimum(int value) => TrackerDraft(
+        title: 'Water',
+        kind: TrackerKind.minimum,
+        icon: TrackerIcon.water,
+        unit: TrackerUnit.count,
+        start: day(0),
+        limit: value,
+      );
+      await repo.create(minimum(3));
+      final tracker = (await repo.read()).trackers.single;
+      clock = day(4);
+      await repo.edit(tracker.id, minimum(5));
+      clock = day(8);
+      for (final (offset, value) in [
+        (0, 0),
+        (1, 3),
+        (2, 4),
+        (4, 4),
+        (5, 5),
+        (6, 7),
+        (7, 6),
+      ]) {
+        await repo.setValue(tracker.id, day(offset), value);
+      }
+      final stats = Statistics(await workspace.read(), clock);
+      final source = WidgetSource.tracker(tracker);
+      final span = dates(0, 8);
+      final presets = trackerPresets(source);
+      expect(presets.map((item) => item.label), [
+        'Value over time',
+        'Target adherence',
+        'Current streak',
+        'Best streak',
+      ]);
+      final chart = widgetSnapshot(
+        AnalyticsWidgetDefinition(
+          sourceId: source.id,
+          view: presets.first.view,
+          measure: presets.first.measure,
+          grouping: WidgetGrouping.day,
+          showLimit: true,
+        ),
+        source,
+        stats,
+        span,
+        StatsPeriod.last30,
+      );
+      expect(chart.points.map((point) => point.value), [
+        0,
+        3,
+        4,
+        null,
+        4,
+        5,
+        7,
+        6,
+        null,
+      ]);
+      expect(chart.series.last.label, 'Minimum');
+      expect(chart.series.last.values, [3, 3, 3, 3, 5, 5, 5, 5, 5]);
+      expect(source.value(stats, span, WidgetMeasure.violations), 2);
+      expect(source.value(stats, span, WidgetMeasure.minimum), 0);
+      expect(source.value(stats, span, WidgetMeasure.maximum), 7);
+      expect(source.value(stats, span, WidgetMeasure.currentStreak), 3);
+      final templates = goalTemplates(source);
+      expect(templates.map((item) => item.label), [
+        'Total amount',
+        'Average amount',
+        'Target adherence',
+        'Target streak',
+      ]);
+      for (final (template, target, expected) in [
+        (templates[0], 29.0, 29.0),
+        (templates[1], 4.0, 29 / 7),
+        (templates[2], 70.0, 500 / 7),
+        (templates[3], 3.0, 3.0),
+      ]) {
+        final goal = Goal(
+          sourceId: source.id,
+          measure: template.measure,
+          target: target,
+          start: span.start,
+          end: span.end,
+          upper: template.measure.percentage || template.measure.streak,
+        );
+        expect(goal.upper, isFalse);
+        expect(goal.evaluate(stats).value, closeTo(expected, 1e-8));
+        expect(
+          goal.evaluate(stats).status,
+          isIn([GoalStatus.onTrack, GoalStatus.achieved]),
+        );
+      }
+    },
+  );
 
   test(
     'Habit streak extends before the range and a historical miss closes it',
@@ -1012,6 +1120,12 @@ void main() {
       expect(find.text('Explore'), findsNothing);
       expect(find.text('Add'), findsOneWidget);
       await tap(find.text('Add'));
+      expect(find.text('Add to Statistics'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Goal'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Statistic'), findsOneWidget);
+      await tap(find.text('Cancel'));
+      expect(find.text('Add to Statistics'), findsNothing);
+      await tap(find.text('Add'));
       await tap(find.text('Statistic'));
       expect(
         find.widgetWithText(OutlinedButton, 'Create from scratch'),
@@ -1207,6 +1321,7 @@ void main() {
             TrackerKind.duration ||
             TrackerKind.counter ||
             TrackerKind.numeric => 3,
+            TrackerKind.minimum => 4,
             _ => 2,
           }),
           reason: item.kind.label,
@@ -1220,7 +1335,7 @@ void main() {
         facts.trackers.trackers.expand(
           (item) => trackerPresets(WidgetSource.tracker(item)),
         ),
-        hasLength(22),
+        hasLength(26),
       );
       final source = WidgetSource.tracker(tracker);
       expect(

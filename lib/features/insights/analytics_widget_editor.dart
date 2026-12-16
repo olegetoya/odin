@@ -311,6 +311,7 @@ class _WidgetEditorState extends State<_WidgetEditor>
 
   Widget _titleField() => TextField(
     controller: title,
+    textCapitalization: TextCapitalization.sentences,
     onChanged: (_) => setState(() {}),
     decoration: InputDecoration(
       labelText: settings ? 'Widget title' : 'Widget title (optional)',
@@ -421,7 +422,7 @@ class _WidgetEditorState extends State<_WidgetEditor>
       final rawDaily = chart && effectiveGroup == WidgetGrouping.day;
       final limitChart =
           selected == WidgetView.line &&
-          activeSource?.tracker?.kind == TrackerKind.limit;
+          activeSource?.tracker?.kind.threshold == true;
       final cumulative =
           selected == WidgetView.line &&
           activeSource?.additive == true &&
@@ -721,18 +722,20 @@ class _WidgetEditorState extends State<_WidgetEditor>
           if (canShowLimit)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Show limit line'),
+              title: Text(
+                'Show ${activeSource!.tracker!.kind.label.toLowerCase()} line',
+              ),
               subtitle: Text(
                 effectiveGroup == WidgetGrouping.day
-                    ? 'Uses the limit applicable to each date.'
-                    : 'Average daily limit on matching dates.',
+                    ? 'Uses the ${activeSource.tracker!.kind.label.toLowerCase()} applicable to each date.'
+                    : 'Average daily ${activeSource.tracker!.kind.label.toLowerCase()} on matching dates.',
               ),
               value: showLimit,
               onChanged: (value) => setState(() => showLimit = value),
             )
           else if (limitChart && !cumulative)
             Text(
-              'The daily limit is comparable with daily values or averages.',
+              'The daily ${activeSource!.tracker!.kind.label.toLowerCase()} is comparable with daily values or averages.',
               style: TextStyle(color: context.odin.secondary),
             ),
           if (canRoll)
@@ -981,65 +984,116 @@ Widget analyticsEditorContent(bool wide, Widget fields, Widget preview) {
 }
 
 class _MobilePreview extends StatefulWidget {
-  const _MobilePreview(this.card, {required this.keyboard});
+  const _MobilePreview(
+    this.card, {
+    required this.keyboard,
+    required this.maxHeight,
+  });
   final Widget card;
   final bool keyboard;
+  final double maxHeight;
 
   @override
   State<_MobilePreview> createState() => _MobilePreviewState();
 }
 
 class _MobilePreviewState extends State<_MobilePreview> {
-  bool preferredExpanded = true;
+  bool preferredExpanded = false;
+  double dragDistance = 0;
+
+  void collapse() {
+    if (preferredExpanded) setState(() => preferredExpanded = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    final height = MediaQuery.sizeOf(context).height;
-    final canExpand = !widget.keyboard && height >= 450;
-    final expanded = canExpand && preferredExpanded;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Divider(height: 1, color: context.odin.border),
-        Semantics(
-          expanded: expanded,
-          child: InkWell(
-            onTap: canExpand
-                ? () => setState(() => preferredExpanded = !preferredExpanded)
-                : null,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
-              child: Row(
-                spacing: 8,
-                children: [
-                  Icon(Icons.visibility_outlined, size: 20, color: accent),
-                  Expanded(
-                    child: Text(
-                      'Live preview',
-                      style: TextStyle(
-                        color: accent,
-                        fontWeight: FontWeight.w600,
+    final expanded = !widget.keyboard && preferredExpanded;
+    final body = expanded
+        ? ConstrainedBox(
+            key: const ValueKey('editor-preview-viewport'),
+            constraints: BoxConstraints(maxHeight: widget.maxHeight),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (notice) {
+                if (notice is ScrollStartNotification) dragDistance = 0;
+                if (notice is OverscrollNotification &&
+                    notice.dragDetails != null &&
+                    notice.overscroll < 0) {
+                  dragDistance -= notice.overscroll;
+                  if (dragDistance > 24) collapse();
+                }
+                return false;
+              },
+              child: SingleChildScrollView(
+                primary: false,
+                physics: const ClampingScrollPhysics(),
+                child: IgnorePointer(child: widget.card),
+              ),
+            ),
+          )
+        : const SizedBox.shrink();
+    return GestureDetector(
+      excludeFromSemantics: true,
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: expanded ? (_) => dragDistance = 0 : null,
+      onVerticalDragUpdate: expanded
+          ? (event) => dragDistance += event.delta.dy
+          : null,
+      onVerticalDragEnd: expanded
+          ? (_) {
+              if (dragDistance > 24) collapse();
+            }
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Divider(height: 1, color: context.odin.border),
+          Semantics(
+            expanded: expanded,
+            child: InkWell(
+              onTap: () {
+                if (widget.keyboard) {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                }
+                setState(() => preferredExpanded = !expanded);
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Icon(Icons.visibility_outlined, size: 20, color: accent),
+                    Expanded(
+                      child: Text(
+                        'Live preview',
+                        style: TextStyle(
+                          color: accent,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  Icon(
-                    expanded ? Icons.expand_less : Icons.expand_more,
-                    color: context.odin.secondary,
-                    size: 20,
-                  ),
-                ],
+                    Icon(
+                      expanded ? Icons.expand_less : Icons.expand_more,
+                      color: context.odin.secondary,
+                      size: 20,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        if (expanded)
-          SizedBox(
-            key: const ValueKey('editor-preview-viewport'),
-            height: (height * .32).clamp(144.0, 248.0),
-            child: SingleChildScrollView(primary: false, child: widget.card),
-          ),
-      ],
+          if (!widget.keyboard)
+            if (MediaQuery.disableAnimationsOf(context))
+              body
+            else
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                alignment: Alignment.topCenter,
+                curve: Curves.easeInOut,
+                child: body,
+              ),
+        ],
+      ),
     );
   }
 }
@@ -1097,59 +1151,63 @@ class AnalyticsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final body = Padding(
-      padding: EdgeInsets.all(fullscreen ? 16 : 20),
-      child: Column(
-        mainAxisSize: fullscreen ? MainAxisSize.max : MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          Row(
-            children: [
-              Expanded(
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final body = LayoutBuilder(
+      builder: (context, box) => Padding(
+        padding: EdgeInsets.all(fullscreen ? 16 : 20),
+        child: Column(
+          mainAxisSize: fullscreen ? MainAxisSize.max : MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close),
+                  onPressed: saving ? null : () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            Flexible(
+              fit: fullscreen ? FlexFit.tight : FlexFit.loose,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 5),
+                child: IgnorePointer(ignoring: saving, child: content),
+              ),
+            ),
+            if (saveError case final error?)
+              Semantics(
+                liveRegion: true,
                 child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-              IconButton(
-                tooltip: 'Close',
-                icon: const Icon(Icons.close),
-                onPressed: saving ? null : () => Navigator.pop(context),
+            if (mobilePreview case final preview?)
+              _MobilePreview(
+                preview,
+                keyboard: keyboard,
+                maxHeight: box.maxHeight * .54,
+              ),
+            if (actions.isNotEmpty) ...[
+              if (mobilePreview == null)
+                Divider(height: 1, color: context.odin.border),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: actions,
               ),
             ],
-          ),
-          Flexible(
-            fit: fullscreen ? FlexFit.tight : FlexFit.loose,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(top: 5),
-              child: IgnorePointer(ignoring: saving, child: content),
-            ),
-          ),
-          if (saveError case final error?)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          if (mobilePreview case final preview?)
-            _MobilePreview(
-              preview,
-              keyboard: MediaQuery.viewInsetsOf(context).bottom > 0,
-            ),
-          if (actions.isNotEmpty) ...[
-            if (mobilePreview == null)
-              Divider(height: 1, color: context.odin.border),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 8,
-              children: actions,
-            ),
           ],
-        ],
+        ),
       ),
     );
     if (fullscreen) {

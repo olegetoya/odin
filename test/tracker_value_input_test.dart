@@ -39,7 +39,7 @@ void main() {
                 : kind.units.first,
             start: yesterday,
             target: 3,
-            limit: kind == TrackerKind.limit ? 2 : null,
+            limit: kind.threshold ? 2 : null,
           ),
         );
       }
@@ -92,7 +92,7 @@ void main() {
 
       expect(find.byType(TrackerValueInput), findsOneWidget);
       await tap(find.byKey(const ValueKey(('trackers', false))));
-      expect(find.byType(TrackerValueInput), findsNWidgets(4));
+      expect(find.byType(TrackerValueInput), findsNWidgets(5));
       final cards = tester.widgetList<TrackerCard>(find.byType(TrackerCard));
       expect(
         cards.map((card) => card.tracker.kind).toSet(),
@@ -258,7 +258,7 @@ void main() {
 
       await tap(find.byType(NavigationDestination).at(2));
       await tap(find.byTooltip('Previous day'));
-      expect(find.byType(TrackerValueInput), findsNWidgets(4));
+      expect(find.byType(TrackerValueInput), findsNWidgets(5));
       expect(
         tester.widget<TextField>(field(TrackerKind.numeric)).controller!.text,
         '',

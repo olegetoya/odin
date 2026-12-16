@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/completion_checkbox.dart';
 import '../../app/date_time.dart';
+import '../../app/entity_dialogs.dart';
 
 import '../../app/layout.dart';
 import '../../app/panel_preview.dart';
@@ -134,12 +135,19 @@ class _TaskPanelState extends State<TaskPanel> {
     final shown = groups.take(visibleDays);
     final crossMonth =
         span.start.year != span.end.year || span.start.month != span.end.month;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final separator = Divider(
+      height: 1,
+      color: dark
+          ? Color.lerp(context.odin.border, context.odin.secondary, .35)
+          : null,
+    );
     final rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (groups.isEmpty) const Text('No tasks planned.'),
         for (final (index, group) in shown.indexed) ...[
-          if (index != 0) const Divider(height: 1),
+          if (index != 0) separator,
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -193,7 +201,12 @@ class _TaskPanelState extends State<TaskPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final task in displayTasks(group.tasks)) _row(task),
+                    for (final (index, task) in displayTasks(
+                      group.tasks,
+                    ).indexed) ...[
+                      if (dark && index != 0) separator,
+                      _row(task),
+                    ],
                   ],
                 ),
               ),
@@ -305,45 +318,13 @@ class _TaskPanelState extends State<TaskPanel> {
       ),
       if (!isToday) ('All upcoming tasks', 'From today onwards', today),
     ];
-    return showDialog<DateTime>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: odinEditorShape,
-        insetPadding: odinEditorInsets,
-        scrollable: true,
-        title: Text(deleting ? 'Delete repeating task' : 'Edit repeating task'),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (i, (title, subtitle, effective))
-                  in options.indexed) ...[
-                if (i != 0) const Divider(height: 1),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  minVerticalPadding: 12,
-                  title: Text(
-                    title,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    subtitle,
-                    style: TextStyle(color: context.odin.secondary),
-                  ),
-                  onTap: () => Navigator.pop(context, effective),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
+    return chooseDialogOption<DateTime>(
+      context,
+      title: deleting ? 'Delete repeating task' : 'Edit repeating task',
+      options: [
+        for (final (title, subtitle, effective) in options)
+          (label: title, detail: subtitle, value: effective, icon: null),
+      ],
     );
   }
 

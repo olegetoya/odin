@@ -206,7 +206,9 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
         ),
         unit: tracker.unit.label,
       ),
-      TrackerKind.counter || TrackerKind.limit => _counter(value as num?),
+      TrackerKind.counter ||
+      TrackerKind.limit ||
+      TrackerKind.minimum => _counter(value as num?),
       TrackerKind.rating => TextButton(
         style: TextButton.styleFrom(padding: EdgeInsets.zero),
         onPressed: () => _editRating(value as int?),
@@ -302,7 +304,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
   Widget _counter(num? value) {
     final limit = widget.limit;
     final attempted = _dirty ? _parse().value : value;
-    final over = limit != null && attempted is num && attempted > limit;
+    final over = tracker.kind.violatesThreshold(attempted, limit);
     final style = IconButton.styleFrom(
       fixedSize: const Size.square(trackerStepButtonSize),
       minimumSize: const Size.square(trackerStepButtonSize),
@@ -393,7 +395,7 @@ class _TrackerValueInputState extends State<TrackerValueInput> {
               width: currentWidth,
               child: Semantics(
                 label:
-                    '${tracker.title}, limit $denominator${over ? ', over limit' : ''}',
+                    '${tracker.title}, ${tracker.kind.label.toLowerCase()} $denominator${over ? ', ${tracker.kind.thresholdViolation}' : ''}',
                 child: TextField(
                   controller: _primary,
                   style: over ? style.copyWith(color: warning) : style,

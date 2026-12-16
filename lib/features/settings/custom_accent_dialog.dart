@@ -281,7 +281,7 @@ Widget _weeklyHabitPreview() {
           },
         },
         goals: {
-          tracker.id: [TrackerGoal(start, 3, 0, 0, null)],
+          tracker.id: [TrackerGoal(start, 3, null)],
         },
         illness: const [],
       ),

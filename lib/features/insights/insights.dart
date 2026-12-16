@@ -225,34 +225,21 @@ class _InsightsPageState extends State<InsightsPage> {
       onPressed: saving || galleryOpen || draft != null
           ? null
           : () async {
-              final anchor = context.findRenderObject()! as RenderBox;
-              final overlay =
-                  Navigator.of(context).overlay!.context.findRenderObject()!
-                      as RenderBox;
-              final location = anchor.localToGlobal(
-                anchor.size.bottomLeft(Offset.zero),
-                ancestor: overlay,
-              );
-              final goal = await showMenu<bool>(
-                context: context,
-                position: RelativeRect.fromSize(
-                  location & Size(anchor.size.width, 0),
-                  overlay.size,
-                ),
-                items: const [
-                  PopupMenuItem(
+              final goal = await chooseDialogOption<bool>(
+                context,
+                title: 'Add to Statistics',
+                options: const [
+                  (
                     value: true,
-                    child: Row(
-                      spacing: 8,
-                      children: [Icon(Icons.adjust), Text('Goal')],
-                    ),
+                    label: 'Goal',
+                    detail: null,
+                    icon: Icons.adjust,
                   ),
-                  PopupMenuItem(
+                  (
                     value: false,
-                    child: Row(
-                      spacing: 8,
-                      children: [Icon(Icons.bar_chart), Text('Statistic')],
-                    ),
+                    label: 'Statistic',
+                    detail: null,
+                    icon: Icons.bar_chart,
                   ),
                 ],
               );
@@ -276,11 +263,7 @@ class _InsightsPageState extends State<InsightsPage> {
       child: const Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 6,
-        children: [
-          Icon(Icons.add, size: 18),
-          Text('Add'),
-          Icon(Icons.expand_more, size: 18),
-        ],
+        children: [Icon(Icons.add, size: 18), Text('Add')],
       ),
     ),
   );
@@ -746,8 +729,7 @@ class _InsightsPageState extends State<InsightsPage> {
           title: '${source.title} ? $label',
           presetKey: key,
           showLimit:
-              view == WidgetView.line &&
-              source.tracker?.kind == TrackerKind.limit,
+              view == WidgetView.line && source.tracker?.kind.threshold == true,
         ),
       ),
       open: null,

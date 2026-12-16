@@ -17,7 +17,6 @@ TrackerDraft draft(
   TrackerKind kind, {
   int target = 1,
   DateTime? start,
-  int xp = 10,
   TrackerUnit? unit,
   num? limit,
 }) => TrackerDraft(
@@ -27,7 +26,6 @@ TrackerDraft draft(
   start: start ?? monday,
   unit: unit ?? kind.units.first,
   target: target,
-  completionXp: xp,
   limit: limit,
 );
 
@@ -76,27 +74,22 @@ void main() {
       expect((stats.current, stats.best, stats.total), (0, 2, 3));
     });
 
-    test('Weekly targets apply from Monday and completion XP from today across a new year', () async {
+    test('Weekly targets apply from Monday across a new year', () async {
       final tracker = await create(draft(TrackerKind.weekly, target: 2));
       now = day(10);
       for (final offset in [0, 2, 7, 9]) {
         await repository.setValue(tracker.id, day(offset), true);
       }
       expect((await progress(tracker)).current, 2);
-      await repository.edit(
-        tracker.id,
-        draft(TrackerKind.weekly, target: 3, xp: 20),
-      );
+      await repository.edit(tracker.id, draft(TrackerKind.weekly, target: 3));
       final superseded = await repository.edit(
         tracker.id,
-        draft(TrackerKind.weekly, target: 4, xp: 30),
+        draft(TrackerKind.weekly, target: 4),
       );
       final snapshot = await repository.read();
-      expect(snapshot.goals[tracker.id], hasLength(3));
+      expect(snapshot.goals[tracker.id], hasLength(2));
       expect(snapshot.goal(tracker, day(6))?.target, 2);
       expect(snapshot.goal(tracker, day(7))?.target, 4);
-      expect(snapshot.goal(tracker, day(9))?.completionXp, 10);
-      expect(snapshot.goal(tracker, day(10))?.completionXp, 30);
       expect((await progress(tracker)).current, 1);
       expect(await repository.undo(superseded!), isTrue);
       await repository.setValue(tracker.id, now, true);
@@ -244,7 +237,7 @@ void main() {
       final first = await create(
         draft(TrackerKind.numeric, unit: TrackerUnit.kilograms),
       );
-      final second = await create(draft(TrackerKind.weekly, target: 3, xp: 15));
+      final second = await create(draft(TrackerKind.weekly, target: 3));
       final order = await repository.reorder(second.id, 0);
       expect((await repository.read()).trackers.first.id, second.id);
       expect(await repository.undo(order!), isTrue);

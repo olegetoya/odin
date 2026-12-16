@@ -103,7 +103,10 @@ class WidgetSource {
       tracker != null || (general != null && general != GeneralSource.coverage);
 
   bool get additive => switch (tracker?.kind) {
-    TrackerKind.counter || TrackerKind.duration || TrackerKind.limit => true,
+    TrackerKind.counter ||
+    TrackerKind.duration ||
+    TrackerKind.limit ||
+    TrackerKind.minimum => true,
     null => general == GeneralSource.tasks,
     _ => false,
   };
@@ -147,8 +150,8 @@ class WidgetSource {
         WidgetMeasure.minimum,
         WidgetMeasure.maximum,
         WidgetMeasure.latest,
-        if (kind != TrackerKind.limit) WidgetMeasure.count,
-        if (kind == TrackerKind.limit) ...[
+        if (kind.threshold != true) WidgetMeasure.count,
+        if (kind.threshold == true) ...[
           WidgetMeasure.limitRate,
           WidgetMeasure.violations,
           if (view == WidgetView.metric) ...[
@@ -166,6 +169,8 @@ class WidgetSource {
         (TrackerKind.daily, WidgetMeasure.positive) => 'Total completions',
         (TrackerKind.time, WidgetMeasure.average) => 'Average time',
         (TrackerKind.time, WidgetMeasure.latest) => 'Last recorded time',
+        (TrackerKind.minimum, WidgetMeasure.limitRate) => 'Target adherence',
+        (TrackerKind.minimum, WidgetMeasure.violations) => 'Target violations',
         _ => measure.label,
       };
 
@@ -215,7 +220,7 @@ class WidgetSource {
       final limit = facts.goal(item, date)?.limit;
       if (value is num && limit != null) {
         recorded = true;
-        current = value <= limit ? current + 1 : 0;
+        current = item.kind.violatesThreshold(value, limit) ? 0 : current + 1;
         longest = math.max(current, longest);
       } else if (date != stats.today || limit == null) {
         current = 0;
@@ -255,7 +260,7 @@ class WidgetSource {
       if (span.start.isAfter(anchor) || anchor.isBefore(item.start)) {
         return null;
       }
-      if (item.kind == TrackerKind.limit) {
+      if (item.kind.threshold) {
         if (!item.covers(anchor)) return null;
         return limitStreak(stats, (
           start: item.start,
@@ -297,7 +302,7 @@ class WidgetSource {
       case WidgetMeasure.individualCompletions:
         return data.eligible == 0 ? null : data.positive.toDouble();
       case WidgetMeasure.bestStreak:
-        if (item.kind == TrackerKind.limit) {
+        if (item.kind.threshold) {
           return limitStreak(stats, span, best: true);
         }
         return data.eligible == 0
@@ -320,17 +325,17 @@ class WidgetSource {
             : _percent(fraction(done, due));
       case WidgetMeasure.violations:
       case WidgetMeasure.limitRate:
-        var evaluated = 0, exceeded = 0;
+        var evaluated = 0, violations = 0;
         for (final entry in data.numbers) {
           final limit = stats.facts.trackers.goal(item, entry.day)?.limit;
           if (limit == null) continue;
           evaluated++;
-          if (entry.value > limit) exceeded++;
+          if (item.kind.violatesThreshold(entry.value, limit)) violations++;
         }
         if (evaluated == 0) return null;
         return measure == WidgetMeasure.violations
-            ? exceeded.toDouble()
-            : _percent(fraction(evaluated - exceeded, evaluated));
+            ? violations.toDouble()
+            : _percent(fraction(evaluated - violations, evaluated));
     }
   }
 
@@ -708,7 +713,7 @@ AnalyticsSnapshot _calculateSnapshot(
   final tracker = source.tracker;
   final moving = definition.rolling;
   final hasLimitLine =
-      tracker?.kind == TrackerKind.limit &&
+      tracker?.kind.threshold == true &&
       definition.showLimit &&
       !runningTotal &&
       limitLineCompatible(view, measure, effectiveGrouping);
@@ -731,11 +736,11 @@ AnalyticsSnapshot _calculateSnapshot(
     if (hasLimitLine)
       (
         label: effectiveGrouping == WidgetGrouping.day
-            ? 'Limit'
-            : 'Average daily limit',
+            ? tracker!.kind.label
+            : 'Average daily ${tracker!.kind.label.toLowerCase()}',
         values: [
           for (final group in groups)
-            _historicalLimit(stats, tracker!, group, effectiveGrouping),
+            _historicalLimit(stats, tracker, group, effectiveGrouping),
         ],
       ),
     if (hasMovingLine)

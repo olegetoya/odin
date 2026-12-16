@@ -4,12 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:odin/app/shell.dart';
+import 'package:odin/app/obsidian.dart';
 import 'package:odin/features/calendar/calendar.dart';
 import 'package:odin/features/calendar/range_picker.dart';
 import 'package:odin/core/persistence/database.dart';
 import 'package:odin/features/tasks/schedule_conflicts.dart';
 import 'package:odin/features/tasks/task.dart';
 import 'package:odin/features/tasks/task_repository.dart';
+import 'package:odin/features/tasks/task_panel.dart';
 import 'package:odin/features/trackers/tracker_repository.dart';
 
 DateTime date(int day) => DateTime(2026, 12, day);
@@ -50,6 +52,54 @@ void expectSpan(DateTime start, DateTime end) =>
     expect(selection.span(date(9)), (start: start, end: end));
 
 void main() {
+  testWidgets('Calendar task dividers use dark theme contrast across accents', (
+    tester,
+  ) async {
+    final db = OdinDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final day = date(9);
+    final repo = TaskRepository(db, clock: () => day);
+    await repo.add(day, [const TaskDraft('First'), const TaskDraft('Second')]);
+    await repo.add(date(10), [const TaskDraft('Tomorrow')]);
+    final plan = await repo.read();
+    for (final accent in [const Color(0xff53d5e6), const Color(0xffd0d0d0)]) {
+      for (final dark in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: obsidian(
+              accent,
+              false,
+              palette: dark ? OdinPalette.dark : OdinPalette.light,
+            ),
+            home: Scaffold(
+              body: TaskPanel(
+                day,
+                const [],
+                TaskActions(repo),
+                plan: plan,
+                agenda: (start: day, end: date(10)),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final dividers = find.byType(Divider);
+        expect(dividers, findsNWidgets(dark ? 2 : 1));
+        for (final divider in tester.widgetList<Divider>(dividers)) {
+          final context = tester.element(dividers.first);
+          if (dark) {
+            expect(
+              divider.color!.computeLuminance(),
+              greaterThan(context.odin.border.computeLuminance()),
+            );
+          } else {
+            expect(divider.color, isNull);
+          }
+        }
+      }
+    }
+  });
+
   testWidgets(
     'Windows range supports Shift, reverse dragging, month navigation and Escape',
     (tester) async {

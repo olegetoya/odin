@@ -25,7 +25,9 @@ List<WidgetPreset> trackerPresets(WidgetSource source) {
   WidgetPreset bars(String label, String description) =>
       preset(label, WidgetView.bar, WidgetMeasure.total, description);
 
-  final choices = switch (source.tracker?.kind) {
+  final kind = source.tracker?.kind;
+  final minimum = kind == TrackerKind.minimum;
+  final choices = switch (kind) {
     TrackerKind.daily || TrackerKind.weekly => [
       metric(
         'Completion rate',
@@ -88,18 +90,29 @@ List<WidgetPreset> trackerPresets(WidgetSource source) {
         'Average local time of recorded values',
       ),
     ],
-    TrackerKind.limit => [
-      trend('Value over time', 'Line chart · Show limit line'),
+    TrackerKind.limit || TrackerKind.minimum => [
+      trend(
+        'Value over time',
+        'Line chart · Show ${kind!.label.toLowerCase()} line',
+      ),
       metric(
-        'Within limit',
+        source.measureLabel(WidgetMeasure.limitRate),
         WidgetMeasure.limitRate,
-        'Share of recorded days within limit',
+        minimum
+            ? 'Share of recorded days meeting the minimum'
+            : 'Share of recorded days within limit',
       ),
       metric(
         'Current streak',
         WidgetMeasure.currentStreak,
-        'Days within limit',
+        minimum ? 'Consecutive days meeting the minimum' : 'Days within limit',
       ),
+      if (minimum)
+        metric(
+          'Best streak',
+          WidgetMeasure.bestStreak,
+          'Longest run of days meeting the minimum',
+        ),
     ],
     null => [
       metric('Total', WidgetMeasure.total, 'Total across matched dates'),

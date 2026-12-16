@@ -56,7 +56,7 @@ class TrackerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = data.value(tracker, day);
     final limit = data.goal(tracker, day)?.limit;
-    final overLimit = limit != null && value is num && value > limit;
+    final overLimit = tracker.kind.violatesThreshold(value, limit);
     final displayValue = trackerValue(context, tracker, value, limit: limit);
     final warningColor = Theme.of(context).colorScheme.error;
     final messenger = ScaffoldMessenger.of(context);
@@ -221,7 +221,9 @@ class TrackerRow extends StatelessWidget {
         ),
         child: Text(
           value == null && limit == null ? 'Set value' : displayValue,
-          semanticsLabel: overLimit ? '$displayValue, over limit' : null,
+          semanticsLabel: overLimit
+              ? '$displayValue, ${tracker.kind.thresholdViolation}'
+              : null,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -229,12 +231,8 @@ class TrackerRow extends StatelessWidget {
     );
     if (valueOnly) {
       final minimum = switch (tracker.kind) {
-        TrackerKind.counter || TrackerKind.limit => minimumStepperWidth(
-          context,
-          tracker,
-          value as num?,
-          limit,
-        ),
+        TrackerKind.counter || TrackerKind.limit || TrackerKind.minimum =>
+          minimumStepperWidth(context, tracker, value as num?, limit),
         TrackerKind.numeric => 124.0,
         TrackerKind.rating => 120.0,
         _ => 48.0,
@@ -252,7 +250,9 @@ class TrackerRow extends StatelessWidget {
           !tracker.covers(day)
               ? 'Starts ${MaterialLocalizations.of(context).formatMediumDate(tracker.start)}'
               : displayValue,
-          semanticsLabel: overLimit ? '$displayValue, over limit' : null,
+          semanticsLabel: overLimit
+              ? '$displayValue, ${tracker.kind.thresholdViolation}'
+              : null,
           style: TextStyle(
             color: overLimit ? warningColor : context.odin.secondary,
           ),
@@ -262,7 +262,7 @@ class TrackerRow extends StatelessWidget {
     Widget card(double availableWidth) {
       final kind = tracker.kind;
       if (!OdinLayout.windows &&
-          (kind == TrackerKind.counter || kind == TrackerKind.limit)) {
+          (kind == TrackerKind.counter || kind.threshold)) {
         const cardRoom =
             TrackerCard.horizontalInsets +
             TrackerCard.iconWidth +
@@ -275,7 +275,7 @@ class TrackerRow extends StatelessWidget {
           value as num?,
           limit,
         );
-        final preferred = kind == TrackerKind.limit ? 184.0 : _counterWidth;
+        final preferred = kind.threshold ? 184.0 : _counterWidth;
         final actionsRoom = trailing == null
             ? 0.0
             : TrackerCard.rowGap +
@@ -313,7 +313,7 @@ class TrackerRow extends StatelessWidget {
       final width = switch (kind) {
         TrackerKind.numeric => 124.0,
         TrackerKind.counter => _counterWidth,
-        TrackerKind.limit => _limitWidth,
+        TrackerKind.limit || TrackerKind.minimum => _limitWidth,
         TrackerKind.rating => 58.0,
         _ => 148.0,
       };
@@ -321,7 +321,7 @@ class TrackerRow extends StatelessWidget {
       final reserve = switch (kind) {
         TrackerKind.counter when onToday =>
           70 + MediaQuery.textScalerOf(context).scale(56),
-        TrackerKind.limit when handle != null => 174.0,
+        TrackerKind.limit || TrackerKind.minimum when handle != null => 174.0,
         _ => handle == null ? 154.0 : _inlineWithHandle,
       };
       final fits = availableWidth >= width + reserve;

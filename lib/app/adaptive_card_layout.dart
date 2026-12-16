@@ -49,6 +49,8 @@ typedef LayoutCardId = ({CardKind kind, String value});
 String layoutId(LayoutCardId id) => '${id.kind.name}:${id.value}';
 
 class LayoutCard {
+  static const defaultActionWidth = 68.0;
+
   const LayoutCard({
     required this.id,
     required this.title,
@@ -56,7 +58,7 @@ class LayoutCard {
     this.family = CardFamily.solo,
     this.width = PanelWidth.full,
     this.minimumWidth = 0,
-    this.actionWidth = 68,
+    this.actionWidth = defaultActionWidth,
     this.editable = true,
     this.action,
   });

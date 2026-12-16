@@ -304,7 +304,7 @@ void main() {
           icon: TrackerIcon.check,
           unit: kind.units.first,
           start: now,
-          limit: kind == TrackerKind.limit ? 5 : null,
+          limit: kind.threshold ? 5 : null,
         ),
       );
     }
@@ -437,7 +437,10 @@ void main() {
     );
     await tap(tester, find.text('OK'));
     expect(find.byTooltip('Manage counter'), findsNothing);
-    expect(find.byType(TrackerRow), findsNWidgets(7));
+    expect(
+      find.byType(TrackerRow),
+      findsNWidgets(TrackerKind.values.length - 1),
+    );
     await tap(tester, nav.at(3));
     tester.widget<InsightsPage>(find.byType(InsightsPage)).openTrackerDay!(
       dec(17),

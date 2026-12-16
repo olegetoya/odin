@@ -8,12 +8,25 @@ enum TrackerKind {
   duration('Duration'),
   rating('Rating'),
   time('Time'),
-  limit('Limit');
+  limit('Limit'),
+  minimum('Minimum');
 
   const TrackerKind(this.label);
   final String label;
 
   bool get habit => this == daily || this == weekly;
+  bool get threshold => this == limit || this == minimum;
+
+  bool violatesThreshold(Object? value, num? threshold) =>
+      value is num &&
+      threshold != null &&
+      (this == minimum
+          ? value < threshold
+          : this == limit && value > threshold);
+
+  String get thresholdViolation =>
+      this == minimum ? 'below minimum' : 'over limit';
+
   bool get checkable => habit;
 
   List<TrackerUnit> get units => switch (this) {
@@ -26,7 +39,7 @@ enum TrackerKind {
       TrackerUnit.kilometers,
       TrackerUnit.celsius,
     ],
-    limit => [
+    limit || minimum => [
       TrackerUnit.count,
       TrackerUnit.grams,
       TrackerUnit.milligrams,
@@ -47,7 +60,7 @@ enum TrackerKind {
       duration => value is int && value >= 0 && value <= 1440,
       rating => value is int && value >= 1 && value <= 10,
       time => value is int && value >= 0 && value < 1440,
-      limit =>
+      limit || minimum =>
         value is num &&
             value.isFinite &&
             value >= 0 &&
@@ -197,12 +210,10 @@ enum TrackerIcon {
       values.where((icon) => icon.name == id).firstOrNull ?? check;
 }
 
-enum TrackerSetting { target, completionXp, weeklyXp, limit }
+enum TrackerSetting { target, limit }
 
 class TrackerDraft {
   static const defaultTarget = 1;
-  static const defaultCompletionXp = 10;
-  static const defaultWeeklyXp = 30;
 
   const TrackerDraft({
     required this.title,
@@ -211,8 +222,6 @@ class TrackerDraft {
     required this.unit,
     required this.start,
     this.target = defaultTarget,
-    this.completionXp = defaultCompletionXp,
-    this.weeklyXp = defaultWeeklyXp,
     this.limit,
     this.editedSettings,
   });
@@ -223,8 +232,6 @@ class TrackerDraft {
   final TrackerUnit unit;
   final DateTime start;
   final int target;
-  final int completionXp;
-  final int weeklyXp;
   final num? limit;
   final Set<TrackerSetting>? editedSettings;
 }
@@ -273,17 +280,9 @@ class Tracker {
 }
 
 class TrackerGoal {
-  const TrackerGoal(
-    this.effective,
-    this.target,
-    this.completionXp,
-    this.weeklyXp,
-    this.limit,
-  );
+  const TrackerGoal(this.effective, this.target, this.limit);
   final DateTime effective;
   final int target;
-  final int completionXp;
-  final int weeklyXp;
   final num? limit;
 }
 

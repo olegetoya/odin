@@ -226,6 +226,7 @@ Future<void> changeStreakFreeze(
                   ),
                 TextFormField(
                   initialValue: reason,
+                  textCapitalization: TextCapitalization.sentences,
                   maxLines: 2,
                   decoration: const InputDecoration(
                     labelText: 'Reason (optional)',

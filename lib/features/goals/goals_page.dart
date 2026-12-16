@@ -171,6 +171,9 @@ class GoalsSectionState extends State<GoalsSection> {
       source: source,
       measure: measure,
       todayPin: pin,
+      placementWidth:
+          current.where((item) => item.id == existing?.id).firstOrNull?.width ??
+          PanelWidth.full,
       persist: existing != null
           ? null
           : (edit) async => undo = await repository.create(

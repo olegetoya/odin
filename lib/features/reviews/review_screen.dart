@@ -131,6 +131,7 @@ class ReviewTextFieldState extends State<ReviewTextField> {
   @override
   Widget build(BuildContext context) => TextField(
     controller: text,
+    textCapitalization: TextCapitalization.sentences,
     minLines: 1,
     maxLines: 4,
     decoration: InputDecoration(labelText: widget.label),

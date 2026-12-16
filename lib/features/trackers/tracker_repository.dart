@@ -115,8 +115,6 @@ class TrackerRepository {
             TrackerGoal(
               _date(row, 'effective_day'),
               row['target'] as int,
-              row['completion_xp'] as int,
-              row['weekly_xp'] as int,
               row['limit_value'] as num?,
             ),
           );
@@ -182,8 +180,7 @@ class TrackerRepository {
         draft.start.year > 9999 ||
         (draft.kind == TrackerKind.weekly &&
             (draft.target < 1 || draft.target > 7)) ||
-        (draft.kind.habit && (draft.completionXp < 0 || draft.weeklyXp < 0)) ||
-        (draft.kind == TrackerKind.limit &&
+        (draft.kind.threshold &&
             (draft.limit == null ||
                 !draft.kind.accepts(draft.limit, draft.unit)))) {
       throw ArgumentError('Invalid tracker settings');
@@ -192,9 +189,10 @@ class TrackerRepository {
 
   _Row _goalValues(TrackerDraft draft) => {
     'target': draft.kind == TrackerKind.weekly ? draft.target : 1,
-    'completion_xp': draft.kind.habit ? draft.completionXp : 0,
-    'weekly_xp': draft.kind == TrackerKind.weekly ? draft.weeklyXp : 0,
-    'limit_value': draft.kind == TrackerKind.limit ? draft.limit : null,
+    // Legacy columns are required by the existing schema and outbox format.
+    'completion_xp': 0,
+    'weekly_xp': 0,
+    'limit_value': draft.kind.threshold ? draft.limit : null,
   };
 
   Future<String?> create(TrackerDraft draft) => _commit('create', (
@@ -219,7 +217,7 @@ class TrackerRepository {
         'archived_day': null,
         'position': next.read<int>('position'),
       }),
-      if (draft.kind.habit || draft.kind == TrackerKind.limit)
+      if (draft.kind.habit || draft.kind.threshold)
         _Change(_Entity.goal, null, {
           'id': newRecordId(),
           'tracker_id': id,
@@ -254,7 +252,7 @@ class TrackerRepository {
           'icon': draft.icon.name,
         }),
     ];
-    if (!tracker.kind.habit && tracker.kind != TrackerKind.limit) {
+    if (tracker.kind != TrackerKind.weekly && !tracker.kind.threshold) {
       return changes;
     }
     final versions = await _rows(
@@ -270,22 +268,17 @@ class TrackerRepository {
     final current = at(currentDay);
     if (expectedLimit != null &&
         current?['limit_value'] != expectedLimit.value) {
-      throw StateError('The daily limit changed before saving.');
+      throw StateError('The daily threshold changed before saving.');
     }
     final values = _goalValues(draft);
     final effectiveDays = {
       for (final (setting, field) in switch (tracker.kind) {
-        TrackerKind.weekly => [
-          (TrackerSetting.target, 'target'),
-          (TrackerSetting.weeklyXp, 'weekly_xp'),
-          (TrackerSetting.completionXp, 'completion_xp'),
-        ],
-        TrackerKind.daily => [(TrackerSetting.completionXp, 'completion_xp')],
+        TrackerKind.weekly => [(TrackerSetting.target, 'target')],
         _ => [(TrackerSetting.limit, 'limit_value')],
       })
         if (draft.editedSettings?.contains(setting) ??
             (values[field] != current?[field]))
-          field: field == 'target' || field == 'weekly_xp'
+          field: field == 'target'
               ? dayKey(trackerSettingsDay(tracker, today, weekly: true))
               : currentDay,
     };
@@ -724,7 +717,7 @@ class TrackerRepository {
         (checkable && !tracker.kind.checkable) ||
         (adjusting &&
             tracker.kind != TrackerKind.counter &&
-            tracker.kind != TrackerKind.limit)) {
+            !tracker.kind.threshold)) {
       return [];
     }
     if (tracker.kind == TrackerKind.duration && await _running(id) != null) {

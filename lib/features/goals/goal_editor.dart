@@ -1,6 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/day_picker.dart';
+import '../../app/adaptive_card_layout.dart'
+    show CardFamily, CardKind, LayoutCard, LayoutCardControls, LayoutPolicy;
 import '../../app/layout.dart';
 import '../../app/obsidian.dart';
 import '../../core/record_id.dart';
@@ -24,11 +28,19 @@ Future<GoalEdit?> editGoal(
   WidgetSource? source,
   WidgetMeasure? measure,
   ChartPin? todayPin,
+  PanelWidth placementWidth = PanelWidth.full,
   Future<void> Function(GoalEdit)? persist,
 }) => showDialog<GoalEdit>(
   context: context,
-  builder: (_) =>
-      _GoalEditor(stats, existing, source, measure, todayPin, persist),
+  builder: (_) => _GoalEditor(
+    stats,
+    existing,
+    source,
+    measure,
+    todayPin,
+    placementWidth,
+    persist,
+  ),
 );
 
 Future<void> editLinkedGoal(
@@ -42,7 +54,13 @@ Future<void> editLinkedGoal(
   final config = AnalyticsConfig(repository.db);
   final pin = await config.pinFor(goal.id, windows);
   if (!context.mounted || goal.archived) return;
-  final result = await editGoal(context, stats, existing: goal, todayPin: pin);
+  final result = await editGoal(
+    context,
+    stats,
+    existing: goal,
+    todayPin: pin,
+    placementWidth: pin?.width ?? PanelWidth.full,
+  );
   if (result != null) {
     await repository.save(
       result.goal,
@@ -62,6 +80,7 @@ class _GoalEditor extends StatefulWidget {
     this.templateSource,
     this.templateMeasure,
     this.todayPin,
+    this.placementWidth,
     this.persist,
   );
   final Statistics stats;
@@ -69,6 +88,7 @@ class _GoalEditor extends StatefulWidget {
   final WidgetSource? templateSource;
   final WidgetMeasure? templateMeasure;
   final ChartPin? todayPin;
+  final PanelWidth placementWidth;
   final Future<void> Function(GoalEdit)? persist;
 
   @override
@@ -104,9 +124,11 @@ class _GoalEditorState extends State<_GoalEditor>
   late DateTime? start =
       widget.existing?.start ?? (template ? widget.stats.today : null);
   late DateTime? end = widget.existing?.end;
-  late bool ongoing = widget.existing != null && widget.existing!.end == null;
   late bool upper =
-      widget.existing?.upper ?? source?.tracker?.kind == TrackerKind.limit;
+      widget.existing?.upper ??
+      (source?.tracker?.kind == TrackerKind.limit &&
+          measure != null &&
+          goalAllowsUpper(source!, measure!));
   late bool ring = widget.existing?.ring ?? false;
   late GoalPeriod period = widget.existing?.period ?? GoalPeriod.month;
   late bool todayPin = widget.todayPin != null;
@@ -133,7 +155,9 @@ class _GoalEditorState extends State<_GoalEditor>
     setState(() {
       source = next;
       measure = goalTemplates(next).first.measure;
-      upper = next.tracker?.kind == TrackerKind.limit;
+      upper =
+          next.tracker?.kind == TrackerKind.limit &&
+          goalAllowsUpper(next, measure!);
       target.clear();
     });
   }
@@ -209,6 +233,52 @@ class _GoalEditorState extends State<_GoalEditor>
     );
   }
 
+  Widget _preview(Goal goal) {
+    final media = MediaQuery.of(context);
+    final desktopFrame = media.size.width >= OdinLayout.sidebarBreakpoint;
+    final workspaceWidth = math.min(
+      OdinLayout.workspaceMaxWidth,
+      media.size.width -
+          media.padding.horizontal -
+          (desktopFrame
+              ? OdinLayout.sidebarWidth + 2 * OdinLayout.desktopInset
+              : 2 * OdinLayout.compactInset),
+    );
+    final policy = LayoutPolicy(
+      workspaceWidth,
+      OdinLayout.windows,
+      media.textScaler.scale(14) / 14,
+    );
+    final card = LayoutCard(
+      id: (kind: CardKind.goal, value: goal.id),
+      title: goal.title,
+      family: CardFamily.goal,
+      child: LayoutCardControls(
+        editing: false,
+        controls: null,
+        actionWidth: LayoutCard.defaultActionWidth,
+        child: GoalCard(
+          goal,
+          widget.stats,
+          previewOutline: OdinLayout.windows
+              ? null
+              : Theme.of(context).colorScheme.primary,
+          actions: const ExcludeSemantics(
+            child: IconButton(onPressed: null, icon: Icon(Icons.more_vert)),
+          ),
+        ),
+      ),
+    );
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.topStart,
+      child: SizedBox(
+        width: policy.effective(card, widget.placementWidth),
+        child: card.child,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -239,13 +309,11 @@ class _GoalEditorState extends State<_GoalEditor>
           : entered;
       final valid =
           calculation != null && validGoalTarget(item!, calculation, amount);
-      final badDates =
-          !ongoing && start != null && end != null && end!.isBefore(start!);
+      final badDates = start != null && end != null && end!.isBefore(start!);
       final id = widget.existing?.id;
       final allowUpper =
           calculation != null && goalAllowsUpper(item!, calculation);
-      final sample =
-          !valid || start == null || !ongoing && (end == null || badDates)
+      final sample = !valid || start == null || badDates
           ? null
           : Goal(
               id: id ?? 'preview',
@@ -253,25 +321,17 @@ class _GoalEditorState extends State<_GoalEditor>
               measure: calculation,
               target: amount!,
               start: start!,
-              end: ongoing ? null : end,
+              end: end,
               title: title.text.trim(),
               upper: allowUpper && upper,
               period: period,
               ring: ring,
               achievedAt: widget.existing?.achievedAt,
             );
-      final accumulating =
-          calculation != null &&
-          !upper &&
-          !calculation.streak &&
-          (calculation == WidgetMeasure.total ||
-              calculation == WidgetMeasure.positive ||
-              calculation == WidgetMeasure.individualCompletions);
       final maintenance =
-          ongoing &&
+          end == null &&
           calculation != null &&
-          !accumulating &&
-          !calculation.streak;
+          !Goal.completesEarly(calculation, upper: allowUpper && upper);
       final unit = calculation == null
           ? ''
           : duration
@@ -284,6 +344,7 @@ class _GoalEditorState extends State<_GoalEditor>
         children: [
           TextField(
             controller: title,
+            textCapitalization: TextCapitalization.sentences,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               labelText: 'Goal title (optional)',
@@ -367,15 +428,20 @@ class _GoalEditorState extends State<_GoalEditor>
                       : 'Start · ${dates.formatMediumDate(start!)}',
                 ),
               ),
-              if (!ongoing)
-                OutlinedButton.icon(
-                  onPressed: () => _date(false),
-                  icon: const Icon(Icons.calendar_today, size: 16),
-                  label: Text(
-                    end == null
-                        ? 'Set end date'
-                        : 'End · ${dates.formatMediumDate(end!)}',
-                  ),
+              OutlinedButton.icon(
+                onPressed: () => _date(false),
+                icon: const Icon(Icons.calendar_today, size: 16),
+                label: Text(
+                  end == null
+                      ? 'Set end date (optional)'
+                      : 'End · ${dates.formatMediumDate(end!)}',
+                ),
+              ),
+              if (end != null)
+                IconButton(
+                  tooltip: 'Clear end date',
+                  onPressed: () => setState(() => end = null),
+                  icon: const Icon(Icons.close, size: 18),
                 ),
             ],
           ),
@@ -384,12 +450,6 @@ class _GoalEditorState extends State<_GoalEditor>
               'End date must be on or after start date.',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('No end date'),
-            value: ongoing,
-            onChanged: (value) => setState(() => ongoing = value ?? false),
-          ),
           if (maintenance)
             analyticsField('Calendar period', period, [
               (GoalPeriod.week, 'Week'),
@@ -427,17 +487,11 @@ class _GoalEditorState extends State<_GoalEditor>
       final preview = sample == null
           ? Text(
               template
-                  ? 'Enter a target and choose an end date or No end date.'
-                  : 'Choose a source, enter a target and set the dates.',
+                  ? 'Enter a target to see the preview.'
+                  : 'Choose a source, enter a target and set a start date.',
               style: TextStyle(color: context.odin.secondary),
             )
-          : GoalCard(
-              sample,
-              widget.stats,
-              previewOutline: OdinLayout.windows
-                  ? null
-                  : Theme.of(context).colorScheme.primary,
-            );
+          : _preview(sample);
       final creating = id == null;
       return AnalyticsDialog(
         title: creating ? 'New goal' : 'Edit goal',

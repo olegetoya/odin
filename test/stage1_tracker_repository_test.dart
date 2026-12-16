@@ -22,8 +22,6 @@ void main() {
     String? title,
     num? limit,
     int target = 2,
-    int xp = 10,
-    int weeklyXp = 30,
     Set<TrackerSetting>? edited,
   }) => TrackerDraft(
     title: title ?? kind.label,
@@ -33,8 +31,6 @@ void main() {
     start: start ?? day(-10),
     limit: limit,
     target: target,
-    completionXp: xp,
-    weeklyXp: weeklyXp,
     editedSettings: edited,
   );
 
@@ -56,9 +52,7 @@ void main() {
         (TrackerKind.time, 0),
         (TrackerKind.limit, 7),
       ]) {
-        await repo.create(
-          draft(kind, limit: kind == TrackerKind.limit ? 3 : null),
-        );
+        await repo.create(draft(kind, limit: kind.threshold ? 3 : null));
         final tracker = (await repo.read()).trackers.last;
         await repo.setValue(tracker.id, day(0), value);
         if (kind == TrackerKind.counter) await repo.archive(tracker.id);
@@ -259,10 +253,15 @@ void main() {
     final snapshot = await repo.read();
     expect(snapshot.goal(tracker, day(-1))?.target, 2);
     expect(snapshot.goal(tracker, day(0))?.target, 4);
-    final pending = snapshot.goal(tracker, day(7))!;
+    expect(snapshot.goal(tracker, day(7))?.target, 4);
+    final legacy = await db
+        .customSelect(
+          "SELECT completion_xp, weekly_xp FROM tracker_goal_versions WHERE id = 'pending'",
+        )
+        .getSingle();
     expect(
-      (pending.target, pending.completionXp, pending.weeklyXp),
-      (4, 40, 50),
+      (legacy.read<int>('completion_xp'), legacy.read<int>('weekly_xp')),
+      (40, 50),
     );
     expect(
       (await db
@@ -282,22 +281,18 @@ void main() {
     );
   });
 
-  test('all eight kinds preserve identity and reopen editable fields, with daily and future-start versions', () async {
+  test('all tracker kinds preserve identity and reopen editable fields, with daily and future-start versions', () async {
     final db = OdinDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     TrackerRepository repo() => TrackerRepository(db, clock: () => day(3));
     for (final kind in TrackerKind.values) {
-      await repo().create(
-        draft(kind, limit: kind == TrackerKind.limit ? 3 : null),
-      );
+      await repo().create(draft(kind, limit: kind.threshold ? 3 : null));
       final before = (await repo().read()).trackers.last;
       final replacement = draft(
         kind,
         title: 'Edited ${kind.label}',
         target: 3,
-        limit: kind == TrackerKind.limit ? 2 : null,
-        xp: 20,
-        weeklyXp: 45,
+        limit: kind.threshold ? 2 : null,
       );
       await repo().edit(before.id, replacement);
       final after = await repo().read();
@@ -310,15 +305,11 @@ void main() {
         (edited.title, edited.icon),
         (replacement.title, replacement.icon),
       );
-      if (kind.habit) {
-        expect(after.goal(edited, day(2))?.completionXp, 10);
-        expect(after.goal(edited, day(3))?.completionXp, 20);
-      }
       if (kind == TrackerKind.weekly) {
-        expect(after.goal(edited, day(-1))?.weeklyXp, 30);
-        expect(after.goal(edited, day(0))?.weeklyXp, 45);
+        expect(after.goal(edited, day(-1))?.target, 2);
+        expect(after.goal(edited, day(0))?.target, 3);
       }
-      if (kind == TrackerKind.limit) {
+      if (kind.threshold) {
         expect(after.goal(edited, day(2))?.limit, 3);
         expect(after.goal(edited, day(3))?.limit, 2);
       }

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../insights/analytics_panels.dart' show spanLabel;
 import '../../app/obsidian.dart';
+import '../../app/adaptive_card_layout.dart';
 import '../insights/analytics_widget.dart';
 import '../insights/analytics_widget_card.dart' show formatWidgetValue;
 import '../insights/charts.dart';
@@ -41,6 +42,8 @@ class GoalCard extends StatelessWidget {
         'Since ${local.formatMediumDate(goal.start)}',
       _ => spanLabel(context, result.range),
     };
+    final controls = LayoutCardControls.of(context);
+    final actionWidth = controls?.actionWidth ?? (actions == null ? 0.0 : 48.0);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final achieved = result.status == GoalStatus.achieved;
@@ -113,12 +116,10 @@ class GoalCard extends StatelessWidget {
         children: [
           LayoutBuilder(
             builder: (context, box) {
-              final label = progress;
+              final label = progress ?? 'N/A';
               final labelLimit = box.maxWidth * .45;
-              final labelSize = label == null
-                  ? Size.zero
-                  : measure(TextSpan(text: label), labelLimit);
-              final labelWidth = label == null ? 0.0 : labelSize.width + 8;
+              final labelSize = measure(TextSpan(text: label), labelLimit);
+              final labelWidth = labelSize.width + 8;
               final valueWidth = (box.maxWidth - labelWidth).clamp(
                 0.0,
                 box.maxWidth,
@@ -126,7 +127,7 @@ class GoalCard extends StatelessWidget {
               final valueSize = measure(valueText, valueWidth);
               final valueHalfHeight = valueSize.height / 2;
               final inlineDate =
-                  actions == null &&
+                  actionWidth == 0 &&
                   title.width + 10 + date.width <= box.maxWidth;
               final aboveDate = valueHalfHeight + 14;
               final keepClear = <(double width, double verticalDistance)>[
@@ -146,64 +147,111 @@ class GoalCard extends StatelessWidget {
               const gap = 8.0;
               double diameter = 0;
               double inset = 0;
-              if (goal.ring && label != null) {
-                for (double size = 112; size >= 48; size--) {
-                  final radius = size / 2;
-                  final headerDistance = aboveDate + date.height + 4 + 8;
-                  final menuInset = actions != null && radius > headerDistance
-                      ? math.max(
-                          0.0,
-                          48 +
-                              gap -
-                              radius +
-                              math.sqrt(
-                                radius * radius -
-                                    headerDistance * headerDistance,
-                              ),
-                        )
-                      : minimumInset;
-                  final availableInset = keepClear.fold(preferredInset, (
+              for (double size = 112; size >= 48; size--) {
+                final radius = size / 2;
+                final headerDistance = aboveDate + date.height + 4 + 8;
+                final menuInset = actionWidth > 0 && radius > headerDistance
+                    ? math.max(
+                        0.0,
+                        actionWidth +
+                            gap -
+                            radius +
+                            math.sqrt(
+                              radius * radius - headerDistance * headerDistance,
+                            ),
+                      )
+                    : minimumInset;
+                final availableInset = keepClear.fold(preferredInset, (
+                  end,
+                  item,
+                ) {
+                  final (width, distance) = item;
+                  if (distance + 2 >= radius) return end;
+                  final chord = math.sqrt(
+                    radius * radius - distance * distance,
+                  );
+                  return math.min(
                     end,
-                    item,
-                  ) {
-                    final (width, distance) = item;
-                    if (distance + 2 >= radius) return end;
-                    final chord = math.sqrt(
-                      radius * radius - distance * distance,
-                    );
-                    return math.min(
-                      end,
-                      box.maxWidth - width - gap - radius - chord,
-                    );
-                  });
-                  if (availableInset < menuInset) continue;
-                  diameter = size;
-                  inset = availableInset;
-                  break;
-                }
+                    box.maxWidth - width - gap - radius - chord,
+                  );
+                });
+                if (availableInset < menuInset) continue;
+                diameter = size;
+                inset = availableInset;
+                break;
               }
-              final showRing = diameter > 0;
-              final row = Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
-                children: [
-                  Expanded(
-                    child: Text.rich(
-                      valueText,
-                      semanticsLabel:
-                          '${format(value)}, target ${goal.upper ? 'at most ' : ''}${format(target)}',
+              final showRing = goal.ring && diameter > 0;
+              final compact = diameter == 0;
+              final compactSize = math.min(64.0, box.maxWidth * .28);
+              final fill = ratio?.clamp(0.0, 1.0);
+              Widget ring() => IgnorePointer(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Semantics(
+                      label: fill == null
+                          ? 'Goal progress unavailable'
+                          : 'Goal progress, $label',
+                      child: ExcludeSemantics(
+                        child: CircularProgressIndicator(
+                          value: fill ?? 0,
+                          backgroundColor: context.odin.border,
+                          color: color,
+                          strokeWidth: 4,
+                          strokeAlign:
+                              CircularProgressIndicator.strokeAlignInside,
+                        ),
+                      ),
                     ),
-                  ),
-                  if (showRing)
-                    SizedBox(width: labelSize.width, height: labelSize.height)
-                  else if (label != null)
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: labelLimit),
-                      child: Text(label, style: TextStyle(color: color)),
+                    ExcludeSemantics(
+                      child: Padding(
+                        padding: const EdgeInsets.all(9),
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                ],
+                  ],
+                ),
               );
-              final fill = ratio?.clamp(0.0, 1.0) ?? 0.0;
+              final row = ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: compact ? compactSize : 0,
+                ),
+                child: Row(
+                  crossAxisAlignment: compact
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        valueText,
+                        semanticsLabel:
+                            '${format(value)}, target ${goal.upper ? 'at most ' : ''}${format(target)}',
+                      ),
+                    ),
+                    if (showRing)
+                      SizedBox(width: labelSize.width, height: labelSize.height)
+                    else if (goal.ring)
+                      SizedBox.square(dimension: compactSize, child: ring())
+                    else if (progress != null)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: labelLimit),
+                        child: Text(progress, style: TextStyle(color: color)),
+                      ),
+                  ],
+                ),
+              );
               return Column(
                 spacing: 8,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -221,53 +269,17 @@ class GoalCard extends StatelessWidget {
                               2,
                           width: diameter,
                           height: diameter,
-                          child: IgnorePointer(
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                Semantics(
-                                  label: 'Goal progress, $label',
-                                  child: ExcludeSemantics(
-                                    child: CircularProgressIndicator(
-                                      value: fill,
-                                      backgroundColor: context.odin.border,
-                                      color: color,
-                                      strokeWidth: 4,
-                                      strokeAlign: CircularProgressIndicator
-                                          .strokeAlignInside,
-                                    ),
-                                  ),
-                                ),
-                                ExcludeSemantics(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(9),
-                                    child: Center(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          label!,
-                                          style: TextStyle(
-                                            color: color,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          child: ring(),
                         ),
                       ],
                     )
                   else
                     row,
-                  if (showRing)
+                  if (goal.ring || progress == null)
                     const SizedBox(height: progressThickness)
-                  else if (label != null)
+                  else
                     LinearProgressIndicator(
-                      value: fill,
+                      value: fill ?? 0,
                       color: color,
                       backgroundColor: context.odin.border,
                       minHeight: progressThickness,

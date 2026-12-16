@@ -138,7 +138,8 @@ List<ChartKind> trackerCharts(Tracker tracker) => switch (tracker.kind) {
   TrackerKind.daily ||
   TrackerKind.weekly ||
   TrackerKind.time ||
-  TrackerKind.limit => const [ChartKind.line, ChartKind.bar],
+  TrackerKind.limit ||
+  TrackerKind.minimum => const [ChartKind.line, ChartKind.bar],
   TrackerKind.counter || TrackerKind.duration => ChartKind.values,
   _ => const [ChartKind.line, ChartKind.bar, ChartKind.histogram],
 };
@@ -279,9 +280,9 @@ Widget trackerChart(
         name: '$movingDays-day average',
         values: aggregate(stats.rolling(tracker, span, movingDays)),
       ),
-    if (tracker.kind == TrackerKind.limit)
+    if (tracker.kind.threshold)
       (
-        name: 'Limit',
+        name: tracker.kind.label,
         values: [
           for (final part in windows)
             if (!part.start.isAfter(data.span.end) &&
@@ -325,13 +326,13 @@ class TrackerDetails extends StatelessWidget {
     final meanTime = kind == TrackerKind.time
         ? circularTime(data.numbers.map((e) => e.value))
         : null;
-    final violations = kind == TrackerKind.limit
+    final violations = kind.threshold
         ? data.numbers.where((entry) {
             final limit = stats.facts.trackers.goal(tracker, entry.day)?.limit;
-            return limit != null && entry.value > limit;
+            return kind.violatesThreshold(entry.value, limit);
           }).length
         : 0;
-    final evaluated = kind == TrackerKind.limit
+    final evaluated = kind.threshold
         ? data.numbers
               .where(
                 (entry) =>
@@ -373,9 +374,9 @@ class TrackerDetails extends StatelessWidget {
               Text(
                 'First to last ${number(data.numbers.last.value - data.numbers.first.value)} ${tracker.unit.label}',
               ),
-            if (kind == TrackerKind.limit)
+            if (kind.threshold)
               Text(
-                'Within limit ${percent(fraction(evaluated - violations, evaluated))} · $violations exceeded',
+                '${kind == TrackerKind.minimum ? 'Target adherence' : 'Within limit'} ${percent(fraction(evaluated - violations, evaluated))} · $violations ${kind == TrackerKind.minimum ? 'below minimum' : 'exceeded'}',
               ),
           ],
           if (progress != null)
@@ -443,10 +444,10 @@ class _EntryHistoryState extends State<_EntryHistory> {
         final value = kind == TrackerKind.time
             ? widget.localTime((item.value as num).toDouble())
             : item.value;
-        final limit = kind == TrackerKind.limit
+        final limit = kind.threshold
             ? widget.stats.facts.trackers.goal(tracker, item.day)?.limit
             : null;
-        return '${dates.formatCompactDate(item.day)} · $value${limit == null ? '' : ' · Limit $limit'}';
+        return '${dates.formatCompactDate(item.day)} · $value${limit == null ? '' : ' · ${kind.label} $limit'}';
       });
     }
     if (count == 0) return const SizedBox.shrink();

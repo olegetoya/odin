@@ -55,10 +55,6 @@ class _TrackerEditorState extends State<_TrackerEditor> {
   late TrackerIcon icon = widget.tracker?.icon ?? TrackerIcon.check;
   late DateTime start = widget.tracker?.start ?? widget.today;
   late int target = goal?.target ?? TrackerDraft.defaultTarget;
-  late String xp = (goal?.completionXp ?? TrackerDraft.defaultCompletionXp)
-      .toString();
-  late String weeklyXp = (goal?.weeklyXp ?? TrackerDraft.defaultWeeklyXp)
-      .toString();
   late String limit = _limitInput(goal?.limit);
 
   String _limitInput(num? value) {
@@ -74,11 +70,6 @@ class _TrackerEditorState extends State<_TrackerEditor> {
       ? int.tryParse(limit.trim())
       : double.tryParse(limit.trim().replaceAll(',', '.'));
 
-  String? _xpValidator(String? value) {
-    final parsed = int.tryParse(value?.trim() ?? '');
-    return parsed == null || parsed < 0 ? 'Enter zero or more XP' : null;
-  }
-
   Future<void> _save() async {
     if (saving || !form.currentState!.validate()) return;
     final draft = TrackerDraft(
@@ -88,13 +79,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
       unit: unit,
       start: start,
       target: target,
-      completionXp: kind.habit
-          ? int.parse(xp.trim())
-          : TrackerDraft.defaultCompletionXp,
-      weeklyXp: kind == TrackerKind.weekly
-          ? int.parse(weeklyXp.trim())
-          : TrackerDraft.defaultWeeklyXp,
-      limit: kind == TrackerKind.limit ? parsedLimit : null,
+      limit: kind.threshold ? parsedLimit : null,
       editedSettings: Set.of(edited),
     );
     final tracker = widget.tracker;
@@ -109,7 +94,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
     });
     try {
       ({num? value})? expectedLimit;
-      if (kind == TrackerKind.limit && edited.contains(TrackerSetting.limit)) {
+      if (kind.threshold && edited.contains(TrackerSetting.limit)) {
         final current = await repository.read();
         final today = repository.today;
         final effective = trackerSettingsDay(tracker, today);
@@ -117,8 +102,13 @@ class _TrackerEditorState extends State<_TrackerEditor> {
         expectedLimit = (value: old);
         if (!mounted) return;
         if (old != null &&
-            draft.limit! > old &&
-            !await _confirmLimitIncrease(old, draft.limit!, effective, today)) {
+            kind.violatesThreshold(draft.limit, old) &&
+            !await _confirmRelaxedThreshold(
+              old,
+              draft.limit!,
+              effective,
+              today,
+            )) {
           return;
         }
       }
@@ -134,7 +124,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
     }
   }
 
-  Future<bool> _confirmLimitIncrease(
+  Future<bool> _confirmRelaxedThreshold(
     num old,
     num next,
     DateTime effective,
@@ -151,8 +141,11 @@ class _TrackerEditorState extends State<_TrackerEditor> {
             return unit == TrackerUnit.count ? digits : '$digits ${unit.label}';
           }
 
+          final lowering = kind == TrackerKind.minimum;
+          final action = lowering ? 'Lower' : 'Increase';
+          final threshold = kind.label.toLowerCase();
           return AlertDialog(
-            title: const Text('Increase daily limit?'),
+            title: Text('$action daily $threshold?'),
             scrollable: true,
             content: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -177,8 +170,8 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                     ),
                   ),
                 ),
-                const Text(
-                  'You set this limit for a reason. Are you sure you want to increase it?',
+                Text(
+                  'You set this $threshold for a reason. Are you sure you want to ${action.toLowerCase()} it?',
                 ),
                 Text(
                   effective == today
@@ -195,7 +188,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Increase limit'),
+                child: Text('$action $threshold'),
               ),
             ],
           );
@@ -222,6 +215,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                 children: [
                   TextFormField(
                     autofocus: creating,
+                    textCapitalization: TextCapitalization.sentences,
                     initialValue: title,
                     decoration: const InputDecoration(
                       labelText: 'Tracker name',
@@ -292,43 +286,16 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                         edited.add(TrackerSetting.target);
                       },
                     ),
-                  if (kind.habit)
+                  if (kind.threshold)
                     TextFormField(
-                      key: const ValueKey('completion XP'),
-                      initialValue: xp,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'XP per completion',
-                      ),
-                      onChanged: (value) {
-                        xp = value;
-                        edited.add(TrackerSetting.completionXp);
-                      },
-                      validator: _xpValidator,
-                    ),
-                  if (kind == TrackerKind.weekly)
-                    TextFormField(
-                      key: const ValueKey('weekly XP'),
-                      initialValue: weeklyXp,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'XP per weekly goal',
-                      ),
-                      onChanged: (value) {
-                        weeklyXp = value;
-                        edited.add(TrackerSetting.weeklyXp);
-                      },
-                      validator: _xpValidator,
-                    ),
-                  if (kind == TrackerKind.limit)
-                    TextFormField(
-                      key: const ValueKey('daily limit'),
+                      key: ValueKey('daily ${kind.label.toLowerCase()}'),
                       initialValue: limit,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
                       decoration: InputDecoration(
-                        labelText: 'Daily limit (${unit.label})',
+                        labelText:
+                            'Daily ${kind.label.toLowerCase()} (${unit.label})',
                       ),
                       onChanged: (value) {
                         limit = value;
@@ -337,7 +304,7 @@ class _TrackerEditorState extends State<_TrackerEditor> {
                       validator: (_) =>
                           parsedLimit == null ||
                               !kind.accepts(parsedLimit, unit)
-                          ? 'Enter a nonnegative limit'
+                          ? 'Enter a nonnegative ${kind.label.toLowerCase()}'
                           : null,
                     ),
                   if (creating)

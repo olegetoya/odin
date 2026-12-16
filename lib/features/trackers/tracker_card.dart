@@ -120,7 +120,7 @@ class TrackerCard extends StatelessWidget {
                         tracker.title,
                         maxLines:
                             tracker.kind == TrackerKind.counter ||
-                                tracker.kind == TrackerKind.limit ||
+                                tracker.kind.threshold ||
                                 tracker.kind == TrackerKind.time ||
                                 tracker.kind == TrackerKind.duration
                             ? 1

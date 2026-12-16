@@ -302,6 +302,7 @@ class _TaskEditorState extends State<_TaskEditor> {
                 autofocus: true,
                 enabled: !saving,
                 initialValue: title,
+                textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(labelText: 'Task name'),
                 onChanged: (value) => title = value,
                 validator: (value) =>

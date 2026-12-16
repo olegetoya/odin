@@ -1,5 +1,55 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'obsidian.dart';
+
+Future<T?> chooseDialogOption<T>(
+  BuildContext context, {
+  required String title,
+  required List<({T value, String label, String? detail, IconData? icon})>
+  options,
+}) => showDialog<T>(
+  context: context,
+  builder: (context) => AlertDialog(
+    shape: odinEditorShape,
+    insetPadding: odinEditorInsets,
+    scrollable: true,
+    title: Text(title),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (index, option) in options.indexed) ...[
+            if (index != 0) const Divider(height: 1),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              minVerticalPadding: 12,
+              leading: option.icon == null ? null : Icon(option.icon),
+              title: Text(
+                option.label,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: option.detail == null
+                  ? null
+                  : Text(
+                      option.detail!,
+                      style: TextStyle(color: context.odin.secondary),
+                    ),
+              onTap: () => Navigator.pop(context, option.value),
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+    ],
+  ),
+);
+
 Future<bool?> choosePinnedCardFate(
   BuildContext context, {
   required String entity,
