@@ -724,6 +724,12 @@ class _CalendarPageState extends State<CalendarPage> {
                                 size: 10,
                                 color: endpoint ? ink : context.odin.secondary,
                               )
+                            : status.perfect
+                            ? Icon(
+                                Icons.local_fire_department_outlined,
+                                size: 10,
+                                color: endpoint ? ink : accent,
+                              )
                             : completion != null
                             ? Icon(
                                 Icons.circle,

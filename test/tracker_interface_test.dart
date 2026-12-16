@@ -107,7 +107,7 @@ void main() {
       isEmpty,
     );
     expect(find.text('XP per completion'), findsNothing);
-    await tap(tester, find.byType(DropdownButton<TrackerKind>));
+    await tap(tester, find.widgetWithText(OutlinedButton, 'Type'));
     await tap(tester, find.text('Weekly habit').hitTestable().last);
     final xp = find.byWidgetPredicate(
       (w) => w is TextField && w.decoration?.labelText == 'XP per weekly goal',
@@ -119,7 +119,7 @@ void main() {
           .value,
       1,
     );
-    await tap(tester, find.byType(DropdownButton<TrackerKind>));
+    await tap(tester, find.widgetWithText(OutlinedButton, 'Type'));
     expect(find.text('Yes/No'), findsNothing);
     expect(find.text('Minimum'), findsOneWidget);
     await tester.binding.handlePopRoute();

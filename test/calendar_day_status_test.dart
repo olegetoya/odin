@@ -35,7 +35,14 @@ void main() {
     ({String label, bool reviewPending}) presented(
       ReviewFacts facts,
       DateTime date,
-    ) => calendarDayStatus(day(facts, date), today, facts.history.firstUse);
+    ) {
+      final status = calendarDayStatus(
+        day(facts, date),
+        today,
+        facts.history.firstUse,
+      );
+      return (label: status.label, reviewPending: status.reviewPending);
+    }
 
     var facts = await workspace.read();
     expect(presented(facts, earlier), (

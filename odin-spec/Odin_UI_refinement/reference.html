@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ODIN — UI refinement references</title>
+<style>
+:root{--bg:#090b0d;--surface:#101316;--panel:#14171a;--line:#30353a;--text:#edf0f3;--muted:#9ca5af;--accent:#3fb950;--active:#14271c;--ink:#090b0d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.4}
+main{max-width:900px;margin:auto;padding:24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+section{display:flex;flex-direction:column;gap:12px;align-items:center}
+h1{font-size:20px;margin:0;font-weight:600} h2{font-size:13px;margin:0;color:var(--muted);font-weight:500;letter-spacing:.02em}
+.frame{padding:18px;background:var(--bg);width:100%;display:flex;flex-direction:column;align-items:center;gap:12px;border-radius:12px}
+.dialog{width:100%;max-width:344px;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:16px;}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}.head .close{color:var(--muted)}
+svg.icon{height:22px;width:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;display:block}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tile{border:1px solid var(--line);border-radius:7px;background:var(--panel);display:flex;flex-direction:column;align-items:center;text-align:center;gap:7px;padding:18px 7px 14px;min-height:128px;justify-content:center}.tile svg{color:var(--accent);width:36px;height:36px}.tile strong{font-size:16px}.tile small{color:var(--muted);font-size:11.5px;line-height:1.3}.tile:hover{border-color:var(--accent)}
+.calendar{max-width:344px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:13px 10px 12px}
+.calhead{display:flex;align-items:center;justify-content:space-between;padding:0 8px 11px;font-size:15px;font-weight:600}.calhead svg{color:var(--muted);width:18px;height:18px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.weekday{text-align:center;font-size:11px;color:var(--muted);padding-bottom:5px}.day{min-width:0;aspect-ratio:1;display:flex;align-items:center;justify-content:center;flex-direction:column;border:1px solid transparent;border-radius:6px;font-size:13px;gap:1px}.day.sel{border-color:var(--accent)}.date{line-height:18px}.marker{height:11px;display:flex;align-items:center;justify-content:center;color:var(--muted)}.marker .icon{width:10px;height:10px}.marker.perfect{color:var(--accent)}.dot{width:5px;height:5px;border-radius:50%;background:currentColor}.legend{margin-top:12px;display:flex;justify-content:center;flex-wrap:wrap;gap:12px;color:var(--muted);font-size:11px}.legend span{display:flex;align-items:center;gap:5px}.legend svg{height:12px;width:12px}.legend .flame{color:var(--accent)}
+.form-preview{max-width:344px;width:100%;display:flex;flex-direction:column;gap:14px}.field-state{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}.statecaption{font-size:12px;color:var(--muted);margin-bottom:9px}.field{display:flex;align-items:center;height:49px;border:1px solid #555b62;border-radius:5px;padding:0 12px;background:var(--surface);font-size:15px}.field.empty{color:var(--muted)}.field.focus{border:2px solid var(--accent);padding:0 11px}.cursor{display:inline-block;height:18px;width:1px;margin-left:2px;background:var(--accent)}
+.type-dialog{width:100%;max-width:344px;background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:12px 12px 10px}.type-dialog .head{margin:4px 5px 12px}.type-row{display:flex;align-items:center;gap:12px;padding:7px 9px;min-height:49px;border-radius:5px}.type-row .icon{color:var(--muted);width:21px;height:21px}.type-row.active{background:var(--active)}.type-row.active .icon{color:var(--accent)}.type-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:0px}.type-text strong{font-size:14px;line-height:20px;font-weight:600}.type-text small{font-size:11.5px;line-height:16px;color:var(--muted)}.type-row .check{width:18px;height:18px}.sep{height:1px;background:var(--line);margin:5px 8px}.drag{height:4px;width:30px;background:#59616a;border-radius:3px;margin:1px auto 10px;display:none}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:14px;gap:22px}}
+@media(prefers-color-scheme:light){/* The default reference deliberately uses ODIN dark. */ }
+</style>
+</head><body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden">
+<defs>
+<symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4"/></symbol>
+<symbol id="chart" viewBox="0 0 24 24"><path d="M4 20h16M6 16v-5M12 16V4M18 16V8"/></symbol>
+<symbol id="flame" viewBox="0 0 24 24"><path d="M12 22c-4.6 0-8-3.4-8-7.7 0-3.1 2.1-5.4 4.3-7.3-.1 2.1 1.1 3.1 2.2 3.6C10.7 6 13.8 3.7 15 2c.1 3.9 4.8 7.1 4.8 12.3 0 4.4-3.5 7.7-7.8 7.7Z"/><path d="M9.5 18c0-1.7 1.4-3.3 2.7-4.6.4 1.5 2.3 2.7 2.3 4.6 0 1.6-1.1 2.8-2.5 2.8s-2.5-1.2-2.5-2.8Z"/></symbol>
+<symbol id="snow" viewBox="0 0 24 24"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M4 11l4-1 1-4M20 13l-4 1-1 4M4 13l4 1 1 4M20 11l-4-1-1-4"/></symbol>
+<symbol id="checkcircle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
+<symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18m-12 4 2.5 2.5L16 13"/></symbol>
+<symbol id="tally" viewBox="0 0 24 24"><path d="M4 5v14M9 5v14M14 5v14M19 5v14M2 18 21 6"/></symbol>
+<symbol id="hash" viewBox="0 0 24 24"><path d="m10 3-4 18M18 3l-4 18M4 9h16M2 15h16"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="m12 3 2.9 5.9 6.5 1-4.7 4.6 1.1 6.5L12 18l-5.8 3 1.1-6.5-4.7-4.6 6.5-1L12 3Z"/></symbol>
+<symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M12 6V3M9 3h6m3.5 4.5 1.5-1.5M12 14V9"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="limit" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/></symbol>
+<symbol id="minimum" viewBox="0 0 24 24"><path d="M12 17V4m-5 5 5-5 5 5M4 20h16"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+</defs></svg>
+<main>
+<section><h2>01 · Statistics Add dialog</h2><div class="frame" id="add"><div class="dialog"><div class="head"><h1>Create</h1><svg class="icon close"><use href="#x"/></svg></div><div class="tiles"><div class="tile"><svg class="icon"><use href="#target"/></svg><strong>Goal</strong><small>Track a target</small></div><div class="tile"><svg class="icon"><use href="#chart"/></svg><strong>Statistic</strong><small>Analyze your data</small></div></div></div></div></section>
+<section><h2>02 · Calendar markers</h2><div class="frame" id="cal"><div class="calendar"><div class="calhead"><svg class="icon"><use href="#left"/></svg>December 2026<svg class="icon"><use href="#right"/></svg></div><div class="week" id="week"></div><div class="legend"><span><svg class="icon flame"><use href="#flame"/></svg>Perfect day</span><span><svg class="icon"><use href="#snow"/></svg>Frozen</span><span><i class="dot"></i>Regular day</span></div></div></div></section>
+<section><h2>03 · Tracker name</h2><div class="frame" id="name"><div class="form-preview"><div class="field-state"><div class="statecaption">Empty</div><div class="field empty">Tracker name</div></div><div class="field-state"><div class="statecaption">While typing</div><div class="field focus">Workout<span class="cursor"></span></div></div></div></div></section>
+<section><h2>04 · Tracker type picker</h2><div class="frame" id="types"><div class="type-dialog"><div class="head"><h1>Tracker type</h1><svg class="icon close"><use href="#x"/></svg></div><div id="rows"></div></div></div></section>
+</main>
+<script>
+const icon=id=>'<svg class="icon"><use href="#'+id+'"/></svg>';
+const grid=document.getElementById('week');
+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(x=>grid.insertAdjacentHTML('beforeend','<div class="weekday">'+x+'</div>'));
+for(let n=14;n<=20;n++){
+ const marker=n===14||n===16?'<div class="marker perfect">'+icon('flame')+'</div>':n===15?'<div class="marker">'+icon('snow')+'</div>':n===17||n===18?'<div class="marker"><i class="dot"></i></div>':'<div class="marker"></div>';
+ grid.insertAdjacentHTML('beforeend','<div class="day '+(n===17?'sel':'')+'"><span class="date">'+n+'</span>'+marker+'</div>');
+}
+const types=[['Daily habit','checkcircle','Daily completion'],['Weekly habit','calendar','Weekly completion target'],['Counter','tally','Count occurrences'],['Numeric','hash','Record a number'],['Rating','star','Rate from 1 to 10'],['Duration','timer','Track elapsed time'],['Time','clock','Record time of day'],['Limit','limit','Do not exceed N'],['Minimum','minimum','Reach at least N']];
+const rows=document.getElementById('rows');
+types.forEach(([name,ic,desc],i)=>{
+ if([2,5,7].includes(i))rows.insertAdjacentHTML('beforeend','<div class="sep"></div>');
+ rows.insertAdjacentHTML('beforeend','<div class="type-row '+(i===0?'active':'')+'" data-index="'+i+'">'+icon(ic)+'<div class="type-text"><strong>'+name+'</strong><small>'+desc+'</small></div>'+(i===0?'<svg class="icon check"><use href="#check"/></svg>':'')+'</div>');
+});
+rows.querySelectorAll('.type-row').forEach(el=>el.addEventListener('click',()=>{rows.querySelectorAll('.type-row').forEach(r=>{r.classList.remove('active');r.querySelector('.check')?.remove()});el.classList.add('active');el.insertAdjacentHTML('beforeend','<svg class="icon check"><use href="#check"/></svg>')}));
+</script></body></html>

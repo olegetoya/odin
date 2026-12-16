@@ -1,14 +1,14 @@
 import '../../core/day.dart';
 import '../reviews/review_facts.dart';
 
-({String label, bool reviewPending}) calendarDayStatus(
+({String label, bool reviewPending, bool perfect}) calendarDayStatus(
   DayReviewSummary summary,
   DateTime today,
   DateTime? firstUse,
 ) {
   final date = localDay(today);
   if (summary.day.isAfter(date)) {
-    return (label: 'Upcoming', reviewPending: false);
+    return (label: 'Upcoming', reviewPending: false, perfect: false);
   }
   final status = summary.status(date, firstUse);
   final label = switch (status) {
@@ -33,5 +33,9 @@ import '../reviews/review_facts.dart';
       (summary.day == date ||
           summary.hasData ||
           (firstUse != null && !summary.day.isBefore(firstUse)));
-  return (label: label, reviewPending: reviewPending);
+  return (
+    label: label,
+    reviewPending: reviewPending,
+    perfect: status == DayStatus.perfect,
+  );
 }

@@ -33,6 +33,110 @@ import 'widget_gallery.dart';
 import 'widget_presets.dart';
 import 'widget_heatmap.dart';
 
+class _StatisticsAddDialog extends StatelessWidget {
+  const _StatisticsAddDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = context.odin;
+    Widget tile(bool goal, IconData icon, String title, String detail) =>
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context, goal),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: palette.text,
+            backgroundColor: palette.raised,
+            side: BorderSide(color: palette.border),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+            ),
+            minimumSize: const Size(0, 112),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              Icon(icon, size: 32, color: theme.colorScheme.primary),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
+              ),
+              Text(
+                detail,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: palette.secondary,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return Dialog(
+      insetPadding: odinEditorInsets,
+      backgroundColor: palette.surface,
+      shape: odinEditorShape.copyWith(side: BorderSide(color: palette.border)),
+      child: SizedBox(
+        width: 344,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 10,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Create', style: theme.textTheme.titleLarge),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(Icons.close, size: 20, color: palette.secondary),
+                  ),
+                ],
+              ),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final tiles = [
+                    tile(true, Icons.adjust, 'Goal', 'Track a target'),
+                    tile(
+                      false,
+                      Icons.bar_chart_outlined,
+                      'Statistic',
+                      'Analyze your data',
+                    ),
+                  ];
+                  final minWidth =
+                      MediaQuery.textScalerOf(context).scale(14) * 7;
+                  return box.maxWidth < 2 * minWidth + 10
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 10,
+                          children: tiles,
+                        )
+                      : IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 10,
+                            children: [
+                              for (final tile in tiles) Expanded(child: tile),
+                            ],
+                          ),
+                        );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class InsightsPage extends StatefulWidget {
   const InsightsPage(
     this.facts,
@@ -220,51 +324,36 @@ class _InsightsPageState extends State<InsightsPage> {
     );
   }
 
-  Widget _addMenu() => Builder(
-    builder: (context) => OutlinedButton(
-      onPressed: saving || galleryOpen || draft != null
-          ? null
-          : () async {
-              final goal = await chooseDialogOption<bool>(
-                context,
-                title: 'Add to Statistics',
-                options: const [
-                  (
-                    value: true,
-                    label: 'Goal',
-                    detail: null,
-                    icon: Icons.adjust,
-                  ),
-                  (
-                    value: false,
-                    label: 'Statistic',
-                    detail: null,
-                    icon: Icons.bar_chart,
-                  ),
-                ],
-              );
-              if (!mounted || goal == null || galleryOpen || draft != null) {
-                return;
-              }
-              setState(() => galleryOpen = true);
-              try {
-                if (goal) {
-                  await goals.currentState?.openGallery();
-                } else {
-                  await _addWidget();
-                }
-              } finally {
-                if (mounted) setState(() => galleryOpen = false);
-              }
-            },
-      style: OutlinedButton.styleFrom(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 6,
-        children: [Icon(Icons.add, size: 18), Text('Add')],
-      ),
+  Future<void> _openCreationGallery() async {
+    if (saving || galleryOpen || draft != null) return;
+    setState(() => galleryOpen = true);
+    try {
+      final goal = await showDialog<bool>(
+        context: context,
+        builder: (_) => const _StatisticsAddDialog(),
+      );
+      if (!mounted || goal == null || saving || draft != null) return;
+      if (goal) {
+        await goals.currentState?.openGallery();
+      } else {
+        await _addWidget();
+      }
+    } finally {
+      if (mounted) setState(() => galleryOpen = false);
+    }
+  }
+
+  Widget _addMenu() => OutlinedButton(
+    onPressed: saving || galleryOpen || draft != null
+        ? null
+        : _openCreationGallery,
+    style: OutlinedButton.styleFrom(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+    ),
+    child: const Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [Icon(Icons.add, size: 18), Text('Add')],
     ),
   );
 

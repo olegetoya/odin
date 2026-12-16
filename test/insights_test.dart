@@ -1120,11 +1120,11 @@ void main() {
       expect(find.text('Explore'), findsNothing);
       expect(find.text('Add'), findsOneWidget);
       await tap(find.text('Add'));
-      expect(find.text('Add to Statistics'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Goal'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Statistic'), findsOneWidget);
-      await tap(find.text('Cancel'));
-      expect(find.text('Add to Statistics'), findsNothing);
+      expect(find.text('Create'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Goal'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Statistic'), findsOneWidget);
+      await tap(find.byTooltip('Close'));
+      expect(find.text('Create'), findsNothing);
       await tap(find.text('Add'));
       await tap(find.text('Statistic'));
       expect(

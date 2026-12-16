@@ -6,6 +6,7 @@ import 'tracker.dart';
 import 'tracker_repository.dart';
 
 import 'tracker_icon_picker.dart';
+import 'tracker_type_picker.dart';
 
 Future<TrackerDraft?> editTracker(
   BuildContext context,
@@ -36,6 +37,9 @@ class _TrackerEditor extends StatefulWidget {
 
 class _TrackerEditorState extends State<_TrackerEditor> {
   final form = GlobalKey<FormState>();
+  final nameField = GlobalKey();
+  final nameFocus = FocusNode();
+  final typeFocus = FocusNode();
   final edited = <TrackerSetting>{};
   bool saving = false;
   String? saveError;
@@ -69,6 +73,23 @@ class _TrackerEditorState extends State<_TrackerEditor> {
   num? get parsedLimit => unit == TrackerUnit.count
       ? int.tryParse(limit.trim())
       : double.tryParse(limit.trim().replaceAll(',', '.'));
+
+  @override
+  void dispose() {
+    nameFocus.dispose();
+    typeFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickType() async {
+    typeFocus.requestFocus();
+    final choice = await chooseTrackerType(context, kind);
+    if (!mounted || choice == null || choice == kind) return;
+    setState(() {
+      kind = choice;
+      if (!kind.units.contains(unit)) unit = kind.units.first;
+    });
+  }
 
   Future<void> _save() async {
     if (saving || !form.currentState!.validate()) return;
@@ -200,46 +221,81 @@ class _TrackerEditorState extends State<_TrackerEditor> {
   Widget build(BuildContext context) {
     final creating = widget.tracker == null;
     final l = MaterialLocalizations.of(context);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope(
       canPop: !saving,
-      child: AlertDialog(
-        title: Text(creating ? 'Add tracker' : 'Edit tracker'),
-        content: SizedBox(
-          width: 360,
-          child: Form(
-            key: form,
-            child: SingleChildScrollView(
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          final field = nameField.currentContext;
+          if (keyboardOpen && nameFocus.hasFocus && field != null) {
+            Scrollable.ensureVisible(field);
+          }
+          return false;
+        },
+        child: AlertDialog(
+          title: Text(creating ? 'Add tracker' : 'Edit tracker'),
+          scrollable: true,
+          content: SizedBox(
+            width: 360,
+            child: Form(
+              key: form,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 10,
                 children: [
-                  TextFormField(
-                    autofocus: creating,
-                    textCapitalization: TextCapitalization.sentences,
-                    initialValue: title,
-                    decoration: const InputDecoration(
-                      labelText: 'Tracker name',
+                  Semantics(
+                    key: nameField,
+                    label: 'Tracker name',
+                    child: TextFormField(
+                      focusNode: nameFocus,
+                      autofocus: creating,
+                      textCapitalization: TextCapitalization.sentences,
+                      initialValue: title,
+                      decoration: const InputDecoration(
+                        hint: ExcludeSemantics(
+                          child: Text(
+                            'Tracker name',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        hintFadeDuration: Duration.zero,
+                      ),
+                      onChanged: (value) => title = value,
+                      validator: (value) =>
+                          value!.trim().isEmpty ? 'Enter a tracker name' : null,
                     ),
-                    onChanged: (value) => title = value,
-                    validator: (value) =>
-                        value!.trim().isEmpty ? 'Enter a tracker name' : null,
                   ),
                   if (creating)
-                    DropdownButtonFormField<TrackerKind>(
-                      initialValue: kind,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Type'),
-                      items: [
-                        for (final item in TrackerKind.values)
-                          DropdownMenuItem(
-                            value: item,
-                            child: Text(item.label),
+                    OutlinedButton(
+                      focusNode: typeFocus,
+                      onPressed: _pickType,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(0, 52),
+                      ),
+                      child: Row(
+                        spacing: 10,
+                        children: [
+                          Icon(trackerTypeIcon(kind), size: 21),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Type',
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                                Text(kind.label),
+                              ],
+                            ),
                           ),
-                      ],
-                      onChanged: (value) => setState(() {
-                        kind = value!;
-                        if (!kind.units.contains(unit)) unit = kind.units.first;
-                      }),
+                          const Icon(Icons.expand_more, size: 20),
+                        ],
+                      ),
                     )
                   else
                     Text('${kind.label} · ${l.formatMediumDate(start)}'),
@@ -336,17 +392,17 @@ class _TrackerEditorState extends State<_TrackerEditor> {
               ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving ? null : _save,
+              child: Text(creating ? 'Create tracker' : 'Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: saving ? null : () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: saving ? null : _save,
-            child: Text(creating ? 'Create tracker' : 'Save'),
-          ),
-        ],
       ),
     );
   }
