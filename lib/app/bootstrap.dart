@@ -156,6 +156,7 @@ class _BootstrapState extends State<Bootstrap> with WidgetsBindingObserver {
                 logo: logo,
                 ready: _workspaceReady,
                 appearance: data.appearance,
+                reduceMotion: data.preferences['reduced_motion'] == 1,
               ),
           ],
         );

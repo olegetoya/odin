@@ -16,7 +16,7 @@ Black rounded square, simple orbital symbol with thin accent strokes, circular c
 
 ## Launch
 
-Use second (Ambient geometry) splash variant **without stars**: centered orbital logo and spaced ODIN lettering on plain black. No artificial delay; show only during cold-start initialization, transition smoothly into Today. System-native splash may use platform-default logo until preference loads. Do not use the simple generic orbit icon from the first mockup in place of the approved geometric logo.
+During initialization, show the original 108-logical-pixel ODIN splash logo centered on the selected theme background in the effective accent. Once the workspace is ready, the logo blinks once over 300 ms and reveals the workspace. Reduced Motion skips the blink. The native launch screen remains platform-managed before Flutter renders the selected appearance.
 
 ## Layout
 

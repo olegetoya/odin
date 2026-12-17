@@ -1,7 +1,7 @@
-import 'package:flutter/scheduler.dart';
-import 'package:material_ui/material_ui.dart';
+import 'dart:math' as math;
 
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'appearance_preferences.dart';
 
@@ -10,13 +10,14 @@ class OdinBlink extends StatefulWidget {
     required this.logo,
     required this.ready,
     required this.appearance,
-    this.animate = false,
+    this.reduceMotion = false,
     super.key,
   });
+
   final PictureInfo logo;
   final bool ready;
   final OdinAppearance appearance;
-  final bool animate;
+  final bool reduceMotion;
 
   @override
   State<OdinBlink> createState() => _OdinBlinkState();
@@ -24,172 +25,151 @@ class OdinBlink extends StatefulWidget {
 
 class _OdinBlinkState extends State<OdinBlink>
     with SingleTickerProviderStateMixin {
-  final _clock = ValueNotifier<double>(0);
-  Ticker? _ticker;
-  Duration _previous = Duration.zero;
-  static const _logoSize = 108.0;
+  late final _clock = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _advance();
+  }
 
   @override
   void didUpdateWidget(OdinBlink oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.animate && widget.ready && !oldWidget.ready) {
-      (_ticker ??= createTicker(_frame)).start();
-    }
+    _advance();
   }
 
-  void _frame(Duration elapsed) {
-    final delta = elapsed - _previous;
-    _previous = elapsed;
-    // Keep the lids visible on a cold frame that misses several display ticks.
-    _clock.value =
-        (_clock.value + delta.inMicroseconds.clamp(0, 34000) / 490000)
-            .clamp(0, 1)
-            .toDouble();
-    if (_clock.value == 1) _ticker?.stop();
+  void _advance() {
+    final reduceMotion =
+        MediaQuery.disableAnimationsOf(context) || widget.reduceMotion;
+    if (!widget.ready || _clock.value == 1) return;
+    if (reduceMotion) {
+      _clock.value = 1;
+    } else if (!_clock.isAnimating) {
+      _clock.forward();
+    }
   }
 
   @override
   void dispose() {
-    _ticker?.dispose();
     _clock.dispose();
     super.dispose();
   }
 
-  Widget _screen(Widget child) => AbsorbPointer(
-    child: BlockSemantics(
-      child: ColoredBox(
-        color: widget.appearance.palette.background,
-        child: child,
-      ),
-    ),
-  );
-
   @override
-  Widget build(BuildContext context) {
-    final logo = Center(
-      child: CustomPaint(
-        size: const Size.square(_logoSize),
-        painter: _LaunchLogo(widget.logo),
-      ),
-    );
-    if (!widget.animate) {
-      return widget.ready ? const SizedBox.shrink() : _screen(logo);
-    }
-    return AnimatedBuilder(
-      animation: _clock,
-      child: logo,
-      builder: (context, logo) {
-        final time = _clock.value;
-        if (time >= 1) return const SizedBox.shrink();
-        final aperture = switch (time) {
-          < .12 => 1.0,
-          < .41 => 1 - Curves.easeInOutCubic.transform((time - .12) / .29),
-          < .49 => 0.0,
-          < .77 => Curves.easeOutCubic.transform((time - .49) / .28),
-          _ => 1.0,
-        };
-        final opacity = time < .77
-            ? 1.0
-            : 1 - Curves.easeInOut.transform((time - .77) / .23);
-        return Opacity(
-          opacity: opacity,
-          child: _screen(
-            Stack(
-              fit: StackFit.expand,
-              textDirection: TextDirection.ltr,
-              children: [
-                logo!,
-                CustomPaint(
-                  painter: BlinkLids(
-                    aperture,
-                    _logoSize,
-                    color: widget.appearance.palette.background,
-                  ),
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _clock,
+    child: AbsorbPointer(
+      child: BlockSemantics(
+        child: ColoredBox(
+          color: widget.appearance.palette.background,
+          child: Center(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                size: const Size.square(108),
+                painter: _LaunchEye(
+                  _clock,
+                  widget.logo,
+                  widget.appearance.accent,
                 ),
-              ],
+              ),
             ),
           ),
-        );
-      },
-    );
-  }
+        ),
+      ),
+    ),
+    builder: (context, splash) =>
+        _clock.value == 1 ? const SizedBox.shrink() : splash!,
+  );
 }
 
-class _LaunchLogo extends CustomPainter {
-  const _LaunchLogo(this.logo);
+class _LaunchEye extends CustomPainter {
+  _LaunchEye(this.clock, this.logo, this.accent) : super(repaint: clock);
+
+  final Animation<double> clock;
   final PictureInfo logo;
+  final Color accent;
+
+  double get _openness {
+    const closedAt = 75 / 300;
+    const opensAt = 175 / 300;
+    final progress = clock.value;
+    if (progress < closedAt) {
+      return 1 - math.pow(progress / closedAt, 1.5).toDouble();
+    }
+    if (progress <= opensAt) return 0;
+    final t = (progress - opensAt) / (1 - opensAt);
+    return 1 - math.pow(1 - t, 2.2).toDouble();
+  }
+
+  Path _outline(double radius, double upper, double lower) => Path()
+    ..moveTo(-radius, 0)
+    ..arcTo(
+      Rect.fromLTRB(-radius, -upper, radius, upper),
+      math.pi,
+      math.pi,
+      false,
+    )
+    ..arcTo(Rect.fromLTRB(-radius, -lower, radius, lower), 0, math.pi, false)
+    ..close();
 
   @override
   void paint(Canvas canvas, Size size) {
+    final q = _openness;
+    if (q <= 0) return;
+
     canvas.save();
-    canvas.scale(size.width / logo.size.width, size.height / logo.size.height);
-    canvas.drawPicture(logo.picture);
+    if (q == 1) {
+      // Use the asset itself for the exact resting frame.
+      canvas.scale(
+        size.width / logo.size.width,
+        size.height / logo.size.height,
+      );
+      canvas.drawPicture(logo.picture);
+    } else {
+      canvas.scale(size.width / 112, size.height / 112);
+      canvas.translate(56, 56);
+      canvas.rotate(-43 * math.pi / 180);
+      canvas.scale(.82);
+
+      final a = math.pow(q, 1.25).toDouble();
+      final b = math.pow(q, .88).toDouble();
+      final p = math.pow(q, 1.65).toDouble();
+      final fill = Paint()..color = accent;
+      final stroke = Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6 * math.min(1, q / .18);
+
+      canvas.drawPath(
+        _outline(
+          25,
+          25 * math.pow(a, 1.65).toDouble(),
+          25 * math.pow(b, 1.65).toDouble(),
+        ),
+        stroke,
+      );
+      canvas.drawPath(_outline(43, 15 * a, 15 * b), stroke);
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: 14 * math.pow(q, .7).toDouble(),
+          height: 14 * p,
+        ),
+        fill,
+      );
+      canvas.drawCircle(Offset(39.574, -1.382 * a), 4.3 * q, fill);
+    }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_LaunchLogo oldDelegate) => logo != oldDelegate.logo;
-}
-
-class BlinkLids extends CustomPainter {
-  const BlinkLids(this.aperture, this.logoSize, {this.color = Colors.black});
-  final double aperture;
-  final double logoSize;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final background = Paint()..color = color;
-    if (aperture <= 0) {
-      canvas.drawRect(Offset.zero & size, background);
-      return;
-    }
-    if (aperture >= 1) return;
-    final center = size.center(Offset.zero);
-    final halfWidth = logoSize * .65;
-    final left = center.dx - halfWidth;
-    final right = center.dx + halfWidth;
-    final upper = center.dy - logoSize * .40 * aperture;
-    final lower = center.dy + logoSize * .36 * aperture;
-    final upperBow = logoSize * .43 * aperture;
-    final lowerBow = logoSize * .46 * aperture;
-    canvas.drawPath(
-      Path()
-        ..moveTo(left, 0)
-        ..lineTo(left, upper)
-        ..cubicTo(
-          center.dx - halfWidth * .6,
-          upper - upperBow,
-          center.dx + halfWidth * .55,
-          upper - upperBow,
-          right,
-          upper,
-        )
-        ..lineTo(right, 0)
-        ..close(),
-      background,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(left, size.height)
-        ..lineTo(left, lower)
-        ..cubicTo(
-          center.dx - halfWidth * .65,
-          lower + lowerBow,
-          center.dx + halfWidth * .55,
-          lower + lowerBow,
-          right,
-          lower,
-        )
-        ..lineTo(right, size.height)
-        ..close(),
-      background,
-    );
-  }
-
-  @override
-  bool shouldRepaint(BlinkLids oldDelegate) =>
-      color != oldDelegate.color ||
-      aperture != oldDelegate.aperture ||
-      logoSize != oldDelegate.logoSize;
+  bool shouldRepaint(_LaunchEye oldDelegate) =>
+      clock != oldDelegate.clock ||
+      logo != oldDelegate.logo ||
+      accent != oldDelegate.accent;
 }
